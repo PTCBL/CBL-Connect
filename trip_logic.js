@@ -2824,7 +2824,7 @@ async function bukaModalAuditKlaimPublik(kruNama, periodeLabel) {
         <main style="flex:1; overflow-y:auto; padding:16px; max-width:760px; width:100%; margin:0 auto; box-sizing:border-box;">
             <div style="margin-bottom:12px;">
                 <input type="text" id="cari-audit-card-input" placeholder="🔍 Cari nama konsumen atau tanggal..." 
-                       oninput="filterCardsAuditKlaim(this.value)" 
+                       oninput="typeof cblDebounceCall === 'function' ? cblDebounceCall('auditKlaimSearch', () => filterCardsAuditKlaim(this.value), 180) : filterCardsAuditKlaim(this.value)" 
                        style="width:100%; box-sizing:border-box; padding:10px 14px; border:1px solid #cbd5e1; border-radius:10px; font-size:13px; background:#ffffff;">
             </div>
 
@@ -3795,6 +3795,7 @@ function onTujuanFilterChange(val) {
 }
 
 function clearTujuanFilter() {
+    if (typeof cblCancelDebounce === 'function') cblCancelDebounce('tujuanFilter');
     let inp = document.getElementById('filter-armada-tujuan');
     if (inp) inp.value = '';
     window._armadaTujuanFilter = '';

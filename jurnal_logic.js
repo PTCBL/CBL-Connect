@@ -2387,6 +2387,7 @@ async function fetchDataMentah() {
         tandaiDuplikatMentah(combined);
 
         dataMentahGlobal = combined;
+        resetContextHeaderFilters('mentah');
         renderDataMentah();
     } catch (err) {
         console.error("Gagal memuat data mentah:", err);
@@ -2406,16 +2407,24 @@ let ssFilterState = {
         relasi: null
     },
     mentah: {
+        tanggal: null,
         kategori: null,
         cabang: null,
+        relasi: null,
+        pakan: null,
         audit: null
     },
     outflow: {
+        tanggal: null,
         cabang: null,
+        relasi: null,
+        pakan: null,
         status: null
     },
     inflow: {
+        tanggal_masuk: null,
         cabang: null,
+        pakan: null,
         status: null
     }
 };
@@ -2426,6 +2435,29 @@ let currentOpenFilter = {
     distinctValues: [],
     tempSelected: new Set()
 };
+
+function formatFilterDateLabel(isoDate) {
+    let raw = String(isoDate || '').trim();
+    if (!raw || raw === '-') return '-';
+    let parts = raw.split('-');
+    if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    return raw;
+}
+
+function addFilterDistinctVal(distinctMap, val, label) {
+    let key = String(val == null ? '-' : val);
+    let lbl = String(label == null ? key : label);
+    if (!distinctMap[key]) distinctMap[key] = { val: key, label: lbl, count: 0 };
+    distinctMap[key].count++;
+}
+
+function resetContextHeaderFilters(context) {
+    if (!ssFilterState[context]) return;
+    Object.keys(ssFilterState[context]).forEach(f => {
+        ssFilterState[context][f] = null;
+        updateHeaderFilterIcons(context, f);
+    });
+}
 
 function toggleHeaderFilter(event, context, field) {
     if (event) {
@@ -2446,10 +2478,17 @@ function toggleHeaderFilter(event, context, field) {
 
     let distinctMap = {};
     let title = "Filter Kolom";
+    let isDateField = (field === 'tanggal' || field === 'tanggal_masuk');
 
     if (context === 'mentah') {
         let rows = dataMentahGlobal || [];
-        if (field === 'kategori') {
+        if (field === 'tanggal') {
+            title = "Filter Tanggal";
+            rows.forEach(r => {
+                let t = (r.tanggal || '').trim() || '-';
+                addFilterDistinctVal(distinctMap, t, formatFilterDateLabel(t));
+            });
+        } else if (field === 'kategori') {
             title = "Filter Kategori Transaksi";
             let mapKatLabels = {
                 'JUAL': 'Penjualan',
@@ -2460,59 +2499,84 @@ function toggleHeaderFilter(event, context, field) {
             };
             rows.forEach(r => {
                 let k = r.kategori || 'LAIN';
-                let lbl = mapKatLabels[k] || k;
-                if (!distinctMap[k]) distinctMap[k] = { val: k, label: lbl, count: 0 };
-                distinctMap[k].count++;
+                addFilterDistinctVal(distinctMap, k, mapKatLabels[k] || k);
             });
         } else if (field === 'cabang') {
             title = "Filter Cabang";
+            rows.forEach(r => addFilterDistinctVal(distinctMap, r.cabang || '-', r.cabang || '-'));
+        } else if (field === 'relasi') {
+            title = "Filter Relasi / Tujuan";
             rows.forEach(r => {
-                let c = r.cabang || '-';
-                if (!distinctMap[c]) distinctMap[c] = { val: c, label: c, count: 0 };
-                distinctMap[c].count++;
+                let rel = (r.relasi || '').trim() || '-';
+                addFilterDistinctVal(distinctMap, rel, rel);
+            });
+        } else if (field === 'pakan') {
+            title = "Filter Pakan / Uraian";
+            rows.forEach(r => {
+                let p = (r.pakan || '').trim() || '-';
+                addFilterDistinctVal(distinctMap, p, p);
             });
         } else if (field === 'audit') {
             title = "Filter Status Audit";
             rows.forEach(r => {
                 let code = r.audit ? r.audit.code : 'VALID';
                 let lbl = r.audit ? r.audit.label : 'Siap Jurnal';
-                if (!distinctMap[code]) distinctMap[code] = { val: code, label: lbl, count: 0 };
-                distinctMap[code].count++;
+                addFilterDistinctVal(distinctMap, code, lbl);
             });
         }
     } else if (context === 'outflow') {
         let rows = hppOutflowGlobal || [];
-        if (field === 'cabang') {
-            title = "Filter Cabang";
+        if (field === 'tanggal') {
+            title = "Filter Tanggal";
             rows.forEach(r => {
-                let c = r.cabang || '-';
-                if (!distinctMap[c]) distinctMap[c] = { val: c, label: c, count: 0 };
-                distinctMap[c].count++;
+                let t = (r.tanggal || '').trim() || '-';
+                addFilterDistinctVal(distinctMap, t, formatFilterDateLabel(t));
+            });
+        } else if (field === 'cabang') {
+            title = "Filter Cabang";
+            rows.forEach(r => addFilterDistinctVal(distinctMap, r.cabang || '-', r.cabang || '-'));
+        } else if (field === 'relasi') {
+            title = "Filter Relasi / Tujuan";
+            rows.forEach(r => {
+                let rel = (r.relasi || '').trim() || '-';
+                addFilterDistinctVal(distinctMap, rel, rel);
+            });
+        } else if (field === 'pakan') {
+            title = "Filter Pakan Keluar";
+            rows.forEach(r => {
+                let p = (r.pakan || '').trim() || '-';
+                addFilterDistinctVal(distinctMap, p, p);
             });
         } else if (field === 'status') {
             title = "Filter Status FIFO";
             rows.forEach(r => {
                 let isOngkir = (r.pakan || '').toLowerCase().includes('ongkir');
                 let st = isOngkir ? 'Non-Stok' : (Number(r.total_hpp) > 0 ? 'Ter-Cover' : 'Defisit');
-                if (!distinctMap[st]) distinctMap[st] = { val: st, label: st, count: 0 };
-                distinctMap[st].count++;
+                addFilterDistinctVal(distinctMap, st, st);
             });
         }
     } else if (context === 'inflow') {
         let rows = hppInflowGlobal || [];
-        if (field === 'cabang') {
-            title = "Filter Cabang";
+        if (field === 'tanggal_masuk') {
+            title = "Filter Tgl Masuk";
             rows.forEach(b => {
-                let c = b.cabang || '-';
-                if (!distinctMap[c]) distinctMap[c] = { val: c, label: c, count: 0 };
-                distinctMap[c].count++;
+                let t = (b.tanggal_masuk || '').trim() || '-';
+                addFilterDistinctVal(distinctMap, t, formatFilterDateLabel(t));
+            });
+        } else if (field === 'cabang') {
+            title = "Filter Cabang / Blok";
+            rows.forEach(b => addFilterDistinctVal(distinctMap, b.cabang || '-', b.cabang || '-'));
+        } else if (field === 'pakan') {
+            title = "Filter Jenis Pakan";
+            rows.forEach(b => {
+                let p = (b.pakan || '').trim() || '-';
+                addFilterDistinctVal(distinctMap, p, p);
             });
         } else if (field === 'status') {
             title = "Filter Status Batch";
             rows.forEach(b => {
                 let stObj = getBatchStatus(b);
-                if (!distinctMap[stObj.code]) distinctMap[stObj.code] = { val: stObj.code, label: stObj.label, count: 0 };
-                distinctMap[stObj.code].count++;
+                addFilterDistinctVal(distinctMap, stObj.code, stObj.label);
             });
         }
     } else if (context === 'jurnal') {
@@ -2528,15 +2592,13 @@ function toggleHeaderFilter(event, context, field) {
             title = "Filter KODE Akun";
             rows.forEach(r => {
                 let k = r.kode_akun ? String(r.kode_akun).charAt(0) : '-';
-                if (!distinctMap[k]) distinctMap[k] = { val: k, label: kodeLabels[k] || k, count: 0 };
-                distinctMap[k].count++;
+                addFilterDistinctVal(distinctMap, k, kodeLabels[k] || k);
             });
         } else if (field === 'perkiraan') {
             title = "Filter Perkiraan";
             rows.forEach(r => {
                 let p = (r.nama_akun || '').trim() || '-';
-                if (!distinctMap[p]) distinctMap[p] = { val: p, label: p, count: 0 };
-                distinctMap[p].count++;
+                addFilterDistinctVal(distinctMap, p, p);
             });
         } else if (field === 'relasi') {
             title = "Filter Relasi";
@@ -2547,14 +2609,20 @@ function toggleHeaderFilter(event, context, field) {
                     if (seenInRow.has(tok)) return;
                     seenInRow.add(tok);
                     let lbl = tok === '__EMPTY__' ? '(Tanpa Relasi)' : tok;
-                    if (!distinctMap[tok]) distinctMap[tok] = { val: tok, label: lbl, count: 0 };
-                    distinctMap[tok].count++;
+                    addFilterDistinctVal(distinctMap, tok, lbl);
                 });
             });
         }
     }
 
-    currentOpenFilter.distinctValues = Object.values(distinctMap).sort((a, b) => a.label.localeCompare(b.label, 'id'));
+    currentOpenFilter.distinctValues = Object.values(distinctMap).sort((a, b) => {
+        if (isDateField) {
+            if (a.val === '-') return 1;
+            if (b.val === '-') return -1;
+            return b.val.localeCompare(a.val);
+        }
+        return a.label.localeCompare(b.label, 'id');
+    });
 
     let activeSaved = ssFilterState[context][field];
     if (activeSaved) {
@@ -2571,12 +2639,25 @@ function toggleHeaderFilter(event, context, field) {
 
     let target = event.currentTarget || event.target;
     let rect = target.getBoundingClientRect();
-    let left = Math.min(rect.left, window.innerWidth - 250);
-    let top = rect.bottom + 6;
+    let popoverW = 270;
+    let maxLeft = Math.max(10, window.innerWidth - popoverW - 12);
+    let left = Math.max(10, Math.min(rect.left, maxLeft));
+    let estHeight = 350;
+    let top = (rect.bottom + estHeight > window.innerHeight && rect.top > estHeight)
+        ? Math.max(10, rect.top - estHeight - 6)
+        : Math.max(10, Math.min(rect.bottom + 6, window.innerHeight - estHeight - 10));
 
-    popover.style.left = Math.max(10, left) + 'px';
+    popover.style.left = left + 'px';
     popover.style.top = top + 'px';
     popover.classList.remove('hidden');
+}
+
+function updateSsfSelectedCount() {
+    let el = document.getElementById('ssf-selected-count');
+    if (!el) return;
+    let total = (currentOpenFilter.distinctValues || []).length;
+    let sel = currentOpenFilter.tempSelected ? currentOpenFilter.tempSelected.size : 0;
+    el.innerText = total > 0 ? `${sel}/${total} dipilih` : '';
 }
 
 function renderHeaderCheckboxList() {
@@ -2590,19 +2671,23 @@ function renderHeaderCheckboxList() {
         items = items.filter(i => i.label.toLowerCase().includes(searchTxt) || i.val.toLowerCase().includes(searchTxt));
     }
 
+    updateSsfSelectedCount();
+
     if (items.length === 0) {
-        listEl.innerHTML = `<div style="padding:10px; text-align:center; color:#94a3b8; font-style:italic;">Tidak ada data.</div>`;
+        listEl.innerHTML = `<div style="padding:14px 10px; text-align:center; color:#94a3b8; font-size:11px; font-style:italic;">Tidak ada nilai yang cocok.</div>`;
         return;
     }
 
     let html = "";
     items.forEach(item => {
         let isChecked = currentOpenFilter.tempSelected.has(item.val);
+        let safeLabel = escapeHtmlKP(item.label);
+        let encVal = encodeURIComponent(item.val);
         html += `
-            <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:11px; padding:3px 2px; color:#1e293b;">
-                <input type="checkbox" value="${escapeHtmlKP(item.val)}" ${isChecked ? 'checked' : ''} onchange="onToggleHeaderItem('${escapeHtmlKP(item.val)}', this.checked)">
-                <span style="flex:1;">${escapeHtmlKP(item.label)}</span>
-                <span style="font-size:10px; color:#94a3b8; background:#f1f5f9; padding:1px 5px; border-radius:10px;">${item.count}</span>
+            <label class="ssf-option-row" title="${safeLabel}">
+                <input type="checkbox" data-enc="${encVal}" ${isChecked ? 'checked' : ''} onchange="onToggleHeaderItemEncoded(this.dataset.enc, this.checked)">
+                <span class="ssf-option-label">${safeLabel}</span>
+                <span class="ssf-option-count">${item.count}</span>
             </label>
         `;
     });
@@ -2614,12 +2699,18 @@ function filterHeaderCheckboxList() {
     renderHeaderCheckboxList();
 }
 
+function onToggleHeaderItemEncoded(encVal, checked) {
+    let val = decodeURIComponent(encVal || '');
+    onToggleHeaderItem(val, checked);
+}
+
 function onToggleHeaderItem(val, checked) {
     if (checked) {
         currentOpenFilter.tempSelected.add(val);
     } else {
         currentOpenFilter.tempSelected.delete(val);
     }
+    updateSsfSelectedCount();
 }
 
 function selectAllHeaderFilter(selectAll) {
@@ -2629,6 +2720,23 @@ function selectAllHeaderFilter(selectAll) {
         currentOpenFilter.tempSelected.clear();
     }
     renderHeaderCheckboxList();
+}
+
+function resetCurrentColumnFilter() {
+    let { context, field } = currentOpenFilter;
+    if (!context || !field) return;
+    ssFilterState[context][field] = null;
+    updateHeaderFilterIcons(context, field);
+    closeHeaderFilter();
+
+    if (context === 'mentah') {
+        renderDataMentah();
+    } else if (context === 'outflow' || context === 'inflow') {
+        if (context === 'inflow') hppBatchCurrentPage = 1;
+        renderTrackingHPP();
+    } else if (context === 'jurnal') {
+        renderJurnal(jurnalDataGlobal);
+    }
 }
 
 function applyHeaderFilter() {
@@ -2647,6 +2755,7 @@ function applyHeaderFilter() {
     if (context === 'mentah') {
         renderDataMentah();
     } else if (context === 'outflow' || context === 'inflow') {
+        if (context === 'inflow') hppBatchCurrentPage = 1;
         renderTrackingHPP();
     } else if (context === 'jurnal') {
         renderJurnal(jurnalDataGlobal);
@@ -2690,11 +2799,20 @@ function renderDataMentah() {
     let filtered = dataMentahGlobal || [];
 
     // Terapkan Filter Kolom Header (Spreadsheet Style)
+    if (ssFilterState.mentah.tanggal) {
+        filtered = filtered.filter(d => ssFilterState.mentah.tanggal.has((d.tanggal || '').trim() || '-'));
+    }
     if (ssFilterState.mentah.kategori) {
         filtered = filtered.filter(d => ssFilterState.mentah.kategori.has(d.kategori));
     }
     if (ssFilterState.mentah.cabang) {
         filtered = filtered.filter(d => ssFilterState.mentah.cabang.has(d.cabang));
+    }
+    if (ssFilterState.mentah.relasi) {
+        filtered = filtered.filter(d => ssFilterState.mentah.relasi.has((d.relasi || '').trim() || '-'));
+    }
+    if (ssFilterState.mentah.pakan) {
+        filtered = filtered.filter(d => ssFilterState.mentah.pakan.has((d.pakan || '').trim() || '-'));
     }
     if (ssFilterState.mentah.audit) {
         filtered = filtered.filter(d => ssFilterState.mentah.audit.has(d.audit ? d.audit.code : 'VALID'));
@@ -3078,6 +3196,8 @@ async function fetchTrackingHPP() {
         hppOutflowGlobal = rawOut.filter(r => !(r.relasi || '').toLowerCase().includes('bapera'));
         hppInflowGlobal = rawIn;
 
+        resetContextHeaderFilters('outflow');
+        resetContextHeaderFilters('inflow');
         renderTrackingHPP();
     } catch (err) {
         console.error("Gagal memuat data tracking HPP:", err);
@@ -3107,9 +3227,18 @@ function renderTrackingOutflow() {
 
     let filtered = hppOutflowGlobal || [];
 
-    // Spreadsheet column filter (Cabang & Status FIFO)
+    // Spreadsheet column filter (Tanggal, Cabang, Relasi, Pakan Keluar, Status FIFO)
+    if (ssFilterState.outflow.tanggal) {
+        filtered = filtered.filter(d => ssFilterState.outflow.tanggal.has((d.tanggal || '').trim() || '-'));
+    }
     if (ssFilterState.outflow.cabang) {
         filtered = filtered.filter(d => ssFilterState.outflow.cabang.has(d.cabang || '-'));
+    }
+    if (ssFilterState.outflow.relasi) {
+        filtered = filtered.filter(d => ssFilterState.outflow.relasi.has((d.relasi || '').trim() || '-'));
+    }
+    if (ssFilterState.outflow.pakan) {
+        filtered = filtered.filter(d => ssFilterState.outflow.pakan.has((d.pakan || '').trim() || '-'));
     }
     if (ssFilterState.outflow.status) {
         filtered = filtered.filter(d => {
@@ -3259,9 +3388,15 @@ function renderTrackingInflow() {
 
     let filtered = hppInflowGlobal || [];
 
-    // Spreadsheet column filter (Cabang & Status Batch)
+    // Spreadsheet column filter (Tgl Masuk, Cabang, Jenis Pakan, Status Batch)
+    if (ssFilterState.inflow.tanggal_masuk) {
+        filtered = filtered.filter(d => ssFilterState.inflow.tanggal_masuk.has((d.tanggal_masuk || '').trim() || '-'));
+    }
     if (ssFilterState.inflow.cabang) {
         filtered = filtered.filter(d => ssFilterState.inflow.cabang.has(d.cabang || '-'));
+    }
+    if (ssFilterState.inflow.pakan) {
+        filtered = filtered.filter(d => ssFilterState.inflow.pakan.has((d.pakan || '').trim() || '-'));
     }
     if (ssFilterState.inflow.status) {
         filtered = filtered.filter(b => {
@@ -5029,7 +5164,9 @@ window.toggleHeaderFilter = toggleHeaderFilter;
 window.renderHeaderCheckboxList = renderHeaderCheckboxList;
 window.filterHeaderCheckboxList = filterHeaderCheckboxList;
 window.onToggleHeaderItem = onToggleHeaderItem;
+window.onToggleHeaderItemEncoded = onToggleHeaderItemEncoded;
 window.selectAllHeaderFilter = selectAllHeaderFilter;
+window.resetCurrentColumnFilter = resetCurrentColumnFilter;
 window.applyHeaderFilter = applyHeaderFilter;
 window.closeHeaderFilter = closeHeaderFilter;
 window.updateHeaderFilterIcons = updateHeaderFilterIcons;

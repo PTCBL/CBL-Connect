@@ -487,7 +487,7 @@ async function muatDaftarPO(statusFilter) {
 
         let fullHtml = `
         <div style="margin-bottom:15px;">
-            <input type="text" id="search-po-${statusFilter}" placeholder="Cari Kode PO, Supplier, atau Jenis Pakan..." style="width:100%; padding:12px; border-radius:8px; border:1px solid #ccc; font-size:13px; box-sizing:border-box;" onkeyup="filterTablePO(this, 'table-po-${statusFilter}')">
+            <input type="text" id="search-po-${statusFilter}" placeholder="Cari Kode PO, Supplier, atau Jenis Pakan..." style="width:100%; padding:12px; border-radius:8px; border:1px solid #ccc; font-size:13px; box-sizing:border-box;" oninput="typeof cblDebounceCall === 'function' ? cblDebounceCall('poSearch_${statusFilter}', () => filterTablePO(this, 'table-po-${statusFilter}'), 180) : filterTablePO(this, 'table-po-${statusFilter}')">
         </div>
         <div style="overflow-x:auto; border-radius:8px; box-shadow:0 2px 4px rgba(0,0,0,0.05);">
             <table id="table-po-${statusFilter}" style="width:100%; border-collapse:collapse; font-size:12px; min-width:800px;">
