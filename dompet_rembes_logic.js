@@ -697,14 +697,20 @@ function updateCounterTerpilih() {
     if (!el) return;
 
     let count = dompetCheckedIds.size;
-    let totalNom = 0;
+    let netNom = 0;
     dompetDataAktif.forEach(item => {
         if (dompetCheckedIds.has(item.id)) {
-            totalNom += parseInt(item.nominal) || 0;
+            let n = parseInt(item.nominal) || 0;
+            if (item.jenis === 'Masuk') {
+                netNom -= n;
+            } else {
+                netNom += n;
+            }
         }
     });
 
-    el.innerText = `${count} Terpilih (Rp ${totalNom.toLocaleString('id-ID')})`;
+    let displayNom = netNom < 0 ? `- Rp ${Math.abs(netNom).toLocaleString('id-ID')}` : `Rp ${netNom.toLocaleString('id-ID')}`;
+    el.innerText = `${count} Terpilih (${displayNom})`;
     if (masterCheck) {
         masterCheck.checked = (dompetDataAktif.length > 0 && count === dompetDataAktif.length);
     }
@@ -1265,15 +1271,25 @@ function bukaModalTerimaRembes() {
         return alert("Tidak ada transaksi aktif yang siap dicairkan.");
     }
 
-    let totalCashTagihan = 0;
-    let totalTrfTagihan = 0;
+    let totalKeluarCash = 0;
+    let totalMasukCash = 0;
+    let totalKeluarTrf = 0;
+    let totalMasukTrf = 0;
+
     itemsToProcess.forEach(item => {
         let n = parseInt(item.nominal) || 0;
-        if (item.jenis === 'Keluar') {
-            if (item.metode === 'Cash') totalCashTagihan += n;
-            else if (item.metode === 'Transfer') totalTrfTagihan += n;
+        if (item.metode === 'Cash') {
+            if (item.jenis === 'Masuk') totalMasukCash += n;
+            else totalKeluarCash += n;
+        } else if (item.metode === 'Transfer') {
+            if (item.jenis === 'Masuk') totalMasukTrf += n;
+            else totalKeluarTrf += n;
         }
     });
+
+    let totalCashTagihan = Math.max(0, totalKeluarCash - totalMasukCash);
+    let totalTrfTagihan = Math.max(0, totalKeluarTrf - totalMasukTrf);
+    let totalTagihanSistem = totalCashTagihan + totalTrfTagihan;
 
     let modal = document.getElementById('modal-terima-rembes');
     if (!modal) {
@@ -1296,7 +1312,13 @@ function bukaModalTerimaRembes() {
 
             <div style="background:#f0f9ff; border:1px solid #bae6fd; border-radius:8px; padding:10px; margin-bottom:15px; font-size:12px; color:#0369a1;">
                 <div>Item Terpilih yang Dicairkan: <b>${itemsToProcess.length} Transaksi</b></div>
-                <div style="margin-top:2px;">Total Tagihan Sistem: <b>Rp ${(totalCashTagihan + totalTrfTagihan).toLocaleString('id-ID')}</b></div>
+                ${(totalMasukCash > 0 || totalMasukTrf > 0) ? `
+                    <div style="margin-top:4px; font-size:11px; color:#0369a1; border-top:1px dashed #bae6fd; padding-top:4px;">
+                        • Total Pengeluaran: Rp ${(totalKeluarCash + totalKeluarTrf).toLocaleString('id-ID')}<br>
+                        • Potongan Uang Masuk: <b style="color:#15803d;">- Rp ${(totalMasukCash + totalMasukTrf).toLocaleString('id-ID')}</b>
+                    </div>
+                ` : ''}
+                <div style="margin-top:4px; font-weight:800;">Total Tagihan Klaim Bersih: <b>Rp ${totalTagihanSistem.toLocaleString('id-ID')}</b></div>
             </div>
 
             <div style="margin-bottom:12px;">
@@ -1486,20 +1508,52 @@ function eksekusiShareWA() {
     let jamFormat = ("0" + now.getHours()).slice(-2) + ":" + ("0" + now.getMinutes()).slice(-2);
     let petName = typeof activeUser !== 'undefined' && activeUser ? activeUser : 'Wildan';
 
-    let totalCash = 0;
-    let totalTrf = 0;
+    let totalKeluarCash = 0;
+    let totalMasukCash = 0;
+    let totalKeluarTrf = 0;
+    let totalMasukTrf = 0;
 
     let rincianTeks = items.map((it, idx) => {
         let n = parseInt(it.nominal) || 0;
-        if (it.metode === 'Cash') totalCash += n;
-        else totalTrf += n;
+        let isMasuk = (it.jenis === 'Masuk');
+        if (it.metode === 'Cash') {
+            if (isMasuk) totalMasukCash += n;
+            else totalKeluarCash += n;
+        } else {
+            if (isMasuk) totalMasukTrf += n;
+            else totalKeluarTrf += n;
+        }
 
         let iconMetode = (it.metode === 'Cash') ? 'Cash' : 'Transfer';
         let tglItem = it.tanggal ? it.tanggal.split('-').reverse().slice(0, 2).join('/') : '';
-        return `${idx + 1}. [${it.kategori}] ${it.relasi ? it.relasi + ' - ' : ''}${it.keterangan || '-'}\n   ${iconMetode}: Rp ${n.toLocaleString('id-ID')} (${tglItem})`;
+        let labelItem = isMasuk ? `[DANA MASUK / PENGURANG]: - Rp ${n.toLocaleString('id-ID')}` : `Rp ${n.toLocaleString('id-ID')}`;
+        return `${idx + 1}. [${it.kategori}] ${it.relasi ? it.relasi + ' - ' : ''}${it.keterangan || '-'}\n   ${iconMetode}: ${labelItem} (${tglItem})`;
     }).join('\n');
 
-    let totalSemua = totalCash + totalTrf;
+    let klaimCash = incCash ? Math.max(0, totalKeluarCash - totalMasukCash) : 0;
+    let klaimTrf = incTrf ? Math.max(0, totalKeluarTrf - totalMasukTrf) : 0;
+    let sisaKasFisik = dompetPlafon - totalKeluarCash + totalMasukCash;
+    let totalSemua = klaimCash + klaimTrf;
+
+    let ringkasanDana = `*RINGKASAN DANA:*\n`;
+    if (incCash) {
+        ringkasanDana += `• Plafon Kas Fisik        : Rp ${dompetPlafon.toLocaleString('id-ID')}\n`;
+        ringkasanDana += `• Total Pengeluaran Cash  : Rp ${totalKeluarCash.toLocaleString('id-ID')}\n`;
+        if (totalMasukCash > 0) {
+            ringkasanDana += `• Potongan Uang Masuk     : - Rp ${totalMasukCash.toLocaleString('id-ID')}\n`;
+        }
+        ringkasanDana += `• Sisa Kas Fisik di Tangan: Rp ${sisaKasFisik.toLocaleString('id-ID')}\n`;
+        ringkasanDana += `* KLAIM KAS FISIK (CASH)  : Rp ${klaimCash.toLocaleString('id-ID')}\n`;
+    }
+    if (incTrf) {
+        ringkasanDana += `• Total Pengeluaran Trf   : Rp ${totalKeluarTrf.toLocaleString('id-ID')}\n`;
+        if (totalMasukTrf > 0) {
+            ringkasanDana += `• Potongan Masuk Trf      : - Rp ${totalMasukTrf.toLocaleString('id-ID')}\n`;
+        }
+        ringkasanDana += `* KLAIM TALANGAN (TRF)    : Rp ${klaimTrf.toLocaleString('id-ID')}\n`;
+    }
+    ringkasanDana += `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+    ringkasanDana += `*TOTAL KLAIM (BERSIH)     : Rp ${totalSemua.toLocaleString('id-ID')}*\n`;
 
     let pesanWA = `*PENGAJUAN REIMBURSEMENT KAS OPERASIONAL*\n` +
         `*PT CITA BENGGALA LESTARI*\n` +
@@ -1508,17 +1562,12 @@ function eksekusiShareWA() {
         `Pemegang Kas     : ${petName}\n` +
         `No. Referensi     : RMB-${now.toISOString().split('T')[0].replace(/-/g, '')}-${jamFormat.replace(':', '')}\n` +
         `══════════════════════════════\n\n` +
-        `*RINGKASAN DANA:*\n` +
-        (incCash ? `• Plafon Kas Fisik  : Rp ${dompetPlafon.toLocaleString('id-ID')}\n` : '') +
-        (incCash ? `* KLAIM CASH        : Rp ${totalCash.toLocaleString('id-ID')}\n` : '') +
-        (incTrf ? `* KLAIM TRANSFER    : Rp ${totalTrf.toLocaleString('id-ID')}\n` : '') +
-        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-        `*TOTAL KLAIM        : Rp ${totalSemua.toLocaleString('id-ID')}*\n` +
+        ringkasanDana +
         `══════════════════════════════\n\n` +
-        `*RINCIAN PENGELUARAN (${items.length} Item):*\n` +
+        `*RINCIAN TRANSAKSI (${items.length} Item):*\n` +
         `${rincianTeks}\n\n` +
-        (incTrf ? `══════════════════════════════\n*Rekening Penggantian Transfer:*\n${dompetRekeningTrf}\n` : '') +
-        `\n_Mohon periksa dan proses pencairannya. Terima kasih._`;
+        (incTrf && klaimTrf > 0 ? `══════════════════════════════\n*Rekening Penggantian Transfer:*\n${dompetRekeningTrf}\n\n` : '') +
+        `_Mohon periksa dan proses pencairannya. Terima kasih._`;
 
     if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(pesanWA).then(() => {
@@ -1613,35 +1662,65 @@ async function eksekusiCetakPDF() {
         let petName = typeof activeUser !== 'undefined' && activeUser ? activeUser : 'Wildan';
         let batchId = `RMB-${now.toISOString().split('T')[0].replace(/-/g, '')}-${jamFormat.replace(':', '')}`;
 
-        let totalCash = 0;
-        let totalTrf = 0;
+        let totalKeluarCash = 0;
+        let totalMasukCash = 0;
+        let totalKeluarTrf = 0;
+        let totalMasukTrf = 0;
 
         let tableRowsHtml = items.map((it, idx) => {
             let n = parseInt(it.nominal) || 0;
-            if (it.metode === 'Cash') totalCash += n;
-            else totalTrf += n;
+            let isMasuk = (it.jenis === 'Masuk');
+            if (it.metode === 'Cash') {
+                if (isMasuk) totalMasukCash += n;
+                else totalKeluarCash += n;
+            } else {
+                if (isMasuk) totalMasukTrf += n;
+                else totalKeluarTrf += n;
+            }
 
             let tglItem = it.tanggal ? it.tanggal.split('-').reverse().join('/') : '';
+            let styleRow = isMasuk ? 'background:#f0fdf4;' : '';
+            let nominalCol = isMasuk
+                ? `<span style="color:#15803d; font-weight:800;">- Rp ${n.toLocaleString('id-ID')}</span>`
+                : `<span style="font-weight:700;">Rp ${n.toLocaleString('id-ID')}</span>`;
+            let kategoriCol = isMasuk
+                ? `<b>${it.kategori || '-'}</b> <span style="display:block; font-size:9px; color:#15803d; font-weight:700;">[UANG MASUK / PENGURANG]</span>`
+                : `<b>${it.kategori || '-'}</b>`;
+
             return `
-                <tr>
+                <tr style="${styleRow}">
                     <td style="text-align:center; padding:6px; border:1px solid #94a3b8; font-size:11px;">${idx + 1}</td>
                     <td style="text-align:center; padding:6px; border:1px solid #94a3b8; font-size:11px; white-space:nowrap;">${tglItem}</td>
-                    <td style="padding:6px; border:1px solid #94a3b8; font-size:11px; font-weight:700;">${it.kategori || '-'}</td>
+                    <td style="padding:6px; border:1px solid #94a3b8; font-size:11px;">${kategoriCol}</td>
                     <td style="padding:6px; border:1px solid #94a3b8; font-size:11px;">${it.relasi ? '<b>' + it.relasi + '</b> - ' : ''}${it.keterangan || '-'}</td>
                     <td style="text-align:center; padding:6px; border:1px solid #94a3b8; font-size:11px; font-weight:700;">${it.metode}</td>
-                    <td style="text-align:right; padding:6px; border:1px solid #94a3b8; font-size:11px; font-weight:700;">Rp ${n.toLocaleString('id-ID')}</td>
+                    <td style="text-align:right; padding:6px; border:1px solid #94a3b8; font-size:11px;">${nominalCol}</td>
                 </tr>
             `;
         }).join('');
 
-        let totalSemua = totalCash + totalTrf;
-        let sisaKasFisik = dompetPlafon - totalCash;
+        let sisaKasFisik = dompetPlafon - totalKeluarCash + totalMasukCash;
+        let klaimCash = incCash ? Math.max(0, totalKeluarCash - totalMasukCash) : 0;
+        let klaimTrf = incTrf ? Math.max(0, totalKeluarTrf - totalMasukTrf) : 0;
+        let totalSemua = klaimCash + klaimTrf;
 
         let printDoc = document.createElement('div');
         printDoc.id = 'virtual-print-rekap-rembes';
         printDoc.style.cssText = 'width:750px; background:#fff; padding:30px; font-family:"Poppins", Arial, sans-serif; color:#0f172a; box-sizing:border-box; margin:0 auto;';
 
         printDoc.innerHTML = `
+            <style>
+                #virtual-print-rekap-rembes th {
+                    background-color: #1e3a8a !important;
+                    background: #1e3a8a !important;
+                    color: #ffffff !important;
+                    text-align: center !important;
+                    border: 1px solid #172554 !important;
+                    padding: 8px 5px !important;
+                    font-weight: 800 !important;
+                    font-size: 11px !important;
+                }
+            </style>
             <div style="border-bottom:2px solid #0f172a; padding-bottom:10px; margin-bottom:15px; text-align:center;">
                 <h1 style="font-size:18px; font-weight:800; margin:0; text-transform:uppercase; color:#1a5c40; letter-spacing:0.5px;">PT CITA BENGGALA LESTARI</h1>
                 <h2 style="font-size:13px; font-weight:700; margin:3px 0 0 0; color:#334155;">FORM PENGAJUAN REIMBURSEMENT & MUTASI KAS</h2>
@@ -1659,18 +1738,19 @@ async function eksekusiCetakPDF() {
             </div>
 
             <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:10px 12px; margin-bottom:15px; font-size:11px;">
-                <div style="font-weight:800; color:#1a5c40; margin-bottom:5px; border-bottom:1px dashed #cbd5e1; padding-bottom:3px;">RINGKASAN KAS & KLAIM:</div>
-                <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                <div style="font-weight:800; color:#1a5c40; margin-bottom:6px; border-bottom:1px dashed #cbd5e1; padding-bottom:3px;">RINGKASAN KAS & KLAIM REIMBURSEMENT:</div>
+                <div style="display:grid; grid-template-columns:1.2fr 1fr; gap:12px;">
                     <div>
-                        ${incCash ? `<div>• Plafon Kas Fisik : Rp ${dompetPlafon.toLocaleString('id-ID')}</div>` : ''}
-                        ${incCash ? `<div>• Pengeluaran Cash : Rp ${totalCash.toLocaleString('id-ID')}</div>` : ''}
+                        ${incCash ? `<div>• Plafon Kas Fisik : <b>Rp ${dompetPlafon.toLocaleString('id-ID')}</b></div>` : ''}
+                        ${incCash ? `<div>• Total Pengeluaran Cash : Rp ${totalKeluarCash.toLocaleString('id-ID')}</div>` : ''}
+                        ${incCash && totalMasukCash > 0 ? `<div style="color:#15803d; font-weight:700;">• Potongan Uang Masuk Cash : - Rp ${totalMasukCash.toLocaleString('id-ID')}</div>` : ''}
                         ${incCash ? `<div>• Sisa Kas Fisik di Tangan : <b>Rp ${sisaKasFisik.toLocaleString('id-ID')}</b></div>` : ''}
                     </div>
                     <div>
-                        ${incCash ? `<div>Klaim Cash : Rp ${totalCash.toLocaleString('id-ID')}</div>` : ''}
-                        ${incTrf ? `<div>Klaim Transfer : Rp ${totalTrf.toLocaleString('id-ID')}</div>` : ''}
-                        <div style="margin-top:4px; font-size:12px; font-weight:800; color:#b91c1c;">
-                            TOTAL KLAIM : Rp ${totalSemua.toLocaleString('id-ID')}
+                        ${incCash ? `<div>• Klaim Kas Fisik (Cash) : <b>Rp ${klaimCash.toLocaleString('id-ID')}</b></div>` : ''}
+                        ${incTrf ? `<div>• Klaim Talangan Pribadi (Trf) : <b>Rp ${klaimTrf.toLocaleString('id-ID')}</b></div>` : ''}
+                        <div style="margin-top:5px; font-size:12px; font-weight:800; color:#1a5c40; background:#dcfce7; padding:4px 8px; border-radius:4px; border:1px solid #86efac;">
+                            TOTAL KLAIM (BERSIH) : Rp ${totalSemua.toLocaleString('id-ID')}
                         </div>
                     </div>
                 </div>
@@ -1678,21 +1758,31 @@ async function eksekusiCetakPDF() {
 
             <table style="width:100%; border-collapse:collapse; margin-bottom:20px;">
                 <thead>
-                    <tr style="background:#f1f5f9; color:#0f172a;">
-                        <th style="padding:6px; border:1px solid #94a3b8; font-size:11px; width:30px;">NO</th>
-                        <th style="padding:6px; border:1px solid #94a3b8; font-size:11px; width:75px;">TANGGAL</th>
-                        <th style="padding:6px; border:1px solid #94a3b8; font-size:11px; width:130px;">KATEGORI</th>
-                        <th style="padding:6px; border:1px solid #94a3b8; font-size:11px;">URAIAN / RELASI / KETERANGAN</th>
-                        <th style="padding:6px; border:1px solid #94a3b8; font-size:11px; width:65px;">METODE</th>
-                        <th style="padding:6px; border:1px solid #94a3b8; font-size:11px; width:100px;">NOMINAL (RP)</th>
+                    <tr style="background-color:#1e3a8a !important; background:#1e3a8a !important; color:#ffffff !important;">
+                        <th style="background-color:#1e3a8a !important; background:#1e3a8a !important; color:#ffffff !important; padding:8px 5px; border:1px solid #172554; font-size:11px; width:30px; text-align:center !important;">NO</th>
+                        <th style="background-color:#1e3a8a !important; background:#1e3a8a !important; color:#ffffff !important; padding:8px 5px; border:1px solid #172554; font-size:11px; width:75px; text-align:center !important;">TANGGAL</th>
+                        <th style="background-color:#1e3a8a !important; background:#1e3a8a !important; color:#ffffff !important; padding:8px 5px; border:1px solid #172554; font-size:11px; width:130px; text-align:center !important;">KATEGORI</th>
+                        <th style="background-color:#1e3a8a !important; background:#1e3a8a !important; color:#ffffff !important; padding:8px 5px; border:1px solid #172554; font-size:11px; text-align:center !important;">URAIAN / RELASI / KETERANGAN</th>
+                        <th style="background-color:#1e3a8a !important; background:#1e3a8a !important; color:#ffffff !important; padding:8px 5px; border:1px solid #172554; font-size:11px; width:65px; text-align:center !important;">METODE</th>
+                        <th style="background-color:#1e3a8a !important; background:#1e3a8a !important; color:#ffffff !important; padding:8px 5px; border:1px solid #172554; font-size:11px; width:110px; text-align:center !important;">NOMINAL (RP)</th>
                     </tr>
                 </thead>
                 <tbody>
                     ${tableRowsHtml}
                 </tbody>
                 <tfoot>
-                    <tr style="background:#f8fafc; font-weight:800;">
-                        <td colspan="5" style="text-align:right; padding:8px; border:1px solid #94a3b8; font-size:11px;">TOTAL PENGAJUAN</td>
+                    ${(totalMasukCash > 0 || totalMasukTrf > 0) ? `
+                    <tr style="background:#f8fafc;">
+                        <td colspan="5" style="text-align:right; padding:5px 8px; border:1px solid #94a3b8; font-size:11px; color:#64748b;">Subtotal Pengeluaran Kotor</td>
+                        <td style="text-align:right; padding:5px 8px; border:1px solid #94a3b8; font-size:11px; font-weight:700;">Rp ${(totalKeluarCash + totalKeluarTrf).toLocaleString('id-ID')}</td>
+                    </tr>
+                    <tr style="background:#f0fdf4;">
+                        <td colspan="5" style="text-align:right; padding:5px 8px; border:1px solid #94a3b8; font-size:11px; color:#15803d; font-weight:700;">Subtotal Potongan Uang Masuk</td>
+                        <td style="text-align:right; padding:5px 8px; border:1px solid #94a3b8; font-size:11px; font-weight:800; color:#15803d;">- Rp ${(totalMasukCash + totalMasukTrf).toLocaleString('id-ID')}</td>
+                    </tr>
+                    ` : ''}
+                    <tr style="background:#f1f5f9; font-weight:800;">
+                        <td colspan="5" style="text-align:right; padding:8px; border:1px solid #94a3b8; font-size:11px;">TOTAL PENGAJUAN (BERSIH)</td>
                         <td style="text-align:right; padding:8px; border:1px solid #94a3b8; font-size:12px; color:#1a5c40;">Rp ${totalSemua.toLocaleString('id-ID')}</td>
                     </tr>
                 </tfoot>
