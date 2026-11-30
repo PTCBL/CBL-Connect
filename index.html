@@ -8448,7 +8448,7 @@
                     // 🚀 TEMBAK HANYA STOK BATCH & MASTER PAKAN
                     Promise.all([
                         fetch(`${SUPA_URL}/rest/v1/stok_batch?qty_sisa=gt.0&select=*`, { headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` } }).then(r => r.json()),
-                        fetch(`${SUPA_URL}/rest/v1/master_pakan?select=jenis_pakan,min_stok`, { headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` } }).then(r => r.json())
+                        fetch(`${SUPA_URL}/rest/v1/master_pakan?select=jenis_pakan,min_stok,singkatan_pakan`, { headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` } }).then(r => r.json())
                     ])
                         .then(([stokData, masterPakan]) => {
                             document.getElementById('stok-loader').classList.add('hidden');
@@ -8456,6 +8456,9 @@
                             window.minStokDict = {};
                             if (Array.isArray(masterPakan)) {
                                 masterPakan.forEach(m => window.minStokDict[m.jenis_pakan] = m.min_stok || 500);
+                                if (typeof syncMasterPakanSingkatanMap === 'function') {
+                                    syncMasterPakanSingkatanMap(masterPakan);
+                                }
                             }
 
                             globalDataStok = stokData.map(s => ({
@@ -9249,49 +9252,150 @@
 
                 // ==========================================================
                 // HELPER SINGKAT NAMA PAKAN (UNTUK NAMA FILE SURAT JALAN)
+                // Prioritas: kolom singkatan_pakan di master_pakan -> kamus fallback
                 // ==========================================================
+                window.masterPakanSingkatanMap = window.masterPakanSingkatanMap || {};
+                try {
+                    let savedSingkatan = JSON.parse(localStorage.getItem('cbl_singkatan_pakan_map') || '{}');
+                    if (savedSingkatan && typeof savedSingkatan === 'object') {
+                        window.masterPakanSingkatanMap = Object.assign({}, savedSingkatan, window.masterPakanSingkatanMap);
+                    }
+                } catch (e) { }
+
+                function sanitizeSingkatanKode(raw) {
+                    return String(raw || '').trim().replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+                }
+
+                function syncMasterPakanSingkatanMap(rows) {
+                    if (!Array.isArray(rows)) return;
+                    let mapObj = Object.assign({}, window.masterPakanSingkatanMap || {});
+                    rows.forEach(r => {
+                        if (!r) return;
+                        let nama = String(r.jenis_pakan || r.nama || '').trim().toLowerCase();
+                        let kode = sanitizeSingkatanKode(r.singkatan_pakan || r.singkatan || '');
+                        if (nama && kode) mapObj[nama] = kode;
+                    });
+                    window.masterPakanSingkatanMap = mapObj;
+                    try {
+                        localStorage.setItem('cbl_singkatan_pakan_map', JSON.stringify(mapObj));
+                    } catch (e) { }
+                }
+                window.syncMasterPakanSingkatanMap = syncMasterPakanSingkatanMap;
+
                 function singkatNamaPakan(nama) {
                     if (!nama) return 'PKN';
                     let clean = String(nama).trim();
+                    let low = clean.toLowerCase().replace(/\s+/g, ' ');
+
+                    // 1. Cek singkatan_pakan dari tabel master_pakan (RAM / localStorage / currentItems)
+                    if (window.masterPakanSingkatanMap && window.masterPakanSingkatanMap[low]) {
+                        return window.masterPakanSingkatanMap[low];
+                    }
+                    if (typeof currentItems !== 'undefined' && Array.isArray(currentItems)) {
+                        let foundItem = currentItems.find(it => it && String(it.nama || '').trim().toLowerCase() === low);
+                        let itemKode = foundItem ? sanitizeSingkatanKode(foundItem.singkatan || foundItem.singkatan_pakan || '') : '';
+                        if (itemKode) return itemKode;
+                    }
+
+                    // 2. Fallback kamus bawaan (dicocokkan dari kata terpanjang agar varian tidak tertukar)
                     let map = {
+                        'silase jagung manis': 'SJM',
+                        'silase jagung hybrid': 'SJH',
+                        'silase jagung': 'SJ',
+                        'silase edamame': 'SE',
+                        'rapen kacang hijau': 'RKH',
+                        'rapen edamame': 'RE',
+                        'rapen kedelai': 'RK',
+                        'pongkol singkong': 'PS',
+                        'mako a-20 merah': 'A20M',
+                        'mako a20 merah': 'A20M',
                         'mako a-20': 'A20',
                         'mako a 20': 'A20',
                         'mako a20': 'A20',
                         'a-20': 'A20',
                         'a 20': 'A20',
                         'a20': 'A20',
+                        'mako s-20': 'S20',
+                        'mako s 20': 'S20',
+                        'mako s20': 'S20',
+                        's-20': 'S20',
+                        's 20': 'S20',
+                        's20': 'S20',
+                        'mako c-20': 'C20',
+                        'mako c 20': 'C20',
+                        'mako c20': 'C20',
+                        'c-20': 'C20',
+                        'c 20': 'C20',
+                        'c20': 'C20',
                         'mako sp-15': 'SP15',
                         'mako sp 15': 'SP15',
                         'mako sp15': 'SP15',
                         'sp-15': 'SP15',
                         'sp 15': 'SP15',
                         'sp15': 'SP15',
-                        'silase jagung manis': 'SJM',
-                        'silase jagung': 'SJ',
-                        'rapen kedelai': 'RK',
-                        'pongkol singkong': 'PS',
+                        'mako kf-d': 'KFD',
+                        'mako kfd': 'KFD',
+                        'mako kf3': 'KF3',
+                        'pellet s-22': 'PS22',
+                        'pellet s 22': 'PS22',
+                        'pellet s22': 'PS22',
+                        'ransum laktasi': 'RL',
+                        'ransum darbun': 'RD',
                         'konsentrat sapi': 'KS',
                         'konsentrat': 'KS',
                         'bungkil sawit': 'BIS',
                         'ampas bir': 'AB',
-                        'polard': 'PLD',
                         'pollard': 'PLD',
+                        'polard': 'PLD',
                         'bio smart': 'BS',
+                        'meal mix': 'MM',
+                        'mix calf': 'MC',
                         'tebon jagung': 'TJ',
-                        'jerami': 'JRM'
+                        'hay kangkung': 'HK',
+                        'jerami': 'JRM',
+                        'kopra': 'KOPRA',
+                        'kfzs': 'KFZS'
                     };
-                    let low = clean.toLowerCase();
                     if (map[low]) return map[low];
-                    for (let k in map) {
-                        if (low.includes(k)) return map[k];
+                    let sortedKeys = Object.keys(map).sort((a, b) => b.length - a.length);
+                    for (let i = 0; i < sortedKeys.length; i++) {
+                        if (low.includes(sortedKeys[i])) return map[sortedKeys[i]];
                     }
-                    let words = clean.split(/[\s\-_]+/);
+
+                    // 3. Fallback pakan baru yang belum punya singkatan di database
+                    let words = clean.split(/[\s\-_]+/).filter(Boolean);
                     if (words.length > 1) {
-                        return words.map(w => w[0].toUpperCase()).join('').slice(0, 4);
+                        return words.map(w => w[0].toUpperCase()).join('').slice(0, 5);
                     }
-                    return clean.slice(0, 4).toUpperCase();
+                    return clean.replace(/[^a-zA-Z0-9]/g, '').slice(0, 5).toUpperCase() || 'PKN';
                 }
                 window.singkatNamaPakan = singkatNamaPakan;
+
+                function formatKeteranganBongkarMuat(itemsObj, detailItemsObj, totalKg, withBmPrefix) {
+                    let nf = new Intl.NumberFormat('id-ID');
+                    let parts = [];
+                    if (itemsObj && typeof itemsObj === 'object') {
+                        Object.keys(itemsObj).forEach(namaPkn => {
+                            let q = parseFloat(itemsObj[namaPkn]) || 0;
+                            if (q <= 0) return;
+                            let det = detailItemsObj ? detailItemsObj[namaPkn] : null;
+                            let sat = (det && det.satuan) ? det.satuan : 'Kg';
+                            parts.push({ nama: String(namaPkn).trim(), qty: q, sat: sat });
+                        });
+                    }
+
+                    let prefix = withBmPrefix ? '[BM] ' : '';
+                    if (parts.length === 1) {
+                        let p = parts[0];
+                        return `${prefix}Upah bongkar pakan masuk: ${p.nama} (${nf.format(p.qty)} ${p.sat})`;
+                    }
+                    if (parts.length > 1) {
+                        let rincian = parts.map(p => `${p.nama} ${nf.format(p.qty)} ${p.sat}`).join(' + ');
+                        return `${prefix}Upah bongkar pakan masuk: ${rincian} (Total ${nf.format(totalKg)} Kg)`;
+                    }
+                    return `${prefix}Upah bongkar pakan masuk (${nf.format(totalKg)} Kg)`;
+                }
+                window.formatKeteranganBongkarMuat = formatKeteranganBongkarMuat;
 
                 let uploadAbortController = null;
                 let backoffDelayPWA = 1000;
@@ -9795,6 +9899,8 @@
                                 let biayaBongkar = totalKgBongkar * 30; // Rp 30 / kg
                                 let bmTgl = pl.tanggal || new Date().toISOString().split('T')[0];
                                 let bmRelasi = "Kuli Gudang " + cabangStr;
+                                let ketBongkarCF = formatKeteranganBongkarMuat(pl.items, pl.detail_items, totalKgBongkar, false);
+                                let ketBongkarDompet = formatKeteranganBongkarMuat(pl.items, pl.detail_items, totalKgBongkar, true);
                                 cashflowRows.push({
                                     tanggal: bmTgl,
                                     jenis: "Keluar",
@@ -9803,7 +9909,7 @@
                                     relasi: bmRelasi,
                                     nominal: biayaBongkar,
                                     diskon: 0,
-                                    keterangan: `Upah bongkar pakan masuk (${totalKgBongkar} Kg)`,
+                                    keterangan: ketBongkarCF,
                                     bukti_url: urlSJ, // SJ jadi bukti bayar kuli juga
                                     petugas: pl.petugas || 'Admin'
                                 });
@@ -9812,7 +9918,7 @@
                                 pendingDompetBongkar.push({
                                     tanggal: bmTgl,
                                     nominal: biayaBongkar,
-                                    keterangan: `[BM] Upah bongkar pakan masuk (${totalKgBongkar} Kg)`,
+                                    keterangan: ketBongkarDompet,
                                     relasi: bmRelasi,
                                     cabangStr: cabangStr,
                                     petugas: pl.petugas || 'Wildan',
@@ -14977,6 +15083,9 @@
                         try {
                             let parsed = JSON.parse(cachedData);
                             if (parsed && parsed.data) {
+                                if (typeof syncMasterPakanSingkatanMap === 'function') {
+                                    syncMasterPakanSingkatanMap(parsed.data);
+                                }
                                 renderPakan(parsed);
                             } else { throw new Error("Invalid format"); }
                         } catch (e) {
@@ -15009,6 +15118,10 @@
                                         p.lokasi_aktif.includes(cabangSaatIni))
                                 );
 
+                                if (typeof syncMasterPakanSingkatanMap === 'function') {
+                                    syncMasterPakanSingkatanMap(data);
+                                }
+
                                 let formattedData = {
                                     status: 'success',
                                     data: pakanTersedia.map(p => ({
@@ -15016,7 +15129,8 @@
                                         nama: p.jenis_pakan,
                                         harga: p.harga_jual || 0,
                                         satuan: p.satuan || 'Kg',
-                                        kemasan: p.kemasan || 0
+                                        kemasan: p.kemasan || 0,
+                                        singkatan: p.singkatan_pakan || ''
                                     }))
                                 };
 
