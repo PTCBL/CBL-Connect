@@ -233,8 +233,8 @@ async function fetchAntreanDOPengiriman(tanggalPilihan) {
                 return; // Lewati: Tidak ada ongkir pengiriman
             }
 
-            // Abaikan jika catatan mengandung kata ambil / ambil sendiri
-            if (catClean.includes('ambil') || catClean.includes('diambil')) {
+            // Abaikan jika armada Ambil Mandiri atau catatan mengandung kata ambil / ambil sendiri
+            if ((tx.armada || '').toLowerCase().includes('ambil') || catClean.includes('ambil') || catClean.includes('diambil')) {
                 return;
             }
 
@@ -4045,12 +4045,18 @@ async function loadLogBBMAdmin() {
             });
 
             if (matchingFleetTrip) {
-                // Auto-hubungkan baris transaksi_pakan ini ke trip yang cocok di memori
+                // Auto-hubungkan baris transaksi_pakan ini ke trip yang cocok di memori (tanpa menimpa catatan manual dengan tag armada)
                 row.trip_id = matchingFleetTrip.id;
                 row.armada = matchingFleetTrip.armada;
-                let cleanCatatan = (row.catatan || '').replace(/\[AMBIL SENDIRI.*?\]|\[KIRIM.*?\]/gi, '').trim();
-                let newCatatan = cleanCatatan ? `[KIRIM ${matchingFleetTrip.armada}] ${cleanCatatan}` : `[KIRIM ${matchingFleetTrip.armada}]`;
-                row.catatan = newCatatan;
+                let origCatatan = (row.catatan || '').trim();
+                let cleanCatatan = stripArmadaTagsCatatan(origCatatan);
+                row.catatan = cleanCatatan;
+
+                let patchRecon = {
+                    trip_id: matchingFleetTrip.id,
+                    armada: matchingFleetTrip.armada
+                };
+                if (cleanCatatan !== origCatatan) patchRecon.catatan = cleanCatatan;
 
                 // Best-effort update ke database Supabase (tanpa blocking jika terkunci audit tanggal lampau)
                 let supaPin = (window.currentLoggedPin || (typeof currentLoggedPin !== 'undefined' && currentLoggedPin) || localStorage.getItem('cbl_user_pin') || '1234');
@@ -4062,11 +4068,7 @@ async function loadLogBBMAdmin() {
                         'Content-Type': 'application/json',
                         'x-pin-karyawan': supaPin
                     },
-                    body: JSON.stringify({
-                        trip_id: matchingFleetTrip.id,
-                        armada: matchingFleetTrip.armada,
-                        catatan: newCatatan
-                    })
+                    body: JSON.stringify(patchRecon)
                 }).catch(() => {});
 
                 return; // Langsung lewati dari antrean Ambil Mandiri / Belum Diantar!
@@ -5041,6 +5043,10 @@ async function patchTransaksiPakanRows(txIds, tanggal, relasi, patchData) {
     return { success: totalUpdated > 0, count: totalUpdated };
 }
 
+function stripArmadaTagsCatatan(catStr) {
+    return String(catStr || '').replace(/\[AMBIL SENDIRI.*?\]|\[KIRIM.*?\]|\[MULTI-ARMADA:.*?\]/gi, '').trim();
+}
+
 // Helper robust: Update baris Ongkir Pengiriman di transaksi_pakan
 async function patchOngkirRow(ongkirRowId, tanggal, relasi, patchData) {
     let pinList = [
@@ -5225,24 +5231,24 @@ async function eksekusiTugaskanArmadaCepat(targetArmada, forceRitCount = null) {
 
         // 1a: UPDATE KOLOM ARMADA & TRIP_ID DI transaksi_pakan SECARA REAL-TIME!
         if (primaryTripId) {
-            let cleanCatatan = (order.catatan || '').replace(/\[AMBIL SENDIRI.*?\]|\[KIRIM.*?\]/gi, '').trim();
-            let newCatatan = cleanCatatan ? `[KIRIM ${targetArmada}] ${cleanCatatan}` : `[KIRIM ${targetArmada}]`;
+            let cleanCatatan = stripArmadaTagsCatatan(order.catatan);
 
             let pakanPatchRes = await patchTransaksiPakanRows(order.txIds, order.tanggal, order.relasi, {
                 trip_id: primaryTripId,
                 armada: targetArmada,
-                catatan: newCatatan
+                catatan: cleanCatatan
             });
 
             if (!pakanPatchRes.success) {
                 console.warn("⚠️ Peringatan: patchTransaksiPakanRows tidak ada baris yang berubah, namun trip tetap tersimpan.");
             }
 
-            // Juga update baris Ongkir Pengiriman untuk relasi dan tanggal ini jika ada agar armada & qty ikut sesuai!
+            // Juga update baris Ongkir Pengiriman (termasuk info armada di catatan ongkir saja)
             let patchOngkirObj = {
                 trip_id: primaryTripId,
                 armada: targetArmada,
-                qty: qtyOngkir
+                qty: qtyOngkir,
+                catatan: `[KIRIM ${targetArmada}]`
             };
             await patchOngkirRow(order.ongkirRowId, order.tanggal, order.relasi, patchOngkirObj);
         }
@@ -6995,8 +7001,7 @@ async function eksekusiTugaskanSewaLuar() {
     let petugasName = (typeof activeUser !== 'undefined' && activeUser) ? activeUser : (order.petugas || 'Admin Logistik');
 
     try {
-        let cleanCatatan = (order.catatan || '').replace(/\[AMBIL SENDIRI.*?\]|\[KIRIM.*?\]/gi, '').trim();
-        let newCatatan = cleanCatatan ? `[KIRIM SEWA LUAR - ${namaSupir}] ${cleanCatatan}` : `[KIRIM SEWA LUAR - ${namaSupir}]`;
+        let cleanCatatan = stripArmadaTagsCatatan(order.catatan);
 
         // 1. Buat record trip di trip_pengiriman agar terdaftar di Riwayat Perjalanan & terlacak
         let tripPayload = {
@@ -7019,10 +7024,10 @@ async function eksekusiTugaskanSewaLuar() {
             if (created?.[0]?.id) primaryTripId = created[0].id;
         }
 
-        // 2. Update baris pakan di transaksi_pakan secara robust (ID per row + tanggal & relasi fallback)
+        // 2. Update baris pakan di transaksi_pakan secara robust (hanya simpan catatan manual user tanpa tag armada)
         let patchObj = {
             armada: armadaStr,
-            catatan: newCatatan
+            catatan: cleanCatatan
         };
         if (primaryTripId) patchObj.trip_id = primaryTripId;
 
@@ -7237,16 +7242,16 @@ async function simpanTripManualAdmin() {
         // Jika admin menugaskan dari pesanan yang belum diantar (Ambil Mandiri)
         if (newTripId && window._selectedOrderToAssign && Array.isArray(window._selectedOrderToAssign.txIds) && window._selectedOrderToAssign.txIds.length > 0) {
             try {
-                let cleanCatatan = (window._selectedOrderToAssign.catatan || '').replace(/\[AMBIL SENDIRI.*?\]|\[KIRIM.*?\]/gi, '').trim();
-                let newCatatan = cleanCatatan ? `[KIRIM ${armada}] ${cleanCatatan}` : `[KIRIM ${armada}]`;
+                let cleanCatatan = stripArmadaTagsCatatan(window._selectedOrderToAssign.catatan);
                 await patchTransaksiPakanRows(window._selectedOrderToAssign.txIds, window._selectedOrderToAssign.tanggal, window._selectedOrderToAssign.relasi, {
                     trip_id: newTripId,
                     armada: armada,
-                    catatan: newCatatan
+                    catatan: cleanCatatan
                 });
                 await patchOngkirRow(window._selectedOrderToAssign.ongkirRowId, window._selectedOrderToAssign.tanggal, window._selectedOrderToAssign.relasi, {
                     trip_id: newTripId,
-                    armada: armada
+                    armada: armada,
+                    catatan: `[KIRIM ${armada}]`
                 });
             } catch (eLink) {
                 console.warn("Gagal hubungkan transaksi_pakan ke trip manual:", eLink);

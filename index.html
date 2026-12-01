@@ -9791,7 +9791,7 @@
 
                         totalKgBongkar += parseFloat(itemQty) || 0;
 
-                        let extraCatatan = pl.catatan || "";
+                        let extraCatatan = (pl.catatan || "").replace(/\[AMBIL SENDIRI.*?\]|\[KIRIM.*?\]|\[MULTI-ARMADA:.*?\]/gi, '').trim();
                         if (pl.status === "Masuk" && pl.ongkir) extraCatatan += ` (Supplier: ${pl.ongkir})`;
                         if (urlSJ !== "-") extraCatatan += `\nLink SJ: ${urlSJ}`;
 
@@ -9872,6 +9872,15 @@
                     if (ongkirVal > 0 && pl.status === "Keluar") {
                         let ritQty = pl.forceRitCount || qtyOngkir || 1;
                         let hargaSatuanOngkir = (ritQty > 1) ? Math.round(ongkirVal / ritQty) : ongkirVal;
+                        let ongkirCatatanParts = [];
+                        if (targetArmada && targetArmada !== 'Ambil Mandiri') {
+                            ongkirCatatanParts.push(`[KIRIM ${targetArmada}]`);
+                        }
+                        if (Array.isArray(pl.multiArmadaPlan) && pl.multiArmadaPlan.length > 0) {
+                            let planSummary = pl.multiArmadaPlan.map(p => `${p.label || p.armada} ${Number(p.kg).toLocaleString('id-ID')} Kg`).join(', ');
+                            ongkirCatatanParts.push(`[MULTI-ARMADA: ${planSummary}]`);
+                        }
+                        let ongkirCatatan = ongkirCatatanParts.length > 0 ? ongkirCatatanParts.join(' ') : 'Biaya Pengiriman';
                         supabaseRows.push({
                             tanggal: pl.tanggal || new Date().toISOString().split('T')[0],
                             waktu_input: new Date().toISOString(),
@@ -9885,7 +9894,7 @@
                             qty: ritQty,
                             satuan: 'Rit',
                             harga_satuan: hargaSatuanOngkir,
-                            catatan: 'Biaya Pengiriman',
+                            catatan: ongkirCatatan,
                             blok: null,
                             hash_str: (pl.hashStr || '') + '_ONGKIR',
                             device_id: pl.device_id || null,
@@ -17073,24 +17082,18 @@
                         if (window.tempSelectedArmada === 'Ambil Mandiri' || window.tempIsAmbilMandiri) {
                             payload.isAmbilMandiri = true;
                             payload.armada = 'Ambil Mandiri';
-                            payload.catatan = `[AMBIL SENDIRI DI GUDANG] ` + (payload.catatan || '');
                         } else {
                             payload.armada = window.tempSelectedArmada;
-                            payload.catatan = `[KIRIM ${window.tempSelectedArmada}] ` + (payload.catatan || '');
                         }
                         window.tempSelectedArmada = null; // reset
                         window.tempIsAmbilMandiri = false;
                     } else if (window.tempAmbilMandiriData && window.tempAmbilMandiriData.isAmbil) {
                         payload.isAmbilMandiri = true;
                         payload.armada = 'Ambil Mandiri';
-                        payload.catatan = `[AMBIL SENDIRI DI GUDANG] ` + (payload.catatan || '');
                         window.tempAmbilMandiriData = null; // reset
                     }
 
-                    if (payload.multiArmadaPlan && payload.multiArmadaPlan.length > 0) {
-                        let planSummary = payload.multiArmadaPlan.map(p => `${p.label || p.armada} ${Number(p.kg).toLocaleString('id-ID')} Kg`).join(', ');
-                        payload.catatan = `[MULTI-ARMADA: ${planSummary}] ` + (payload.catatan || '');
-                    }
+                    payload.catatan = (payload.catatan || '').trim();
 
                     if (window.tempPendingSisaKg && window.tempPendingSisaKg > 0) {
                         let sisaFmt = Number(window.tempPendingSisaKg).toLocaleString('id-ID');
@@ -21483,6 +21486,7 @@
                         let ongkirVal = parseFloat(String(pl.ongkir || "0").replace(/[^0-9]/g, ''));
                         if (ongkirVal > 0 && pl.status === "Keluar") {
                             let ritQty = pl.forceRitCount || 1;
+                            let ongkirCat = (pl.armada && pl.armada !== 'Ambil Mandiri') ? `[KIRIM ${pl.armada}]` : 'Biaya Pengiriman';
                             rowsToInsert.push({
                                 tanggal: pl.tanggal || new Date().toISOString().split('T')[0],
                                 waktu_input: new Date().toISOString(),
@@ -21496,7 +21500,7 @@
                                 qty: ritQty,
                                 satuan: 'Rit',
                                 harga_satuan: (ritQty > 1) ? Math.round(ongkirVal / ritQty) : ongkirVal,
-                                catatan: 'Biaya Pengiriman',
+                                catatan: ongkirCat,
                                 armada: pl.armada || null,
                                 trip_id: pl.createdTripId || null
                             });
