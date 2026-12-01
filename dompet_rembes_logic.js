@@ -1859,16 +1859,19 @@ async function syncBongkarMuatKeDompet({ tanggal, nominal, keterangan, relasi, c
             body: JSON.stringify(payload)
         });
         if (!resDompet.ok) {
-            console.error("Gagal insert Bongkar Muat ke Dompet Rembes:", await resDompet.text());
-            return;
+            let errText = await resDompet.text().catch(() => `HTTP ${resDompet.status}`);
+            console.error("Gagal insert Bongkar Muat ke Dompet Rembes:", errText);
+            return { ok: false, status: resDompet.status, error: errText };
         }
 
         console.log("Auto-sync Bongkar Muat ke Dompet Rembes Berhasil (cashflow_id:", cashflowId || null, ")");
         if (typeof muatDataDompet === 'function') {
             muatDataDompet(true);
         }
+        return { ok: true };
     } catch (e) {
         console.error("Gagal auto-sync Bongkar Muat ke Dompet Rembes:", e);
+        return { ok: false, status: 0, error: e.message || String(e) };
     }
 }
 

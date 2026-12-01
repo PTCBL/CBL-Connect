@@ -2262,6 +2262,14 @@
 
             <div id="koneksi-badge" onclick="bukaModalPusatDarurat()" style="cursor:pointer;"
                 title="Klik untuk cek status antrean & cadangan"></div>
+            <div id="error-sync-banner" class="hidden" onclick="bukaModalPusatDarurat()"
+                style="margin-top:8px; background:#fef2f2; border:1.5px solid #ef4444; color:#b91c1c; padding:10px 12px; border-radius:10px; font-size:12px; font-weight:700; cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:8px; box-shadow:0 2px 6px rgba(239,68,68,0.15);">
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <span class="material-symbols-outlined" style="font-size:20px; color:#dc2626;">warning</span>
+                    <span id="error-sync-banner-text">Ada laporan gagal masuk server! Klik untuk periksa.</span>
+                </div>
+                <span style="background:#dc2626; color:#fff; padding:3px 8px; border-radius:6px; font-size:10px; white-space:nowrap;">Periksa</span>
+            </div>
 
             <div class="form-group" style="margin-top: 15px;">
                 <div class="mode-toggle">
@@ -2305,7 +2313,7 @@
                 </div>
 
                 <div class="form-row">
-                    <div><label>Tgl (Kosong = Hari ini)</label><input type="date" id="tanggal"></div>
+                    <div><label>Tgl (Kosong = Hari ini)</label><input type="date" id="tanggal" onchange="if (typeof prefetchTransaksiHarian === 'function') prefetchTransaksiHarian(this.value)"></div>
                     <div><label>Status</label>
                         <div class="radio-group">
                             <input type="radio" id="stat-keluar" name="status_radio" value="Keluar" checked
@@ -9397,641 +9405,743 @@
                 }
                 window.formatKeteranganBongkarMuat = formatKeteranganBongkarMuat;
 
+                function updateErrorSyncBanner() {
+                    let errorLog = [];
+                    try { errorLog = JSON.parse(localStorage.getItem('antrian_error_log') || "[]"); } catch (e) { errorLog = []; }
+                    let banner = document.getElementById('error-sync-banner');
+                    let bannerText = document.getElementById('error-sync-banner-text');
+                    if (banner) {
+                        if (errorLog.length > 0) {
+                            banner.classList.remove('hidden');
+                            if (bannerText) {
+                                bannerText.innerText = `${errorLog.length} Laporan GAGAL masuk server! Klik untuk periksa & kirim ulang.`;
+                            }
+                        } else {
+                            banner.classList.add('hidden');
+                        }
+                    }
+
+                    let badge = document.getElementById('koneksi-badge');
+                    if (badge && navigator.onLine && !isProsesUploadPWA) {
+                        let antrian = [];
+                        try { antrian = JSON.parse(localStorage.getItem('antrian_pakan') || "[]"); } catch (e) { antrian = []; }
+                        if (errorLog.length > 0 && antrian.length === 0) {
+                            badge.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px; vertical-align:middle;">error</span> PERHATIAN: ${errorLog.length} Gagal Sync (Klik di sini)`;
+                            badge.style.background = "#dc2626";
+                            badge.classList.remove('offline-badge');
+                        } else if (antrian.length === 0) {
+                            badge.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px; vertical-align:middle;">wifi</span> ONLINE: Sinkronisasi Aktif`;
+                            badge.style.background = "#8AA624";
+                            badge.classList.remove('offline-badge');
+                        }
+                    }
+                }
+                window.updateErrorSyncBanner = updateErrorSyncBanner;
+
+                function rollbackCacheOptimistic(pl) {
+                    if (!pl || pl.jenis) return;
+                    try {
+                        let dObj = pl.tanggal ? new Date(pl.tanggal) : new Date();
+                        let rekM = dObj.getMonth() + 1;
+                        let rekY = dObj.getFullYear();
+                        let tglFormatStr = `${rekY}-${("0" + rekM).slice(-2)}-${("0" + dObj.getDate()).slice(-2)}`;
+                        let mapLoc = { '/pm': 'PM', '/spn': 'SPN', '/rph': 'RPH', '/kandang': 'PM' };
+                        let cGudang = mapLoc[pl.lokasi] || 'PM';
+
+                        // 1. Bersihkan data bayangan di pending_master_data
+                        let pendingMaster = JSON.parse(localStorage.getItem('pending_master_data') || "[]");
+                        for (let pName in (pl.items || {})) {
+                            let qVal = pl.items[pName];
+                            let idxP = pendingMaster.findIndex(x =>
+                                x && x.isPending && x.tgl === tglFormatStr &&
+                                x.gudang === cGudang && x.relasi === pl.relasi &&
+                                x.pakan === pName && Number(x.qty) === Number(qVal)
+                            );
+                            if (idxP !== -1) pendingMaster.splice(idxP, 1);
+                        }
+                        localStorage.setItem('pending_master_data', JSON.stringify(pendingMaster));
+
+                        if (typeof currentBulan !== 'undefined' && typeof currentTahun !== 'undefined' && currentBulan == rekM && currentTahun == rekY) {
+                            let serverData = JSON.parse(localStorage.getItem(`rekap_cbl_${rekY}_${rekM}`) || '{"rawMaster":[]}').rawMaster;
+                            let currentPending = pendingMaster.filter(x => x.tgl.startsWith(`${rekY}-${("0" + rekM).slice(-2)}`));
+                            rawMasterGlobal = [...serverData, ...currentPending];
+                            if (typeof terapkanFilter === 'function') terapkanFilter();
+                            if (document.getElementById(`cal-${tglFormatStr}`) && typeof klikTanggalMaster === 'function') klikTanggalMaster(tglFormatStr);
+                        }
+
+                        // 2. Bersihkan data bayangan di cache Analitik 1 Tahun
+                        let cacheKeyAnalytics = `analytics_raw_data_${rekY}`;
+                        let savedAnalytics = localStorage.getItem(cacheKeyAnalytics);
+                        if (savedAnalytics) {
+                            let parsedAnalitik = JSON.parse(savedAnalytics);
+                            if (Array.isArray(parsedAnalitik.master)) {
+                                for (let pName in (pl.items || {})) {
+                                    let qVal = pl.items[pName];
+                                    let idxA = parsedAnalitik.master.findIndex(m =>
+                                        m && m.bln === rekM && m.tglDb === dObj.getDate() &&
+                                        m.gudang === cGudang && m.relasi === pl.relasi &&
+                                        m.pakan === pName && Number(m.qty) === Number(qVal)
+                                    );
+                                    if (idxA !== -1) parsedAnalitik.master.splice(idxA, 1);
+                                }
+                                localStorage.setItem(cacheKeyAnalytics, JSON.stringify(parsedAnalitik));
+                            }
+                        }
+
+                        // 3. Kembalikan stok live kandang jika sempat dipotong/ditambah optimistic
+                        if (pl.lokasi === "/kandang" || pl.lokasi === "/spn_kandang") {
+                            for (let pakan in (pl.items || {})) {
+                                let qty = parseFloat(pl.items[pakan]) || 0;
+                                if (globalStokAktif[pakan] !== undefined) {
+                                    if (pl.status === "Masuk") globalStokAktif[pakan] -= qty;
+                                    else if (pl.status === "Keluar") globalStokAktif[pakan] += qty;
+                                }
+                            }
+                            localStorage.setItem('stok_live_ptcbl', JSON.stringify(globalStokAktif));
+                            if (typeof renderLiveStokDiInput === 'function') renderLiveStokDiInput();
+                        }
+                    } catch (eRb) {
+                        console.warn("Gagal rollback cache optimistic:", eRb);
+                    }
+                }
+
+                function karantinaPayloadGagal(pl, jenisError, pesanError) {
+                    if (jenisError === 'DUPLICATE_HASH' || jenisError === 'SERVER_REJECT') {
+                        rollbackCacheOptimistic(pl);
+                    }
+
+                    let cleanPl = JSON.parse(JSON.stringify(pl));
+                    if (cleanPl.sjUploadedDone && cleanPl.urlSJPasti) {
+                        delete cleanPl.fileSJ;
+                    }
+
+                    let errorLog = [];
+                    try { errorLog = JSON.parse(localStorage.getItem('antrian_error_log') || "[]"); } catch (e) { errorLog = []; }
+                    errorLog.unshift({
+                        id: 'ERR_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+                        waktu: new Date().toISOString(),
+                        jenisError: jenisError,
+                        pesan: pesanError,
+                        payload: cleanPl
+                    });
+                    if (errorLog.length > 50) errorLog = errorLog.slice(0, 50);
+                    localStorage.setItem('antrian_error_log', JSON.stringify(errorLog));
+
+                    updateErrorSyncBanner();
+                    try {
+                        let antrianLive = JSON.parse(localStorage.getItem('antrian_pakan') || "[]");
+                        kirimTelemetriStatusPerangkat(antrianLive.length, pesanError, antrianLive);
+                    } catch (eTel) { }
+
+                    if (typeof renderIsiPusatDarurat === 'function') {
+                        let modalPd = document.getElementById('modal-pusat-darurat');
+                        if (modalPd && !modalPd.classList.contains('hidden')) renderIsiPusatDarurat();
+                    }
+
+                    // Tampilkan peringatan nyata agar error tidak pernah tersembunyi
+                    setTimeout(() => {
+                        alert(`⚠️ GAGAL SINKRON KE SUPABASE!\n\nRelasi: ${pl.relasi || '-'}\nAlasan: ${pesanError}\n\nData telah dipindahkan ke Pusat Antrean (Karantina) agar bisa Anda periksa atau kirim ulang.`);
+                    }, 100);
+                }
+
+                async function verifikasiPakanSudahAda(pl, supabaseRows) {
+                    try {
+                        let firstHash = (supabaseRows || []).map(r => r.hash_str).find(Boolean);
+                        if (!firstHash) return { exists: false, isOurRecentRetry: false };
+                        let url = `${SUPA_URL}/rest/v1/transaksi_pakan?hash_str=eq.${encodeURIComponent(firstHash)}&select=id,waktu_input,petugas,hash_str&limit=3`;
+                        let res = await fetch(url, {
+                            headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+                        });
+                        if (!res.ok) return { exists: false, isOurRecentRetry: false };
+                        let rows = await res.json();
+                        if (!Array.isArray(rows) || rows.length === 0) return { exists: false, isOurRecentRetry: false };
+
+                        let existing = rows[0];
+                        let existingMs = existing.waktu_input ? new Date(existing.waktu_input).getTime() : 0;
+                        let samePetugas = String(existing.petugas || '').trim().toLowerCase() === String(pl.petugas || 'Admin').trim().toLowerCase();
+                        let isOurRecentRetry = Boolean(pl._firstPostTs && existingMs && existingMs >= (pl._firstPostTs - 60000) && samePetugas);
+                        return { exists: true, isOurRecentRetry: isOurRecentRetry, existingRow: existing };
+                    } catch (eVer) {
+                        return { exists: false, isOurRecentRetry: false };
+                    }
+                }
+
+                async function catatTripPengirimanPayload(pl, cabangStr, saveQueueState) {
+                    let targetArmada = pl.armada || (pl.isAmbilMandiri ? 'Ambil Mandiri' : null);
+                    if (!targetArmada && pl.catatan) {
+                        if (pl.catatan.includes('8707') || pl.catatan.includes('8070')) targetArmada = 'D 8707 UE';
+                        else if (pl.catatan.includes('8142')) targetArmada = 'D 8142 UK';
+                        else if (pl.catatan.includes('8749') || pl.catatan.toLowerCase().includes('truk')) targetArmada = 'D 8749 UA';
+                        else if (pl.catatan.toLowerCase().includes('ambil')) targetArmada = 'Ambil Mandiri';
+                    }
+
+                    let createdTripId = pl.createdTripId || null;
+                    let isArmadaLuar = (targetArmada || '').toLowerCase().includes('sewa') || (targetArmada || '').toLowerCase().includes('luar') || (targetArmada || '').toLowerCase().includes('ekspedisi');
+                    let qtyOngkir = pl.forceRitCount || 1;
+
+                    if (!createdTripId && targetArmada && targetArmada !== 'Ambil Mandiri' && !isArmadaLuar) {
+                        try {
+                            let totalKgMuatan = 0;
+                            let manifestItems = [];
+                            if (pl.items) {
+                                for (let pName in pl.items) {
+                                    let q = parseFloat(pl.items[pName]) || 0;
+                                    totalKgMuatan += q;
+                                    manifestItems.push({
+                                        relasi: pl.relasi || 'Umum',
+                                        pakan: pName,
+                                        qty: q
+                                    });
+                                }
+                            }
+                            let tglTrip = pl.tanggal || new Date().toISOString().split('T')[0];
+
+                            let nextRit = 1;
+                            try {
+                                let resCount = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?tanggal=eq.${tglTrip}&armada=eq.${encodeURIComponent(targetArmada)}&select=id`, {
+                                    headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+                                });
+                                if (resCount.ok) {
+                                    let tripsHariIni = await resCount.json();
+                                    nextRit = (Array.isArray(tripsHariIni) ? tripsHariIni.length : 0) + 1;
+                                }
+                            } catch (errCount) { }
+
+                            let isTruk = targetArmada.includes('8749') || targetArmada.toLowerCase().includes('truk');
+                            let maxCap = isTruk ? 7500 : 1500;
+                            let totalChunks = 1;
+                            qtyOngkir = 1;
+
+                            let hasMultiPlan = Array.isArray(pl.multiArmadaPlan) && pl.multiArmadaPlan.length > 0;
+                            if (hasMultiPlan) {
+                                let planIndex = 0;
+                                for (let plan of pl.multiArmadaPlan) {
+                                    if (!plan.kg || plan.kg <= 0) continue;
+                                    let planArmada = plan.armada;
+                                    let isPlanTruk = planArmada.includes('8749') || planArmada.toLowerCase().includes('truk');
+
+                                    let planRitNum = 1;
+                                    try {
+                                        let resC = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?tanggal=eq.${tglTrip}&armada=eq.${encodeURIComponent(planArmada)}&select=id`, {
+                                            headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+                                        });
+                                        if (resC.ok) {
+                                            let tList = await resC.json();
+                                            planRitNum = (Array.isArray(tList) ? tList.length : 0) + 1;
+                                        }
+                                    } catch (eC) { }
+
+                                    let porsiPlan = totalKgMuatan > 0 ? (plan.kg / totalKgMuatan) : 1;
+                                    let planManifest = manifestItems.map(m => ({
+                                        ...m,
+                                        qty: Math.round(m.qty * porsiPlan)
+                                    }));
+
+                                    let tripPayload = {
+                                        tanggal: tglTrip,
+                                        cabang: cabangStr,
+                                        armada: planArmada,
+                                        urutan_rit: planRitNum,
+                                        total_kg: plan.kg,
+                                        jarak_tempuh_km: 0,
+                                        status_trip: 'SELESAI',
+                                        catatan: `(Multi-Armada ${new Intl.NumberFormat('id-ID').format(plan.kg)} Kg) [${plan.label || planArmada}] Antar ke ${pl.relasi}`,
+                                        manifest_items: planManifest.length > 0 ? planManifest : manifestItems
+                                    };
+
+                                    if (planArmada.includes('8707') || planArmada.includes('8070')) tripPayload.sopir_user_id = 6;
+                                    else if (planArmada.includes('8142')) tripPayload.sopir_user_id = 7;
+                                    else if (planArmada.includes('8749')) {
+                                        let agusUser = (window.tripState?.cachedUsers || []).find(u => (u.nama || '').toLowerCase().includes('agus') && (u.role || '').toLowerCase() === 'sopir');
+                                        if (agusUser) tripPayload.sopir_user_id = agusUser.id;
+                                    }
+
+                                    let resTrip = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman`, {
+                                        method: 'POST',
+                                        headers: {
+                                            'apikey': SUPA_ANON_KEY,
+                                            'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                                            'Content-Type': 'application/json',
+                                            'Prefer': 'return=representation',
+                                            'x-pin-karyawan': currentLoggedPin
+                                        },
+                                        body: JSON.stringify(tripPayload)
+                                    });
+
+                                    if (resTrip.ok) {
+                                        let createdData = await resTrip.json();
+                                        let chunkTripId = createdData?.[0]?.id;
+                                        if (planIndex === 0 && chunkTripId) {
+                                            createdTripId = chunkTripId;
+                                            pl.createdTripId = createdTripId;
+                                            saveQueueState();
+                                        }
+                                        if (isPlanTruk && chunkTripId && typeof window.syncSolarTrukToCashflow === 'function') {
+                                            await window.syncSolarTrukToCashflow(chunkTripId, planArmada, tglTrip, 1, pl.relasi);
+                                        }
+                                    }
+                                    planIndex++;
+                                }
+                                qtyOngkir = pl.forceRitCount || pl.multiArmadaPlan.reduce((sum, p) => sum + (p.rit || 1), 0);
+                            } else {
+                                if (isTruk) { totalChunks = 1; qtyOngkir = 1; }
+                                else if (pl.forceRitCount === 1) { totalChunks = 1; qtyOngkir = 1; }
+                                else if (pl.forceRitCount === 2) { totalChunks = 2; qtyOngkir = 2; }
+                                else if (totalKgMuatan > 1700) {
+                                    totalChunks = Math.max(1, Math.ceil(totalKgMuatan / maxCap));
+                                    qtyOngkir = totalChunks;
+                                } else { totalChunks = 1; qtyOngkir = 1; }
+
+                                for (let i = 0; i < totalChunks; i++) {
+                                    let chunkKg = isTruk ? totalKgMuatan : (totalChunks === 1 ? totalKgMuatan : ((i === totalChunks - 1) ? (totalKgMuatan - (i * maxCap)) : maxCap));
+                                    let ritNum = nextRit + i;
+                                    let catatanTrip = totalChunks > 1
+                                        ? (pl.catatan ? `${pl.catatan} (Rit ${ritNum})` : `${targetArmada} (Rit ${ritNum}) - ${pl.relasi}`)
+                                        : (pl.catatan ? pl.catatan : `${targetArmada} (Rit ${ritNum}) - ${pl.relasi}`);
+                                    let tripPayload = {
+                                        tanggal: tglTrip,
+                                        cabang: cabangStr,
+                                        armada: targetArmada,
+                                        urutan_rit: ritNum,
+                                        total_kg: chunkKg,
+                                        jarak_tempuh_km: 0,
+                                        status_trip: 'SELESAI',
+                                        catatan: catatanTrip,
+                                        manifest_items: manifestItems
+                                    };
+
+                                    if (targetArmada.includes('8707') || targetArmada.includes('8070')) tripPayload.sopir_user_id = 6;
+                                    else if (targetArmada.includes('8142')) tripPayload.sopir_user_id = 7;
+                                    else if (targetArmada.includes('8749')) {
+                                        let agusUser = (window.tripState?.cachedUsers || []).find(u => (u.nama || '').toLowerCase().includes('agus') && (u.role || '').toLowerCase() === 'sopir');
+                                        if (agusUser) tripPayload.sopir_user_id = agusUser.id;
+                                    }
+
+                                    let resTrip = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman`, {
+                                        method: 'POST',
+                                        headers: {
+                                            'apikey': SUPA_ANON_KEY,
+                                            'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                                            'Content-Type': 'application/json',
+                                            'Prefer': 'return=representation',
+                                            'x-pin-karyawan': currentLoggedPin
+                                        },
+                                        body: JSON.stringify(tripPayload)
+                                    });
+
+                                    if (resTrip.ok) {
+                                        let createdData = await resTrip.json();
+                                        if (Array.isArray(createdData) && createdData[0]?.id) {
+                                            let chunkTripId = createdData[0].id;
+                                            if (i === 0) {
+                                                createdTripId = chunkTripId;
+                                                pl.createdTripId = createdTripId;
+                                                saveQueueState();
+                                            }
+                                            if (isTruk && typeof window.syncSolarTrukToCashflow === 'function') {
+                                                await window.syncSolarTrukToCashflow(chunkTripId, targetArmada, tglTrip, 1, pl.relasi);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } catch (errTrip) {
+                            console.error("Gagal catat trip pengiriman armada:", errTrip);
+                        }
+                    }
+
+                    return { targetArmada, createdTripId, qtyOngkir };
+                }
+
+                function bangunRowsPayload(pl, cabangStr, urlSJ, targetArmada, createdTripId, qtyOngkir) {
+                    let supabaseRows = [];
+                    let cashflowRows = [];
+                    let pendingDompetBongkar = [];
+                    let totalKgBongkar = 0;
+
+                    for (let pakanName in pl.items) {
+                        let itemQty = pl.items[pakanName];
+                        let detail = pl.detail_items ? pl.detail_items[pakanName] : null;
+                        let harga_jual_sistem = detail ? (detail.harga || 0) : 0;
+                        let harga = (pl.status === "Keluar") ? harga_jual_sistem : 0;
+                        let satuan = detail ? (detail.satuan || 'Kg') : 'Kg';
+
+                        totalKgBongkar += parseFloat(itemQty) || 0;
+
+                        let extraCatatan = pl.catatan || "";
+                        if (pl.status === "Masuk" && pl.ongkir) extraCatatan += ` (Supplier: ${pl.ongkir})`;
+                        if (urlSJ !== "-") extraCatatan += `\nLink SJ: ${urlSJ}`;
+
+                        supabaseRows.push({
+                            tanggal: pl.tanggal || new Date().toISOString().split('T')[0],
+                            waktu_input: new Date().toISOString(),
+                            petugas: pl.petugas || 'Admin',
+                            cabang: cabangStr,
+                            status: pl.status || 'Keluar',
+                            relasi: pl.relasi || '-',
+                            alamat: pl.alamat || '-',
+                            ekor: pl.ekor || 0,
+                            pakan: pakanName,
+                            qty: itemQty,
+                            satuan: satuan,
+                            harga_satuan: harga,
+                            catatan: extraCatatan.trim(),
+                            blok: pl.blok_penyimpanan || null,
+                            hash_str: pl.hashStr + '_' + pakanName,
+                            device_id: pl.device_id || null,
+                            po_id: pl.po_id || null,
+                            target_batch_id: detail && detail.target_batch_id ? detail.target_batch_id : null,
+                            armada: targetArmada || null,
+                            trip_id: createdTripId || null
+                        });
+                    }
+
+                    // AUTO MUTASI GILINGAN SPN (RL / RD)
+                    let relasiUpper = String(pl.relasi || "").toUpperCase().trim();
+                    let isKoreksi = String(pl.hashStr || "").startsWith("KOREKSI_") || String(pl.catatan || "").toLowerCase().includes("koreksi mandiri");
+                    let isGilinganSpn = (cabangStr === 'SPN' || pl.lokasi === '/spn') &&
+                                        pl.status === 'Keluar' &&
+                                        !isKoreksi &&
+                                        !String(pl.hashStr || "").includes('_GILING_') &&
+                                        (relasiUpper.includes('RL') || relasiUpper.includes('RD') || relasiUpper.includes('LAKTASI') || relasiUpper.includes('DARBUN'));
+
+                    if (isGilinganSpn && totalKgBongkar > 0) {
+                        let isRL = relasiUpper.includes('RL') || relasiUpper.includes('LAKTASI');
+                        let pakanJadi = isRL ? 'Ransum Laktasi' : 'Ransum Darbun';
+                        let relasiSapi = isRL ? 'Laktasi' : 'Bunting';
+                        let baseHash = pl.hashStr || ('GILING_' + Date.now());
+                        let gilingTemplates = [
+                            { cabang: 'SPN', status: 'Masuk', relasi: 'SPN', catatan: '[Auto Mutasi] [Hasil Giling] Masuk Gudang SPN', blok: pl.blok_penyimpanan || null, suffix: '_GILING_IN' },
+                            { cabang: 'SPN', status: 'Keluar', relasi: 'Kandang', catatan: '[Auto Mutasi] Mutasi kirim ke Kandang SPN', blok: pl.blok_penyimpanan || null, suffix: '_GILING_TRF_OUT' },
+                            { cabang: 'Kandang SPN', status: 'Masuk', relasi: 'Kandang', catatan: '[Auto Mutasi] Diterima di Kandang SPN', blok: null, suffix: '_GILING_TRF_IN' },
+                            { cabang: 'Kandang SPN', status: 'Keluar', relasi: relasiSapi, catatan: 'Pemakaian konsumsi pakan sapi ' + relasiSapi, blok: null, suffix: '_GILING_SAPI_OUT' }
+                        ];
+                        gilingTemplates.forEach(gt => {
+                            supabaseRows.push({
+                                tanggal: pl.tanggal || new Date().toISOString().split('T')[0],
+                                waktu_input: new Date().toISOString(),
+                                petugas: pl.petugas || 'Admin',
+                                cabang: gt.cabang,
+                                status: gt.status,
+                                relasi: gt.relasi,
+                                alamat: pl.alamat || '-',
+                                ekor: pl.ekor || 0,
+                                pakan: pakanJadi,
+                                qty: totalKgBongkar,
+                                satuan: 'Kg',
+                                harga_satuan: 0,
+                                catatan: gt.catatan,
+                                blok: gt.blok,
+                                hash_str: baseHash + gt.suffix,
+                                device_id: pl.device_id || null,
+                                po_id: pl.po_id || null,
+                                target_batch_id: null,
+                                armada: targetArmada || null,
+                                trip_id: createdTripId || null
+                            });
+                        });
+                    }
+
+                    // ONGKIR (KHUSUS KELUAR & NOMINAL > 0)
+                    let ongkirVal = parseFloat(String(pl.ongkir || "0").replace(/[^0-9]/g, ''));
+                    if (ongkirVal > 0 && pl.status === "Keluar") {
+                        let ritQty = pl.forceRitCount || qtyOngkir || 1;
+                        let hargaSatuanOngkir = (ritQty > 1) ? Math.round(ongkirVal / ritQty) : ongkirVal;
+                        supabaseRows.push({
+                            tanggal: pl.tanggal || new Date().toISOString().split('T')[0],
+                            waktu_input: new Date().toISOString(),
+                            petugas: pl.petugas || 'Admin',
+                            cabang: cabangStr,
+                            status: pl.status || 'Keluar',
+                            relasi: pl.relasi || '-',
+                            alamat: pl.alamat || '-',
+                            ekor: 0,
+                            pakan: 'Ongkir Pengiriman',
+                            qty: ritQty,
+                            satuan: 'Rit',
+                            harga_satuan: hargaSatuanOngkir,
+                            catatan: 'Biaya Pengiriman',
+                            blok: null,
+                            hash_str: (pl.hashStr || '') + '_ONGKIR',
+                            device_id: pl.device_id || null,
+                            po_id: pl.po_id || null,
+                            target_batch_id: null,
+                            armada: targetArmada || null,
+                            trip_id: createdTripId || null
+                        });
+
+                        let armCheck = (targetArmada || '').toLowerCase();
+                        if (armCheck.includes('sewa') || armCheck.includes('luar') || armCheck.includes('ekspedisi') || armCheck.includes('doyok') || armCheck.includes('uje')) {
+                            let matchNama = targetArmada.match(/\((.*?)\)/);
+                            let namaSupirLuar = matchNama ? matchNama[1] : targetArmada;
+                            cashflowRows.push({
+                                tanggal: pl.tanggal || new Date().toISOString().split('T')[0],
+                                jenis: "Keluar",
+                                metode: "Cash",
+                                kategori: "OPR Ekspedisi Pakan",
+                                relasi: `Supir Luar (${namaSupirLuar})`,
+                                nominal: ongkirVal,
+                                diskon: 0,
+                                keterangan: `Bayar Ongkir Pengantaran ${pl.relasi} via Supir Luar (${namaSupirLuar})` + (createdTripId ? ` [TRIP:${createdTripId}]` : ''),
+                                bukti_url: "-",
+                                petugas: pl.petugas || 'Admin'
+                            });
+                        }
+                    }
+
+                    // BONGKAR MUAT (CASH OUT)
+                    if (pl.uangBongkar) {
+                        let biayaBongkar = totalKgBongkar * 30;
+                        let bmTgl = pl.tanggal || new Date().toISOString().split('T')[0];
+                        let bmRelasi = "Kuli Gudang " + cabangStr;
+                        let ketBongkarCF = formatKeteranganBongkarMuat(pl.items, pl.detail_items, totalKgBongkar, false);
+                        let ketBongkarDompet = formatKeteranganBongkarMuat(pl.items, pl.detail_items, totalKgBongkar, true);
+                        cashflowRows.push({
+                            tanggal: bmTgl,
+                            jenis: "Keluar",
+                            metode: "Cash",
+                            kategori: "Bongkar Muat",
+                            relasi: bmRelasi,
+                            nominal: biayaBongkar,
+                            diskon: 0,
+                            keterangan: ketBongkarCF,
+                            bukti_url: urlSJ,
+                            petugas: pl.petugas || 'Admin'
+                        });
+
+                        pendingDompetBongkar.push({
+                            tanggal: bmTgl,
+                            nominal: biayaBongkar,
+                            keterangan: ketBongkarDompet,
+                            relasi: bmRelasi,
+                            cabangStr: cabangStr,
+                            petugas: pl.petugas || 'Wildan',
+                            buktiUrl: urlSJ
+                        });
+                    }
+
+                    return { supabaseRows, cashflowRows, pendingDompetBongkar };
+                }
+
+                async function prosesSatuPayloadAntrean(pl, saveQueueState, badge, signal) {
+                    let cabangStr = (typeof getCabangKodeFromLokasi === 'function')
+                        ? getCabangKodeFromLokasi(pl.lokasi)
+                        : ({ '/pm': 'PM', '/spn': 'SPN', '/rph': 'RPH', '/kandang': 'Kandang PM', '/spn_kandang': 'Kandang SPN' }[pl.lokasi] || 'PM');
+
+                    // TAHAP 1: Upload Berkas / Foto SJ (lewati jika sudah ter-upload di attempt sebelumnya)
+                    let urlSJ = pl.urlSJPasti || "-";
+                    if (pl.fileSJ && pl.fileSJ.base64 && !pl.sjUploadedDone) {
+                        let isGilingan = (pl.status === 'Keluar' && pl.lokasi === '/spn');
+                        let namaTeksUI = isGilingan ? "Catatan Giling" : "Surat Jalan";
+                        if (badge) badge.innerHTML = `<span class="material-symbols-outlined icon-spin" style="font-size:16px; vertical-align:middle;">sync</span> Upload ${namaTeksUI}...`;
+
+                        let targetFolder = pl.targetFolderSJPasti;
+                        let namaFile = pl.namaFileSJPasti;
+                        if (!namaFile) {
+                            let dSJ = pl.tanggal ? new Date(pl.tanggal) : new Date();
+                            let dd = ("0" + dSJ.getDate()).slice(-2);
+                            let mm = ("0" + (dSJ.getMonth() + 1)).slice(-2);
+                            let yy = dSJ.getFullYear().toString().slice(-2);
+                            let tglSJ = `${dd}${mm}${yy}`;
+                            let now = new Date();
+                            let jamMenit = ("0" + now.getHours()).slice(-2) + ("0" + now.getMinutes()).slice(-2);
+                            let uniqueCode = (Date.now() % 1000).toString().padStart(3, '0');
+                            let arrPakan = [];
+                            for (let namaPkn in pl.items) {
+                                let sNama = (typeof singkatNamaPakan === 'function') ? singkatNamaPakan(namaPkn) : namaPkn.slice(0, 4);
+                                arrPakan.push(`${sNama}_${pl.items[namaPkn]}`);
+                            }
+                            let prefixDoc = isGilingan ? 'GILING' : 'SJ';
+                            targetFolder = isGilingan ? 'bukti_giling' : 'surat_jalan';
+                            let rawNamaSJ = `${prefixDoc}_${cabangStr}_${tglSJ}_${arrPakan.join('_')}_${jamMenit}_${uniqueCode}`;
+                            namaFile = rawNamaSJ.replace(/[^a-zA-Z0-9]/g, '_') + '.jpg';
+                        }
+
+                        let actualUrl = await uploadGambarKeSupabase(pl.fileSJ.base64, pl.fileSJ.mime, targetFolder, namaFile);
+                        if (!actualUrl || actualUrl === 'Gagal_Upload') {
+                            throw new Error(`Gagal mengunggah foto ${namaTeksUI}`);
+                        }
+                        urlSJ = actualUrl;
+                        pl.urlSJPasti = actualUrl;
+                        pl.sjUploadedDone = true;
+                        delete pl.fileSJ;
+                        saveQueueState();
+
+                        if (badge) badge.innerHTML = `<span class="material-symbols-outlined icon-spin" style="font-size:16px; vertical-align:middle;">sync</span> Menyimpan Data...`;
+                    }
+
+                    // TAHAP 2: Catat Trip Armada (jika belum dibuat)
+                    let tripInfo = await catatTripPengirimanPayload(pl, cabangStr, saveQueueState);
+
+                    // TAHAP 3: Uraikan Baris Pakan, Cashflow, dan Dompet
+                    let { supabaseRows, cashflowRows, pendingDompetBongkar } = bangunRowsPayload(
+                        pl, cabangStr, urlSJ, tripInfo.targetArmada, tripInfo.createdTripId, tripInfo.qtyOngkir
+                    );
+
+                    // TAHAP 4: Insert ke transaksi_pakan (jika belum pakanSynced)
+                    if (supabaseRows.length > 0 && !pl.pakanSynced) {
+                        pl._firstPostTs = pl._firstPostTs || Date.now();
+                        saveQueueState();
+
+                        let resPakan = await fetch(`${SUPA_URL}/rest/v1/transaksi_pakan`, {
+                            method: 'POST',
+                            headers: {
+                                'apikey': SUPA_ANON_KEY,
+                                'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                                'Content-Type': 'application/json',
+                                'Prefer': 'return=minimal',
+                                'x-pin-karyawan': currentLoggedPin
+                            },
+                            body: JSON.stringify(supabaseRows),
+                            signal: signal
+                        });
+
+                        if (resPakan.ok) {
+                            pl.pakanSynced = true;
+                            saveQueueState();
+                            await cekUpdateStatusPOLinked([pl]);
+                            if (typeof broadcastRealtimeUpdate === 'function') {
+                                broadcastRealtimeUpdate(pl);
+                            }
+                        } else if (resPakan.status === 409) {
+                            let errText409 = await resPakan.text().catch(() => 'Duplicate unique_hash_str (409)');
+                            let ver = await verifikasiPakanSudahAda(pl, supabaseRows);
+                            if (ver.exists && ver.isOurRecentRetry) {
+                                console.warn("Retry jaringan terverifikasi sudah masuk di server:", ver.existingRow);
+                                pl.pakanSynced = true;
+                                saveQueueState();
+                                await cekUpdateStatusPOLinked([pl]);
+                            } else {
+                                let jamDup = ver.existingRow && ver.existingRow.waktu_input
+                                    ? new Date(ver.existingRow.waktu_input).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+                                    : '-';
+                                let petDup = (ver.existingRow && ver.existingRow.petugas) || '-';
+                                let msgDup = ver.exists
+                                    ? `Duplikat Hash (unique_hash_str): Transaksi identik sudah ada di server (pukul ${jamDup} oleh ${petDup}).`
+                                    : `Ditolak Server (HTTP 409): ${errText409}`;
+                                karantinaPayloadGagal(pl, 'DUPLICATE_HASH', msgDup);
+                                return { quarantined: true };
+                            }
+                        } else if (resPakan.status === 400 || resPakan.status === 401 || resPakan.status === 403) {
+                            let errText = await resPakan.text().catch(() => `HTTP ${resPakan.status}`);
+                            karantinaPayloadGagal(pl, 'SERVER_REJECT', `Ditolak Server (HTTP ${resPakan.status}): ${errText}`);
+                            return { quarantined: true };
+                        } else {
+                            let errObj = await resPakan.json().catch(() => ({}));
+                            throw new Error("Pakan Error: " + (errObj.message || `HTTP ${resPakan.status}`));
+                        }
+                    }
+
+                    // TAHAP 5: Insert ke cashflow (Ongkir Luar / Bongkar Muat)
+                    if (cashflowRows.length > 0 && !pl.cfSynced) {
+                        let resCF = await fetch(`${SUPA_URL}/rest/v1/cashflow`, {
+                            method: 'POST',
+                            headers: {
+                                'apikey': SUPA_ANON_KEY,
+                                'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                                'Content-Type': 'application/json',
+                                'Prefer': 'return=representation',
+                                'x-pin-karyawan': currentLoggedPin
+                            },
+                            body: JSON.stringify(cashflowRows),
+                            signal: signal
+                        });
+
+                        if (resCF.ok) {
+                            let insertedCfRows = await resCF.json().catch(() => []);
+                            pl.cfSynced = true;
+                            if (Array.isArray(insertedCfRows)) {
+                                let bmRow = insertedCfRows.find(r => r && r.kategori === 'Bongkar Muat');
+                                if (bmRow && bmRow.id) pl.createdCashflowId = bmRow.id;
+                            }
+                            saveQueueState();
+                            if (typeof broadcastRealtimeUpdate === 'function') {
+                                for (let cfRow of cashflowRows) { broadcastRealtimeUpdate(cfRow); }
+                            }
+                        } else if (resCF.status === 400 || resCF.status === 401 || resCF.status === 403 || resCF.status === 409) {
+                            let errCfText = await resCF.text().catch(() => `HTTP ${resCF.status}`);
+                            karantinaPayloadGagal(pl, 'CASHFLOW_REJECT', `Pakan masuk, tapi GAGAL catat Cashflow Bongkar Muat (HTTP ${resCF.status}): ${errCfText}`);
+                            return { quarantined: true };
+                        } else {
+                            let errCfObj = await resCF.json().catch(() => ({}));
+                            throw new Error("Cashflow Error: " + (errCfObj.message || `HTTP ${resCF.status}`));
+                        }
+                    }
+
+                    // TAHAP 6: Auto-sync Bongkar Muat ke Dompet Rembes
+                    if (pendingDompetBongkar.length > 0 && !pl.dompetSynced && typeof syncBongkarMuatKeDompet === 'function') {
+                        for (let bm of pendingDompetBongkar) {
+                            let resDompet = await syncBongkarMuatKeDompet({ ...bm, cashflowId: pl.createdCashflowId || null });
+                            if (resDompet && resDompet.ok === false) {
+                                if (resDompet.status === 400 || resDompet.status === 401 || resDompet.status === 403) {
+                                    karantinaPayloadGagal(pl, 'DOMPET_REJECT', `Pakan & Cashflow masuk, tapi GAGAL sync Dompet Rembes: ${resDompet.error}`);
+                                    return { quarantined: true };
+                                }
+                                throw new Error("Dompet Rembes Error: " + (resDompet.error || 'Gagal koneksi'));
+                            }
+                        }
+                        pl.dompetSynced = true;
+                        saveQueueState();
+                    }
+
+                    return { quarantined: false };
+                }
+
                 let uploadAbortController = null;
                 let backoffDelayPWA = 1000;
                 let backoffAttemptsPWA = 0;
                 async function prosesAntreanBackground() {
-                    if (!navigator.onLine) return;
+                    if (!navigator.onLine) { updateErrorSyncBanner(); return; }
                     let antrian = [];
                     try { antrian = JSON.parse(localStorage.getItem('antrian_pakan')) || []; }
                     catch (e) { console.log("Antrean korup"); localStorage.removeItem('antrian_pakan'); }
-                    if (isProsesUploadPWA || antrian.length === 0) return;
+                    if (isProsesUploadPWA || antrian.length === 0) {
+                        if (!isProsesUploadPWA && antrian.length === 0) updateErrorSyncBanner();
+                        return;
+                    }
 
                     isProsesUploadPWA = true;
 
                     let dt = antrian[0];
-                    let itemsToShift = 1;
-
-                    if (!dt.isBatch) {
-                        let bundledItems = [dt];
-                        for (let i = 1; i < antrian.length && bundledItems.length < 15; i++) {
-                            if (!antrian[i].isBatch) {
-                                bundledItems.push(antrian[i]);
-                                itemsToShift++;
-                            } else { break; }
-                        }
-                        if (bundledItems.length > 1) { dt = { isBatch: true, items: bundledItems }; }
-                    }
-
                     let badge = document.getElementById('koneksi-badge');
-                    badge.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px; vertical-align:middle;">cloud_sync</span> Mengirim ke Supabase... (${antrian.length} antre)`;
-                    badge.classList.remove('offline-badge'); badge.style.background = "#FEA405";
+                    if (badge) {
+                        badge.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px; vertical-align:middle;">cloud_sync</span> Mengirim ke Supabase... (${antrian.length} antre)`;
+                        badge.classList.remove('offline-badge'); badge.style.background = "#FEA405";
+                    }
 
                     if (uploadAbortController) uploadAbortController.abort();
                     uploadAbortController = new AbortController();
-                    let timeoutId = setTimeout(() => uploadAbortController.abort(), 60000); // 60 detik timeout
+                    let timeoutId = setTimeout(() => uploadAbortController.abort(), 60000);
 
-                    let payloadsToProcess = dt.isBatch ? dt.items : [dt];
-                    let supabaseRows = [];
-                    let cashflowRows = [];
-                    let pendingDompetBongkar = [];
+                    const saveQueueState = () => {
+                        try {
+                            antrian[0] = dt;
+                            localStorage.setItem('antrian_pakan', JSON.stringify(antrian));
+                        } catch (eSave) { }
+                    };
 
                     try {
-                        // 🔥 PERUBAHAN PENTING: Ganti forEach menjadi for...of agar await berfungsi normal
-                        for (let pl of payloadsToProcess) {
-                            let mapLoc = { '/pm': 'PM', '/spn': 'SPN', '/rph': 'RPH', '/kandang': 'Kandang PM', '/spn_kandang': 'Kandang SPN' };
-                            let cabangStr = mapLoc[pl.lokasi] || 'PM';
-
-                            // ===============================================
-                            // 1. OTOMATIS UPLOAD BERKAS/GAMBAR JIKA ADA
-                            // ===============================================
-                            let urlSJ = pl.urlSJPasti || "-";
-                            if (pl.fileSJ && pl.fileSJ.base64) {
-                                let isGilingan = (pl.status === 'Keluar' && pl.lokasi === '/spn');
-                                let namaTeksUI = isGilingan ? "Catatan Giling" : "Surat Jalan";
-
-                                badge.innerHTML = `<span class="material-symbols-outlined icon-spin" style="font-size:16px; vertical-align:middle;">sync</span> Upload ${namaTeksUI}...`;
-
-                                let targetFolder = pl.targetFolderSJPasti;
-                                let namaFile = pl.namaFileSJPasti;
-
-                                // Fallback darurat jika data antrean lama belum punya namaFilePasti
-                                if (!namaFile) {
-                                    let dSJ = pl.tanggal ? new Date(pl.tanggal) : new Date();
-                                    let dd = ("0" + dSJ.getDate()).slice(-2);
-                                    let mm = ("0" + (dSJ.getMonth() + 1)).slice(-2);
-                                    let yy = dSJ.getFullYear().toString().slice(-2);
-                                    let tglSJ = `${dd}${mm}${yy}`;
-                                    let now = new Date();
-                                    let jamMenit = ("0" + now.getHours()).slice(-2) + ("0" + now.getMinutes()).slice(-2);
-                                    let uniqueCode = (Date.now() % 1000).toString().padStart(3, '0');
-                                    let arrPakan = [];
-                                    for (let namaPkn in pl.items) { 
-                                        let sNama = (typeof singkatNamaPakan === 'function') ? singkatNamaPakan(namaPkn) : namaPkn.slice(0, 4);
-                                        arrPakan.push(`${sNama}_${pl.items[namaPkn]}`); 
-                                    }
-                                    let strPakan = arrPakan.join('_');
-                                    let prefixDoc = isGilingan ? 'GILING' : 'SJ';
-                                    targetFolder = isGilingan ? 'bukti_giling' : 'surat_jalan';
-                                    let rawNamaSJ = `${prefixDoc}_${cabangStr}_${tglSJ}_${strPakan}_${jamMenit}_${uniqueCode}`;
-                                    namaFile = rawNamaSJ.replace(/[^a-zA-Z0-9]/g, '_') + '.jpg';
-                                }
-
-                                try {
-                                    // Upload ke Supabase pakai nama file tanpa spasi!
-                                    let actualUrl = await uploadGambarKeSupabase(pl.fileSJ.base64, pl.fileSJ.mime, targetFolder, namaFile);
-                                    urlSJ = actualUrl;
-                                } catch (err) {
-                                    console.error(`Gagal upload ${namaTeksUI}`, err);
-                                    urlSJ = `Gagal_Upload`;
-                                }
-                                badge.innerHTML = `<span class="material-symbols-outlined icon-spin" style="font-size:16px; vertical-align:middle;">sync</span> Menyimpan Data...`;
+                        if (dt.isBatch && Array.isArray(dt.items)) {
+                            while (dt.items.length > 0) {
+                                let resItem = await prosesSatuPayloadAntrean(dt.items[0], saveQueueState, badge, uploadAbortController.signal);
+                                dt.items.shift();
+                                saveQueueState();
                             }
-
-                            let totalKgBongkar = 0;
-
-                            // ===============================================
-                            // DETEKSI ARMADA & CATAT KE trip_pengiriman
-                            // ===============================================
-                            let targetArmada = pl.armada || (pl.isAmbilMandiri ? 'Ambil Mandiri' : null);
-                            if (!targetArmada && pl.catatan) {
-                                if (pl.catatan.includes('8707') || pl.catatan.includes('8070')) targetArmada = 'D 8707 UE';
-                                else if (pl.catatan.includes('8142')) targetArmada = 'D 8142 UK';
-                                else if (pl.catatan.includes('8749') || pl.catatan.toLowerCase().includes('truk')) targetArmada = 'D 8749 UA';
-                                else if (pl.catatan.toLowerCase().includes('ambil')) targetArmada = 'Ambil Mandiri';
-                            }
-
-                            let createdTripId = pl.createdTripId || null;
-                            let isArmadaLuar = (targetArmada || '').toLowerCase().includes('sewa') || (targetArmada || '').toLowerCase().includes('luar') || (targetArmada || '').toLowerCase().includes('ekspedisi');
-                            let qtyOngkir = pl.forceRitCount || 1;
-                            // Catat ke trip_pengiriman HANYA jika menggunakan armada pengantaran fisik CBL (bukan Ambil Mandiri dan bukan Sewa Luar)
-                            if (!createdTripId && targetArmada && targetArmada !== 'Ambil Mandiri' && !isArmadaLuar) {
-                                try {
-                                    let totalKgMuatan = 0;
-                                    let manifestItems = [];
-                                    if (pl.items) {
-                                        for (let pName in pl.items) {
-                                            let q = parseFloat(pl.items[pName]) || 0;
-                                            totalKgMuatan += q;
-                                            manifestItems.push({
-                                                relasi: pl.relasi || 'Umum',
-                                                pakan: pName,
-                                                qty: q
-                                            });
-                                        }
-                                    }
-                                    let tglTrip = pl.tanggal || new Date().toISOString().split('T')[0];
-
-                                    // Hitung urutan rit hari ini secara dinamis untuk armada ini
-                                    let nextRit = 1;
-                                    try {
-                                        let resCount = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?tanggal=eq.${tglTrip}&armada=eq.${encodeURIComponent(targetArmada)}&select=id`, {
-                                            headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
-                                        });
-                                        if (resCount.ok) {
-                                            let tripsHariIni = await resCount.json();
-                                            nextRit = (Array.isArray(tripsHariIni) ? tripsHariIni.length : 0) + 1;
-                                        }
-                                    } catch (errCount) { }
-
-                                    let isTruk = targetArmada.includes('8749') || targetArmada.toLowerCase().includes('truk');
-                                    let maxCap = isTruk ? 7500 : 1500;
-                                    let totalChunks = 1;
-                                    qtyOngkir = 1;
-
-                                    let hasMultiPlan = Array.isArray(pl.multiArmadaPlan) && pl.multiArmadaPlan.length > 0;
-                                    if (hasMultiPlan) {
-                                        let planIndex = 0;
-                                        for (let plan of pl.multiArmadaPlan) {
-                                            if (!plan.kg || plan.kg <= 0) continue;
-                                            let planArmada = plan.armada;
-                                            let isPlanTruk = planArmada.includes('8749') || planArmada.toLowerCase().includes('truk');
-
-                                            let planRitNum = 1;
-                                            try {
-                                                let resC = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?tanggal=eq.${tglTrip}&armada=eq.${encodeURIComponent(planArmada)}&select=id`, {
-                                                    headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
-                                                });
-                                                if (resC.ok) {
-                                                    let tList = await resC.json();
-                                                    planRitNum = (Array.isArray(tList) ? tList.length : 0) + 1;
-                                                }
-                                            } catch (eC) { }
-
-                                            let porsiPlan = totalKgMuatan > 0 ? (plan.kg / totalKgMuatan) : 1;
-                                            let planManifest = manifestItems.map(m => ({
-                                                ...m,
-                                                qty: Math.round(m.qty * porsiPlan)
-                                            }));
-
-                                            let tripPayload = {
-                                                tanggal: tglTrip,
-                                                cabang: cabangStr,
-                                                armada: planArmada,
-                                                urutan_rit: planRitNum,
-                                                total_kg: plan.kg,
-                                                jarak_tempuh_km: 0,
-                                                status_trip: 'SELESAI',
-                                                catatan: `(Multi-Armada ${new Intl.NumberFormat('id-ID').format(plan.kg)} Kg) [${plan.label || planArmada}] Antar ke ${pl.relasi}`,
-                                                manifest_items: planManifest.length > 0 ? planManifest : manifestItems
-                                            };
-
-                                            if (planArmada.includes('8707') || planArmada.includes('8070')) tripPayload.sopir_user_id = 6;
-                                            else if (planArmada.includes('8142')) tripPayload.sopir_user_id = 7;
-                                            else if (planArmada.includes('8749')) {
-                                                let agusUser = (window.tripState?.cachedUsers || []).find(u => (u.nama || '').toLowerCase().includes('agus') && (u.role || '').toLowerCase() === 'sopir');
-                                                if (agusUser) tripPayload.sopir_user_id = agusUser.id;
-                                            }
-
-                                            let resTrip = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman`, {
-                                                method: 'POST',
-                                                headers: {
-                                                    'apikey': SUPA_ANON_KEY,
-                                                    'Authorization': `Bearer ${SUPA_ANON_KEY}`,
-                                                    'Content-Type': 'application/json',
-                                                    'Prefer': 'return=representation',
-                                                    'x-pin-karyawan': currentLoggedPin
-                                                },
-                                                body: JSON.stringify(tripPayload)
-                                            });
-
-                                            if (resTrip.ok) {
-                                                let createdData = await resTrip.json();
-                                                let chunkTripId = createdData?.[0]?.id;
-                                                if (planIndex === 0 && chunkTripId) {
-                                                    createdTripId = chunkTripId;
-                                                    pl.createdTripId = createdTripId;
-                                                    try { localStorage.setItem('antrian_pakan', JSON.stringify(antrian)); } catch (eSave) { }
-                                                }
-                                                if (isPlanTruk && chunkTripId && typeof window.syncSolarTrukToCashflow === 'function') {
-                                                    await window.syncSolarTrukToCashflow(chunkTripId, planArmada, tglTrip, 1, pl.relasi);
-                                                }
-                                            }
-                                            planIndex++;
-                                        }
-                                        qtyOngkir = pl.forceRitCount || pl.multiArmadaPlan.reduce((sum, p) => sum + (p.rit || 1), 0);
-                                    } else {
-                                        if (isTruk) {
-                                            totalChunks = 1;
-                                            qtyOngkir = 1;
-                                        } else if (pl.forceRitCount === 1) {
-                                            totalChunks = 1;
-                                            qtyOngkir = 1;
-                                        } else if (pl.forceRitCount === 2) {
-                                            totalChunks = 2;
-                                            qtyOngkir = 2;
-                                        } else if (totalKgMuatan > 1700) {
-                                            totalChunks = Math.max(1, Math.ceil(totalKgMuatan / maxCap));
-                                            qtyOngkir = totalChunks;
-                                        } else {
-                                            totalChunks = 1;
-                                            qtyOngkir = 1;
-                                        }
-
-                                        for (let i = 0; i < totalChunks; i++) {
-                                            let chunkKg = isTruk ? totalKgMuatan : (totalChunks === 1 ? totalKgMuatan : ((i === totalChunks - 1) ? (totalKgMuatan - (i * maxCap)) : maxCap));
-                                            let ritNum = nextRit + i;
-                                            let catatanTrip = totalChunks > 1
-                                                ? (pl.catatan ? `${pl.catatan} (Rit ${ritNum})` : `${targetArmada} (Rit ${ritNum}) - ${pl.relasi}`)
-                                                : (pl.catatan ? pl.catatan : `${targetArmada} (Rit ${ritNum}) - ${pl.relasi}`);
-                                            let tripPayload = {
-                                                tanggal: tglTrip,
-                                                cabang: cabangStr,
-                                                armada: targetArmada,
-                                                urutan_rit: ritNum,
-                                                total_kg: chunkKg,
-                                                jarak_tempuh_km: 0,
-                                                status_trip: 'SELESAI',
-                                                catatan: catatanTrip,
-                                                manifest_items: manifestItems
-                                            };
-
-                                            // Hubungkan supir default jika armada pick-up / truk CBL
-                                            if (targetArmada.includes('8707') || targetArmada.includes('8070')) tripPayload.sopir_user_id = 6; // Pak Hilman
-                                            else if (targetArmada.includes('8142')) tripPayload.sopir_user_id = 7; // Pak Adi
-                                            else if (targetArmada.includes('8749')) {
-                                                let agusUser = (window.tripState?.cachedUsers || []).find(u => (u.nama || '').toLowerCase().includes('agus') && (u.role || '').toLowerCase() === 'sopir');
-                                                if (agusUser) tripPayload.sopir_user_id = agusUser.id;
-                                            }
-
-                                            let resTrip = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman`, {
-                                                method: 'POST',
-                                                headers: {
-                                                    'apikey': SUPA_ANON_KEY,
-                                                    'Authorization': `Bearer ${SUPA_ANON_KEY}`,
-                                                    'Content-Type': 'application/json',
-                                                    'Prefer': 'return=representation', // 🔥 Minta balik row yang dibuat agar dapat ID-nya
-                                                    'x-pin-karyawan': currentLoggedPin
-                                                },
-                                                body: JSON.stringify(tripPayload)
-                                            });
-
-                                            if (resTrip.ok) {
-                                                let createdData = await resTrip.json();
-                                                if (Array.isArray(createdData) && createdData[0]?.id) {
-                                                    let chunkTripId = createdData[0].id;
-                                                    if (i === 0) {
-                                                        createdTripId = chunkTripId;
-                                                        pl.createdTripId = createdTripId;
-                                                        try { localStorage.setItem('antrian_pakan', JSON.stringify(antrian)); } catch (eSave) { }
-                                                    }
-                                                    if (isTruk && typeof window.syncSolarTrukToCashflow === 'function') {
-                                                        await window.syncSolarTrukToCashflow(chunkTripId, targetArmada, tglTrip, 1, pl.relasi);
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                } catch (errTrip) {
-                                    console.error("Gagal catat trip pengiriman armada:", errTrip);
-                                }
-                            }
-
-                            // ===============================================
-                            // 2. URAIKAN DATA PAKAN
-                            // ===============================================
-                            for (let pakanName in pl.items) {
-                                let itemQty = pl.items[pakanName];
-                                let detail = pl.detail_items ? pl.detail_items[pakanName] : null;
-
-                                let harga_jual_sistem = detail ? (detail.harga || 0) : 0;
-                                let harga = (pl.status === "Keluar") ? harga_jual_sistem : 0;
-                                let satuan = detail ? (detail.satuan || 'Kg') : 'Kg';
-
-                                totalKgBongkar += parseFloat(itemQty) || 0;
-
-                                let extraCatatan = pl.catatan || "";
-                                if (pl.status === "Masuk" && pl.ongkir) extraCatatan += ` (Supplier: ${pl.ongkir})`;
-                                if (urlSJ !== "-") extraCatatan += `\nLink SJ: ${urlSJ}`; // Tempelkan URL SJ
-
-                                supabaseRows.push({
-                                    tanggal: pl.tanggal || new Date().toISOString().split('T')[0],
-                                    waktu_input: new Date().toISOString(),
-                                    petugas: pl.petugas || 'Admin',
-                                    cabang: cabangStr,
-                                    status: pl.status || 'Keluar',
-                                    relasi: pl.relasi || '-',
-                                    alamat: pl.alamat || '-',
-                                    ekor: pl.ekor || 0,
-                                    pakan: pakanName,
-                                    qty: itemQty,
-                                    satuan: satuan,
-                                    harga_satuan: harga,
-                                    catatan: extraCatatan.trim(),
-                                    blok: pl.blok_penyimpanan || null,
-                                    hash_str: pl.hashStr + '_' + pakanName,
-                                    device_id: pl.device_id || null,
-                                    po_id: pl.po_id || null,
-                                    target_batch_id: detail && detail.target_batch_id ? detail.target_batch_id : null,
-                                    armada: targetArmada || null,
-                                    trip_id: createdTripId || null
-                                });
-                            }
-
-                            // ===============================================
-                            // 2.5 AUTO MUTASI GILINGAN SPN (RL / RD)
-                            // ===============================================
-                            let relasiUpper = String(pl.relasi || "").toUpperCase().trim();
-                            let isKoreksi = String(pl.hashStr || "").startsWith("KOREKSI_") || String(pl.catatan || "").toLowerCase().includes("koreksi mandiri");
-                            let isGilinganSpn = (cabangStr === 'SPN' || pl.lokasi === '/spn') &&
-                                                pl.status === 'Keluar' &&
-                                                !isKoreksi &&
-                                                !String(pl.hashStr || "").includes('_GILING_') &&
-                                                (relasiUpper.includes('RL') || relasiUpper.includes('RD') || relasiUpper.includes('LAKTASI') || relasiUpper.includes('DARBUN'));
-
-                            if (isGilinganSpn && totalKgBongkar > 0) {
-                                let isRL = relasiUpper.includes('RL') || relasiUpper.includes('LAKTASI');
-                                let pakanJadi = isRL ? 'Ransum Laktasi' : 'Ransum Darbun';
-                                let relasiSapi = isRL ? 'Laktasi' : 'Bunting';
-                                let baseHash = pl.hashStr || ('GILING_' + Date.now());
-
-                                // Tahap 2: Hasil giling masuk Gudang SPN
-                                supabaseRows.push({
-                                    tanggal: pl.tanggal || new Date().toISOString().split('T')[0],
-                                    waktu_input: new Date().toISOString(),
-                                    petugas: pl.petugas || 'Admin',
-                                    cabang: 'SPN',
-                                    status: 'Masuk',
-                                    relasi: 'SPN',
-                                    alamat: pl.alamat || '-',
-                                    ekor: pl.ekor || 0,
-                                    pakan: pakanJadi,
-                                    qty: totalKgBongkar,
-                                    satuan: 'Kg',
-                                    harga_satuan: 0,
-                                    catatan: '[Auto Mutasi] [Hasil Giling] Masuk Gudang SPN',
-                                    blok: pl.blok_penyimpanan || null,
-                                    hash_str: baseHash + '_GILING_IN',
-                                    device_id: pl.device_id || null,
-                                    po_id: pl.po_id || null,
-                                    target_batch_id: null,
-                                    armada: targetArmada || null,
-                                    trip_id: createdTripId || null
-                                });
-
-                                // Tahap 3: Mutasi kirim ke Kandang SPN
-                                supabaseRows.push({
-                                    tanggal: pl.tanggal || new Date().toISOString().split('T')[0],
-                                    waktu_input: new Date().toISOString(),
-                                    petugas: pl.petugas || 'Admin',
-                                    cabang: 'SPN',
-                                    status: 'Keluar',
-                                    relasi: 'Kandang',
-                                    alamat: pl.alamat || '-',
-                                    ekor: pl.ekor || 0,
-                                    pakan: pakanJadi,
-                                    qty: totalKgBongkar,
-                                    satuan: 'Kg',
-                                    harga_satuan: 0,
-                                    catatan: '[Auto Mutasi] Mutasi kirim ke Kandang SPN',
-                                    blok: pl.blok_penyimpanan || null,
-                                    hash_str: baseHash + '_GILING_TRF_OUT',
-                                    device_id: pl.device_id || null,
-                                    po_id: pl.po_id || null,
-                                    target_batch_id: null,
-                                    armada: targetArmada || null,
-                                    trip_id: createdTripId || null
-                                });
-
-                                // Tahap 4: Diterima masuk di Kandang SPN
-                                supabaseRows.push({
-                                    tanggal: pl.tanggal || new Date().toISOString().split('T')[0],
-                                    waktu_input: new Date().toISOString(),
-                                    petugas: pl.petugas || 'Admin',
-                                    cabang: 'Kandang SPN',
-                                    status: 'Masuk',
-                                    relasi: 'Kandang',
-                                    alamat: pl.alamat || '-',
-                                    ekor: pl.ekor || 0,
-                                    pakan: pakanJadi,
-                                    qty: totalKgBongkar,
-                                    satuan: 'Kg',
-                                    harga_satuan: 0,
-                                    catatan: '[Auto Mutasi] Diterima di Kandang SPN',
-                                    blok: null,
-                                    hash_str: baseHash + '_GILING_TRF_IN',
-                                    device_id: pl.device_id || null,
-                                    po_id: pl.po_id || null,
-                                    target_batch_id: null,
-                                    armada: targetArmada || null,
-                                    trip_id: createdTripId || null
-                                });
-
-                                // Tahap 5: Pemakaian konsumsi pakan sapi di Kandang SPN
-                                supabaseRows.push({
-                                    tanggal: pl.tanggal || new Date().toISOString().split('T')[0],
-                                    waktu_input: new Date().toISOString(),
-                                    petugas: pl.petugas || 'Admin',
-                                    cabang: 'Kandang SPN',
-                                    status: 'Keluar',
-                                    relasi: relasiSapi,
-                                    alamat: pl.alamat || '-',
-                                    ekor: pl.ekor || 0,
-                                    pakan: pakanJadi,
-                                    qty: totalKgBongkar,
-                                    satuan: 'Kg',
-                                    harga_satuan: 0,
-                                    catatan: 'Pemakaian konsumsi pakan sapi ' + relasiSapi,
-                                    blok: null,
-                                    hash_str: baseHash + '_GILING_SAPI_OUT',
-                                    device_id: pl.device_id || null,
-                                    po_id: pl.po_id || null,
-                                    target_batch_id: null,
-                                    armada: targetArmada || null,
-                                    trip_id: createdTripId || null
-                                });
-                            }
-
-                            // ===============================================
-                            // 3. JIKA ADA ONGKIR (KHUSUS KELUAR & NOMINAL > 0)
-                            // ===============================================
-                            let ongkirVal = parseFloat(String(pl.ongkir || "0").replace(/[^0-9]/g, ''));
-                            if (ongkirVal > 0 && pl.status === "Keluar") {
-                                let ritQty = pl.forceRitCount || qtyOngkir || 1;
-                                let hargaSatuanOngkir = (ritQty > 1) ? Math.round(ongkirVal / ritQty) : ongkirVal;
-                                supabaseRows.push({
-                                    tanggal: pl.tanggal || new Date().toISOString().split('T')[0],
-                                    waktu_input: new Date().toISOString(),
-                                    petugas: pl.petugas || 'Admin',
-                                    cabang: cabangStr,
-                                    status: pl.status || 'Keluar',
-                                    relasi: pl.relasi || '-',
-                                    alamat: pl.alamat || '-',
-                                    ekor: 0,
-                                    pakan: 'Ongkir Pengiriman',
-                                    qty: ritQty,
-                                    satuan: 'Rit',
-                                    harga_satuan: hargaSatuanOngkir,
-                                    catatan: 'Biaya Pengiriman',
-                                    blok: null,
-                                    hash_str: (pl.hashStr || '') + '_ONGKIR',
-                                    device_id: pl.device_id || null,
-                                    po_id: pl.po_id || null,
-                                    target_batch_id: null,
-                                    armada: targetArmada || null,
-                                    trip_id: createdTripId || null
-                                });
-
-                                // Jika diantar Armada Luar / Supir Sewa, uang ongkir otomatis dicatat keluar untuk bayar supir
-                                let armCheck = (targetArmada || '').toLowerCase();
-                                if (armCheck.includes('sewa') || armCheck.includes('luar') || armCheck.includes('ekspedisi') || armCheck.includes('doyok') || armCheck.includes('uje')) {
-                                    let matchNama = targetArmada.match(/\((.*?)\)/);
-                                    let namaSupirLuar = matchNama ? matchNama[1] : targetArmada;
-                                    cashflowRows.push({
-                                        tanggal: pl.tanggal || new Date().toISOString().split('T')[0],
-                                        jenis: "Keluar",
-                                        metode: "Cash",
-                                        kategori: "OPR Ekspedisi Pakan",
-                                        relasi: `Supir Luar (${namaSupirLuar})`,
-                                        nominal: ongkirVal,
-                                        diskon: 0,
-                                        keterangan: `Bayar Ongkir Pengantaran ${pl.relasi} via Supir Luar (${namaSupirLuar})` + (createdTripId ? ` [TRIP:${createdTripId}]` : ''),
-                                        bukti_url: "-",
-                                        petugas: pl.petugas || 'Admin'
-                                    });
-                                }
-                            }
-
-                            // ===============================================
-                            // 4. JIKA ADA CENTANG BONGKAR MUAT (CASH OUT)
-                            // ===============================================
-                            if (pl.uangBongkar) {
-                                let biayaBongkar = totalKgBongkar * 30; // Rp 30 / kg
-                                let bmTgl = pl.tanggal || new Date().toISOString().split('T')[0];
-                                let bmRelasi = "Kuli Gudang " + cabangStr;
-                                let ketBongkarCF = formatKeteranganBongkarMuat(pl.items, pl.detail_items, totalKgBongkar, false);
-                                let ketBongkarDompet = formatKeteranganBongkarMuat(pl.items, pl.detail_items, totalKgBongkar, true);
-                                cashflowRows.push({
-                                    tanggal: bmTgl,
-                                    jenis: "Keluar",
-                                    metode: "Cash",
-                                    kategori: "Bongkar Muat",
-                                    relasi: bmRelasi,
-                                    nominal: biayaBongkar,
-                                    diskon: 0,
-                                    keterangan: ketBongkarCF,
-                                    bukti_url: urlSJ, // SJ jadi bukti bayar kuli juga
-                                    petugas: pl.petugas || 'Admin'
-                                });
-
-                                // Antrekan auto-sync ke Dompet Rembes setelah POST cashflow sukses agar mendapat cashflow_id
-                                pendingDompetBongkar.push({
-                                    tanggal: bmTgl,
-                                    nominal: biayaBongkar,
-                                    keterangan: ketBongkarDompet,
-                                    relasi: bmRelasi,
-                                    cabangStr: cabangStr,
-                                    petugas: pl.petugas || 'Wildan',
-                                    buktiUrl: urlSJ
-                                });
-                            }
+                        } else {
+                            await prosesSatuPayloadAntrean(dt, saveQueueState, badge, uploadAbortController.signal);
                         }
 
-                        // 🚀 TEMBAK KE TABEL PAKAN (Akses VIP via API Anon Key)
-                        if (supabaseRows.length > 0) {
-                            let resPakan = await fetch(`${SUPA_URL}/rest/v1/transaksi_pakan`, {
-                                method: 'POST',
-                                headers: {
-                                    'apikey': SUPA_ANON_KEY,
-                                    'Authorization': `Bearer ${SUPA_ANON_KEY}`,
-                                    'Content-Type': 'application/json',
-                                    // 🔥 SOLUSI 2: Tambahkan resolution=ignore-duplicates
-                                    'Prefer': 'return=minimal, resolution=ignore-duplicates',
-                                    'x-pin-karyawan': currentLoggedPin // <--- TAMBAHKAN BARIS INI
-                                },
-                                body: JSON.stringify(supabaseRows),
-                                signal: uploadAbortController.signal
-                            });
-
-                            if (resPakan.ok) {
-                                let payloads = payloadsToProcess;
-                                await cekUpdateStatusPOLinked(payloads);
-
-                                // 📡 Broadcast sinyal data baru ke seluruh perangkat online
-                                if (typeof broadcastRealtimeUpdate === 'function') {
-                                    for (let pl of payloads) {
-                                        broadcastRealtimeUpdate(pl);
-                                    }
-                                }
-                            }
-
-                            if (!resPakan.ok) {
-                                // Obat tambahan jaga-jaga kalau server masih kirim 409
-                                if (resPakan.status === 409) {
-                                    console.warn("Data duplikat diabaikan server. Antrean dianggap sukses.");
-                                } else if (resPakan.status === 400) {
-                                    let errText = await resPakan.text();
-                                    console.error("Payload Ditolak Server (400):", errText, supabaseRows);
-
-                                    let errorLog = JSON.parse(localStorage.getItem('antrian_error_log') || "[]");
-                                    errorLog.push({ waktu: new Date().toISOString(), error: errText, payload: supabaseRows });
-                                    localStorage.setItem('antrian_error_log', JSON.stringify(errorLog));
-
-                                    console.warn("Item dilewati karena ditolak server permanen (Poison Pill).");
-                                } else {
-                                    const err = await resPakan.json();
-                                    throw new Error("Pakan Error: " + err.message);
-                                }
-                            }
-                        }
-
-                        // 🚀 TEMBAK KE TABEL CASHFLOW (BONGKAR MUAT)
-                        if (cashflowRows.length > 0) {
-                            let resCF = await fetch(`${SUPA_URL}/rest/v1/cashflow`, {
-                                method: 'POST',
-                                headers: {
-                                    'apikey': SUPA_ANON_KEY,
-                                    'Authorization': `Bearer ${SUPA_ANON_KEY}`,
-                                    'Content-Type': 'application/json',
-                                    'Prefer': 'return=representation, resolution=ignore-duplicates',
-                                    'x-pin-karyawan': currentLoggedPin // <--- TAMBAHKAN BARIS INI
-                                },
-                                body: JSON.stringify(cashflowRows)
-                            });
-                            if (resCF.ok) {
-                                let insertedCfRows = await resCF.json().catch(() => []);
-                                if (typeof broadcastRealtimeUpdate === 'function') {
-                                    for (let cfRow of cashflowRows) {
-                                        broadcastRealtimeUpdate(cfRow);
-                                    }
-                                }
-                                if (pendingDompetBongkar.length > 0 && typeof syncBongkarMuatKeDompet === 'function') {
-                                    let usedCfIndices = new Set();
-                                    for (let bm of pendingDompetBongkar) {
-                                        let matchedId = null;
-                                        if (Array.isArray(insertedCfRows)) {
-                                            let idxMatch = insertedCfRows.findIndex((r, idx) =>
-                                                !usedCfIndices.has(idx) &&
-                                                r && r.kategori === 'Bongkar Muat' &&
-                                                r.tanggal === bm.tanggal &&
-                                                Number(r.nominal) === Number(bm.nominal) &&
-                                                r.relasi === bm.relasi
-                                            );
-                                            if (idxMatch >= 0) {
-                                                usedCfIndices.add(idxMatch);
-                                                matchedId = insertedCfRows[idxMatch].id || null;
-                                            }
-                                        }
-                                        await syncBongkarMuatKeDompet({ ...bm, cashflowId: matchedId });
-                                    }
-                                }
-                            } else if (resCF.status !== 409) {
-                                console.error("Gagal insert cashflow");
-                            }
-                        }
-
-                        // BERHASIL! HAPUS DARI ANTREAN LOKAL
+                        // BERHASIL ATAU SUDAH DIKARANTINA! HAPUS ENTRY ANTREAN KE-0
                         clearTimeout(timeoutId);
                         backoffAttemptsPWA = 0;
-                        backoffDelayPWA = 1000;
+                        backoffDelayPWA = 150;
                         let currentAntrian = JSON.parse(localStorage.getItem('antrian_pakan')) || [];
-                        currentAntrian.splice(0, itemsToShift);
+                        currentAntrian.shift();
                         localStorage.setItem('antrian_pakan', JSON.stringify(currentAntrian));
 
                         if (currentAntrian.length === 0) {
-                            badge.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px; vertical-align:middle;">wifi</span> ONLINE: Sinkronisasi Aktif`;
-                            badge.style.background = "#8AA624";
-                            badge.classList.remove('offline-badge');
+                            backoffDelayPWA = 1000;
+                            updateErrorSyncBanner();
                             try { kirimTelemetriStatusPerangkat(0, null, []); } catch (eTel) { }
                         }
 
@@ -10044,7 +10154,6 @@
                         else if (backoffAttemptsPWA === 3) backoffDelayPWA = 30000;
                         else backoffDelayPWA = 60000;
 
-                        // 🔍 DIAGNOSIS ERROR MANUSIAWI
                         let diagnosaTeks = "Koneksi terputus / sinyal lemah";
                         if (!navigator.onLine) {
                             diagnosaTeks = "Perangkat Offline (Tidak ada sinyal/kuota)";
@@ -10058,7 +10167,6 @@
                             diagnosaTeks = e.message;
                         }
 
-                        // Rekam diagnosis ke antrean lokal agar tampak di Pusat Antrean PWA
                         try {
                             let antrianLive = JSON.parse(localStorage.getItem('antrian_pakan') || "[]");
                             if (antrianLive.length > 0) {
@@ -10069,7 +10177,6 @@
                             }
                         } catch (eDiag) { }
 
-                        let badge = document.getElementById('koneksi-badge');
                         let antrianCount = (JSON.parse(localStorage.getItem('antrian_pakan') || "[]")).length;
                         if (badge && !badge.classList.contains('offline-badge')) {
                             if (antrianCount > 0) {
@@ -10083,7 +10190,13 @@
                         } catch (eTel) { }
                     } finally {
                         isProsesUploadPWA = false;
-                        setTimeout(prosesAntreanBackground, backoffDelayPWA);
+                        let sisaAntrian = [];
+                        try { sisaAntrian = JSON.parse(localStorage.getItem('antrian_pakan') || "[]"); } catch (e) { }
+                        if (sisaAntrian.length > 0) {
+                            setTimeout(prosesAntreanBackground, backoffDelayPWA);
+                        } else {
+                            updateErrorSyncBanner();
+                        }
                     }
                 }
 
@@ -10255,6 +10368,7 @@
                     if (navigator.onLine) {
                         badge.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px; vertical-align:middle;">wifi</span> ONLINE: Sinkronisasi Aktif`;
                         badge.style.background = "#8AA624"; badge.classList.remove('offline-badge');
+                        if (typeof updateErrorSyncBanner === 'function') updateErrorSyncBanner();
                         if (typeof sinkronisasiAntrianLokal === 'function') sinkronisasiAntrianLokal();
                     } else {
                         let antrian = [];
@@ -10262,6 +10376,7 @@
                         catch (e) { antrian = []; localStorage.removeItem('antrian_pakan'); }
                         badge.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px; vertical-align:middle;">wifi_off</span> OFFLINE: ${antrian.length} Menunggu`;
                         badge.classList.add('offline-badge'); badge.style.background = "#FEA405";
+                        if (typeof updateErrorSyncBanner === 'function') updateErrorSyncBanner();
                     }
                 }
 
@@ -10293,6 +10408,9 @@
                         } catch (ePing) { }
 
                         aturAksesMenu(user.role);
+                        if (typeof prefetchTransaksiHarian === 'function') {
+                            prefetchTransaksiHarian(new Date().toISOString().split('T')[0]);
+                        }
                         if (typeof updatePwaInstallVisibility === 'function') {
                             updatePwaInstallVisibility();
                         }
@@ -15409,6 +15527,10 @@
                         if (document.getElementById('container-blok')) document.getElementById('container-blok').classList.remove('hidden');
                         document.querySelectorAll('.target-keluar-badge').forEach(el => el.classList.add('hidden'));
                         labelElement.innerHTML = '<span class="material-symbols-outlined" style="font-size:16px;">description</span> Lampiran Surat Jalan';
+                        if (typeof prefetchTransaksiHarian === 'function') {
+                            let tglVal = document.getElementById('tanggal') ? document.getElementById('tanggal').value : '';
+                            prefetchTransaksiHarian(tglVal || new Date().toISOString().split('T')[0]);
+                        }
                     } else if (status === 'Keluar' && lokasiAktif === '/spn') {
                         document.getElementById('container-sj').classList.remove('hidden');
                         document.getElementById('group-bongkar').classList.add('hidden');
@@ -16568,7 +16690,207 @@
                 }
                 window.prosesAmbilMandiriDariMulti = prosesAmbilMandiriDariMulti;
 
-                function kirimData(mode = 'langsung', skipOngkirModal = false) {
+                function getCabangKodeFromLokasi(lokasi) {
+                    const mapLoc = { '/pm': 'PM', '/spn': 'SPN', '/rph': 'RPH', '/kandang': 'Kandang PM', '/spn_kandang': 'Kandang SPN' };
+                    return mapLoc[lokasi] || 'PM';
+                }
+
+                function bangunBaseHash(payload, includeCabang = true) {
+                    let rincianItems = [];
+                    if (payload && payload.items) {
+                        for (let pakan in payload.items) {
+                            rincianItems.push(pakan + ":" + payload.items[pakan]);
+                        }
+                    }
+                    let stringItem = rincianItems.join("|") + "_ONGKIR:" + ((payload && payload.ongkir) || "");
+                    let core = `${payload.relasi}_${stringItem}_${payload.status}_${payload.tanggal}`;
+                    if (!includeCabang) return core;
+                    let cabangStr = getCabangKodeFromLokasi(payload.lokasi);
+                    return `${cabangStr}_${core}`;
+                }
+
+                window.cblDailyTrxCache = window.cblDailyTrxCache || {};
+                window.cblDailyTrxInFlight = window.cblDailyTrxInFlight || {};
+
+                async function prefetchTransaksiHarian(tglInput) {
+                    if (!navigator.onLine || typeof SUPA_URL === 'undefined') return [];
+                    let tgl = tglInput || new Date().toISOString().split('T')[0];
+                    if (window.cblDailyTrxInFlight[tgl]) return window.cblDailyTrxInFlight[tgl];
+
+                    let req = (async () => {
+                        try {
+                            let controller = new AbortController();
+                            let timer = setTimeout(() => controller.abort(), 3000);
+                            let url = `${SUPA_URL}/rest/v1/transaksi_pakan?tanggal=eq.${encodeURIComponent(tgl)}&select=id,tanggal,cabang,status,relasi,pakan,qty,petugas,waktu_input,hash_str&order=id.desc&limit=500`;
+                            let res = await fetch(url, {
+                                headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` },
+                                signal: controller.signal
+                            });
+                            clearTimeout(timer);
+                            if (res.ok) {
+                                let rows = await res.json();
+                                if (Array.isArray(rows)) {
+                                    window.cblDailyTrxCache[tgl] = { ts: Date.now(), rows: rows };
+                                    return rows;
+                                }
+                            }
+                        } catch (e) { /* Abaikan error prefetch di background */ }
+                        return (window.cblDailyTrxCache[tgl] && window.cblDailyTrxCache[tgl].rows) || [];
+                    })();
+
+                    window.cblDailyTrxInFlight[tgl] = req;
+                    try { return await req; } finally { delete window.cblDailyTrxInFlight[tgl]; }
+                }
+
+                function cariDuplikatDiRows(rows, payload, baseHash, legacyHash) {
+                    if (!Array.isArray(rows) || rows.length === 0) return null;
+                    let targetCabang = getCabangKodeFromLokasi(payload.lokasi).toLowerCase();
+                    let targetRelasi = String(payload.relasi || '').trim().toLowerCase();
+                    let targetStatus = String(payload.status || '').trim().toLowerCase();
+                    let targetKeys = Object.keys(payload.items || {}).filter(k => (parseFloat(payload.items[k]) || 0) > 0);
+                    if (targetKeys.length === 0) return null;
+
+                    let groups = new Map();
+                    rows.forEach(r => {
+                        if (!r) return;
+                        if (String(r.cabang || '').trim().toLowerCase() !== targetCabang) return;
+                        if (String(r.status || '').trim().toLowerCase() !== targetStatus) return;
+                        if (String(r.relasi || '').trim().toLowerCase() !== targetRelasi) return;
+
+                        let pakanNama = String(r.pakan || '');
+                        if (pakanNama === 'Ongkir Pengiriman') return;
+
+                        let rawHash = String(r.hash_str || '');
+                        let txKey = rawHash && pakanNama && rawHash.endsWith('_' + pakanNama)
+                            ? rawHash.slice(0, -(pakanNama.length + 1))
+                            : (rawHash || String(r.waktu_input || r.id || '').slice(0, 19));
+
+                        if (!groups.has(txKey)) {
+                            groups.set(txKey, {
+                                txKey: txKey,
+                                waktu_input: r.waktu_input,
+                                petugas: r.petugas || 'Petugas',
+                                items: {}
+                            });
+                        }
+                        let g = groups.get(txKey);
+                        g.items[pakanNama] = (g.items[pakanNama] || 0) + (parseFloat(r.qty) || 0);
+                    });
+
+                    for (let [, g] of groups) {
+                        let hashMatch = (g.txKey === baseHash || g.txKey === legacyHash);
+                        let gKeys = Object.keys(g.items);
+                        let itemsMatch = gKeys.length === targetKeys.length && targetKeys.every(k =>
+                            g.items[k] !== undefined && Math.abs((parseFloat(g.items[k]) || 0) - (parseFloat(payload.items[k]) || 0)) < 0.001
+                        );
+
+                        if (hashMatch || itemsMatch) {
+                            let jamStr = '-';
+                            if (g.waktu_input) {
+                                try {
+                                    jamStr = new Date(g.waktu_input).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+                                } catch (e) { jamStr = String(g.waktu_input).slice(11, 16); }
+                            }
+                            return { source: 'server', waktu: jamStr, petugas: g.petugas, teksWA: null };
+                        }
+                    }
+                    return null;
+                }
+
+                async function cekDuplikatTransaksi(payload, baseHash, legacyHash, isMasukOrGilingan) {
+                    // 1. Cek riwayat lokal (hari ini)
+                    let now = new Date();
+                    let todayStr = now.toLocaleDateString('id-ID');
+                    let historyInput = JSON.parse(localStorage.getItem('history_input_v2') || "[]");
+                    historyInput = historyInput.filter(h => h.dateStr === todayStr);
+                    localStorage.setItem('history_input_v2', JSON.stringify(historyInput));
+
+                    let dupLokal = historyInput.find(h => h.hash === baseHash || h.hash === legacyHash);
+                    if (dupLokal) return { source: 'local', ...dupLokal };
+
+                    // 2. Cek item yang sedang menunggu di keranjang aktif
+                    if (Array.isArray(keranjangLaporan) && keranjangLaporan.length > 0) {
+                        let dupKeranjang = keranjangLaporan.find(it => {
+                            let hItem = bangunBaseHash(it, true);
+                            return hItem === baseHash && !String(it.hashStr || '').includes('_copy_');
+                        });
+                        if (dupKeranjang) {
+                            return {
+                                source: 'keranjang',
+                                waktu: 'di Keranjang saat ini',
+                                petugas: dupKeranjang.petugas || activeUser || 'Anda',
+                                teksWA: dupKeranjang.teksWA || null
+                            };
+                        }
+                    }
+
+                    // 3. Cek cache harian di RAM (termasuk update Realtime dari device lain)
+                    let tgl = payload.tanggal;
+                    let cached = window.cblDailyTrxCache && window.cblDailyTrxCache[tgl];
+                    if (cached && Array.isArray(cached.rows)) {
+                        let dupCached = cariDuplikatDiRows(cached.rows, payload, baseHash, legacyHash);
+                        if (dupCached) return dupCached;
+                    }
+
+                    // 4. Cek live ke Supabase (timeout 2 detik) untuk Barang Masuk/Gilingan atau saat cache tanggal tsb belum ada
+                    let cacheFresh = cached && (Date.now() - cached.ts < 45000);
+                    if (navigator.onLine && (isMasukOrGilingan || !cacheFresh)) {
+                        try {
+                            let cabangStr = getCabangKodeFromLokasi(payload.lokasi);
+                            let controller = new AbortController();
+                            let timer = setTimeout(() => controller.abort(), 2000);
+                            let url = `${SUPA_URL}/rest/v1/transaksi_pakan?tanggal=eq.${encodeURIComponent(tgl)}&cabang=eq.${encodeURIComponent(cabangStr)}&status=eq.${encodeURIComponent(payload.status)}&relasi=eq.${encodeURIComponent(payload.relasi)}&select=id,tanggal,cabang,status,relasi,pakan,qty,petugas,waktu_input,hash_str&order=id.desc&limit=100`;
+                            let res = await fetch(url, {
+                                headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` },
+                                signal: controller.signal
+                            });
+                            clearTimeout(timer);
+                            if (res.ok) {
+                                let liveRows = await res.json();
+                                if (Array.isArray(liveRows)) {
+                                    // Perbarui cache harian untuk tanggal ini agar cek berikutnya makin cepat
+                                    if (!window.cblDailyTrxCache[tgl]) {
+                                        window.cblDailyTrxCache[tgl] = { ts: Date.now(), rows: liveRows };
+                                    } else {
+                                        let existingIds = new Set(window.cblDailyTrxCache[tgl].rows.map(r => r.id));
+                                        liveRows.forEach(r => { if (!existingIds.has(r.id)) window.cblDailyTrxCache[tgl].rows.push(r); });
+                                        window.cblDailyTrxCache[tgl].ts = Date.now();
+                                    }
+                                    let dupLive = cariDuplikatDiRows(liveRows, payload, baseHash, legacyHash);
+                                    if (dupLive) return dupLive;
+                                }
+                            }
+                        } catch (eLive) {
+                            console.warn("Cek duplikat live dilewati (timeout/jaringan):", eLive.message || eLive);
+                        }
+                    }
+
+                    return null;
+                }
+
+                function catatHistoryInputLokal(payload, teksWA) {
+                    if (!payload || !payload.hashStr) return;
+                    let now = new Date();
+                    let todayStr = now.toLocaleDateString('id-ID');
+                    let historyInput = JSON.parse(localStorage.getItem('history_input_v2') || "[]");
+                    historyInput = historyInput.filter(h => h.dateStr === todayStr);
+                    historyInput.push({
+                        hash: payload.hashStr,
+                        petugas: payload.petugas,
+                        waktu: now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+                        teksWA: teksWA || payload.teksWA || '',
+                        dateStr: todayStr
+                    });
+                    localStorage.setItem('history_input_v2', JSON.stringify(historyInput));
+                }
+
+                window._isCheckingKirimData = false;
+                async function kirimData(mode = 'langsung', skipOngkirModal = false) {
+                    if (window._isCheckingKirimData) return;
+                    window._isCheckingKirimData = true;
+                    let btnTrigger = mode === 'keranjang' ? document.getElementById('btn-tambah-keranjang') : document.getElementById('btn-kirim-langsung');
+                    let origBtnHtml = btnTrigger ? btnTrigger.innerHTML : null;
+                    try {
                     tutupKeyboard();
                     let inputVal = document.getElementById('ekor').value.trim();
                     let isAngka = !isNaN(inputVal) && inputVal !== "";
@@ -16946,51 +17268,52 @@
                         }
                     }
 
-                    // --- LOGIKA PROTEKSI DOUBLE INPUT CERDAS ---
-                    let now = new Date();
-                    let todayStr = now.toLocaleDateString('id-ID');
-                    let historyInput = JSON.parse(localStorage.getItem('history_input_v2') || "[]");
+                    // --- LOGIKA PROTEKSI DOUBLE INPUT CERDAS (LOKAL + KERANJANG + SERVER) ---
+                    let hashStr = bangunBaseHash(payload, true);
+                    let legacyHash = bangunBaseHash(payload, false);
+                    let isMasukOrGilingan = (payload.status === "Masuk" || payload.status === "Masuk (Retur)" || isGilingan);
 
-                    historyInput = historyInput.filter(h => h.dateStr === todayStr);
-                    localStorage.setItem('history_input_v2', JSON.stringify(historyInput));
-
-                    let rincianItems = [];
-                    for (let pakan in payload.items) {
-                        rincianItems.push(pakan + ":" + payload.items[pakan]);
+                    if (btnTrigger && navigator.onLine && isMasukOrGilingan) {
+                        btnTrigger.innerHTML = `<span class="material-symbols-outlined icon-spin" style="font-size:16px;">sync</span> Memeriksa...`;
                     }
-                    // Gabungkan nilai ongkir ke dalam sistem penanda agar bisa diinput berkali-kali tanpa diblokir
-                    let stringItem = rincianItems.join("|") + "_ONGKIR:" + (payload.ongkir || "");
-
-                    let hashStr = payload.relasi + "_" + stringItem + "_" + payload.status + "_" + payload.tanggal;
-                    let duplikat = historyInput.find(h => h.hash === hashStr);
+                    let duplikat = await cekDuplikatTransaksi(payload, hashStr, legacyHash, isMasukOrGilingan);
+                    if (btnTrigger && origBtnHtml !== null) {
+                        btnTrigger.innerHTML = origBtnHtml;
+                    }
 
                     if (duplikat) {
-                        // SULAP: Cukup tambahkan pengecekan variabel isGilingan yang sudah ada
-                        if (payload.status === "Masuk" || payload.status === "Masuk (Retur)" || isGilingan) {
+                        if (isMasukOrGilingan) {
+                            let sumberInfo = duplikat.source === 'server'
+                                ? `sudah masuk ke server pada pukul ${duplikat.waktu} oleh ${duplikat.petugas}`
+                                : (duplikat.source === 'keranjang'
+                                    ? `sudah ada ${duplikat.waktu}`
+                                    : `sudah diinput pada pukul ${duplikat.waktu}`);
 
                             let txtAlert = isGilingan ?
-                                `⚠️ GILINGAN IDENTIK TERDETEKSI!\n\nCampuran gilingan dengan formula dan jumlah ini sudah diinput pada pukul ${duplikat.waktu}.\n\nApakah ini memang gilingan KEDUA (berbeda) yang kebetulan formulanya sama persis? Klik OK untuk tetap menyimpan.` :
-                                `⚠️ TRUK/BARANG IDENTIK TERDETEKSI!\n\nBarang dengan jenis dan jumlah ini sudah diinput pada pukul ${duplikat.waktu}.\n\nApakah ini memang kiriman KEDUA (berbeda) yang kebetulan jumlahnya sama persis? Klik OK untuk tetap menyimpan.`;
+                                `⚠️ GILINGAN IDENTIK TERDETEKSI!\n\nCampuran gilingan dengan formula dan jumlah ini ${sumberInfo}.\n\nApakah ini memang gilingan KEDUA (berbeda) yang kebetulan formulanya sama persis? Klik OK untuk tetap menyimpan.` :
+                                `⚠️ TRUK/BARANG IDENTIK TERDETEKSI!\n\nBarang dengan jenis dan jumlah ini ${sumberInfo}.\n\nApakah ini memang kiriman KEDUA (berbeda) yang kebetulan jumlahnya sama persis? Klik OK untuk tetap menyimpan.`;
 
                             let lanjut = confirm(txtAlert);
                             if (!lanjut) return;
 
-                            // Tambahkan stempel copy agar lolos dari gembok Supabase!
-                            hashStr = hashStr + "_copy_" + Date.now();
+                            // Tambahkan stempel copy unik per waktu + perangkat agar lolos dari unique_hash_str Supabase!
+                            let devSuffix = String(window.myDeviceId || 'DEV').replace(/[^a-zA-Z0-9]/g, '').slice(-4);
+                            hashStr = hashStr + "_copy_" + Date.now() + (devSuffix ? "_" + devSuffix : "");
 
                         } else {
                             let msg = `⚠️ STOP! DATA IDENTIK TERDETEKSI!\n\nData ini sudah masuk ke sistem pada pukul ${duplikat.waktu} oleh ${duplikat.petugas}.\n\nSistem mengunci input ganda agar database tidak rusak. Apakah Anda hanya ingin mengirim ulang Laporan WhatsApp ke Admin?`;
                             if (confirm(msg)) {
+                                let waTeksCopy = duplikat.teksWA || teksWA;
                                 if (currentLoggedPin === "1234") {
                                     let tempInput = document.createElement("textarea");
-                                    tempInput.value = duplikat.teksWA;
+                                    tempInput.value = waTeksCopy;
                                     document.body.appendChild(tempInput);
                                     tempInput.select();
                                     document.execCommand("copy");
                                     document.body.removeChild(tempInput);
                                     alert("✅ Laporan berhasil di-copy! Silakan teruskan/paste manual ke grup WhatsApp.");
                                 } else {
-                                    let waUrl = `https://wa.me/${NOMOR_WA_ADMIN}?text=${encodeURIComponent(duplikat.teksWA)}`;
+                                    let waUrl = `https://wa.me/${NOMOR_WA_ADMIN}?text=${encodeURIComponent(waTeksCopy)}`;
                                     window.open(waUrl, '_blank') || (window.location.href = waUrl);
                                 }
                             }
@@ -17070,6 +17393,10 @@
                     // -------------------------------------------
 
                     document.getElementById('modal-confirm').classList.remove('hidden');
+                    } finally {
+                        if (btnTrigger && origBtnHtml !== null) btnTrigger.innerHTML = origBtnHtml;
+                        window._isCheckingKirimData = false;
+                    }
                 }
 
                 function tutupModalConfirm() {
@@ -17414,6 +17741,7 @@
                             };
 
                             keranjangLaporan.forEach((itemPayload, index) => {
+                                catatHistoryInputLokal(itemPayload, itemPayload.teksWA);
                                 suntikCacheOptimistic(itemPayload);
                                 allWatext += `--- Laporan ${index + 1} ---\n`;
                                 allWatext += itemPayload.teksWA + "\n\n";
@@ -17456,16 +17784,7 @@
                         }
                         // =================================================================
 
-                        let now = new Date();
-                        let historyInput = JSON.parse(localStorage.getItem('history_input_v2') || "[]");
-                        historyInput.push({
-                            hash: payload.hashStr,
-                            petugas: payload.petugas,
-                            waktu: now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
-                            teksWA: pendingTeksWA,
-                            dateStr: now.toLocaleDateString('id-ID')
-                        });
-                        localStorage.setItem('history_input_v2', JSON.stringify(historyInput));
+                        catatHistoryInputLokal(payload, pendingTeksWA);
 
                         suntikCacheOptimistic(payload);
 
@@ -19843,6 +20162,29 @@
                         suntikCacheOptimistic(payloadData);
                     }
 
+                    // Perbarui cache harian RAM agar proteksi double-input lintas perangkat langsung sinkron
+                    if (payloadData.items && payloadData.tanggal && window.cblDailyTrxCache) {
+                        let tglRt = payloadData.tanggal;
+                        if (!window.cblDailyTrxCache[tglRt]) window.cblDailyTrxCache[tglRt] = { ts: Date.now(), rows: [] };
+                        let cabangRt = (typeof getCabangKodeFromLokasi === 'function') ? getCabangKodeFromLokasi(payloadData.lokasi) : 'PM';
+                        let nowIso = new Date().toISOString();
+                        for (let pName in payloadData.items) {
+                            window.cblDailyTrxCache[tglRt].rows.push({
+                                id: 'rt_' + Date.now() + '_' + Math.random(),
+                                tanggal: tglRt,
+                                cabang: cabangRt,
+                                status: payloadData.status || 'Keluar',
+                                relasi: payloadData.relasi || '-',
+                                pakan: pName,
+                                qty: payloadData.items[pName],
+                                petugas: payloadData.petugas || 'Petugas',
+                                waktu_input: nowIso,
+                                hash_str: payloadData.hashStr ? (payloadData.hashStr + '_' + pName) : ''
+                            });
+                        }
+                        window.cblDailyTrxCache[tglRt].ts = Date.now();
+                    }
+
                     // SINKRON STATUS TRIP PENGIRIMAN & DOMPET SOPIR/KERNEK REAL-TIME!
                     if (payloadData.tipe === 'TRIP_UPDATE') {
                         if (typeof cekTripAktifDriver === 'function') cekTripAktifDriver();
@@ -20721,22 +21063,119 @@
                     }
                 }
 
+                function escapeHtmlSafe(str) {
+                    return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+                }
+
+                function kirimUlangKarantinaError(errId) {
+                    let errorLog = [];
+                    try { errorLog = JSON.parse(localStorage.getItem('antrian_error_log') || '[]'); } catch (e) { errorLog = []; }
+                    let idx = errorLog.findIndex(item => item && item.id === errId);
+                    if (idx === -1) return;
+
+                    let entry = errorLog[idx];
+                    let pl = entry.payload ? JSON.parse(JSON.stringify(entry.payload)) : null;
+                    if (!pl || Array.isArray(pl)) {
+                        alert("⚠️ Format data log lama tidak dapat dikirim ulang otomatis. Silakan input ulang dari form utama.");
+                        return;
+                    }
+
+                    if (entry.jenisError === 'DUPLICATE_HASH') {
+                        let konf = confirm(`Kirim ulang "${pl.relasi || '-'}" sebagai KIRIMAN BARU (kiriman ke-2)?\n\nSistem akan memberi kode unik baru agar tidak ditolak unique_hash_str.`);
+                        if (!konf) return;
+                        let devSuffix = String(window.myDeviceId || 'DEV').replace(/[^a-zA-Z0-9]/g, '').slice(-4);
+                        pl.hashStr = String(pl.hashStr || bangunBaseHash(pl, true)).replace(/_copy_\d+(_[a-zA-Z0-9]+)?$/, '') + `_copy_${Date.now()}_${devSuffix}`;
+                        pl.pakanSynced = false;
+                        pl._firstPostTs = null;
+                    }
+
+                    errorLog.splice(idx, 1);
+                    localStorage.setItem('antrian_error_log', JSON.stringify(errorLog));
+                    if (typeof suntikCacheOptimistic === 'function' && !pl.pakanSynced) {
+                        suntikCacheOptimistic(pl);
+                    }
+                    simpanKeAntrianLokal(pl);
+                    updateErrorSyncBanner();
+                    renderIsiPusatDarurat();
+                    alert("✅ Data dimasukkan kembali ke antrean kirim!");
+                }
+                window.kirimUlangKarantinaError = kirimUlangKarantinaError;
+
+                function hapusKarantinaError(errId) {
+                    if (!confirm("Hapus catatan error ini dari daftar karantina?")) return;
+                    let errorLog = [];
+                    try { errorLog = JSON.parse(localStorage.getItem('antrian_error_log') || '[]'); } catch (e) { errorLog = []; }
+                    errorLog = errorLog.filter(item => item && item.id !== errId);
+                    localStorage.setItem('antrian_error_log', JSON.stringify(errorLog));
+                    updateErrorSyncBanner();
+                    renderIsiPusatDarurat();
+                }
+                window.hapusKarantinaError = hapusKarantinaError;
+
                 function renderIsiPusatDarurat() {
                     let antrian = JSON.parse(localStorage.getItem('antrian_pakan') || '[]');
+                    let errorLog = [];
+                    try { errorLog = JSON.parse(localStorage.getItem('antrian_error_log') || '[]'); } catch (e) { errorLog = []; }
                     let blackbox = JSON.parse(localStorage.getItem('cbl_blackbox_transaksi') || '[]');
                     let badgeCount = document.getElementById('pd-badge-count-antrean');
-                    if (badgeCount) badgeCount.innerText = antrian.length;
+                    if (badgeCount) badgeCount.innerText = antrian.length + errorLog.length;
 
                     let statusText = document.getElementById('pd-status-koneksi-text');
                     if (statusText) {
                         let statusKoneksi = navigator.onLine ? 'Online' : 'Offline';
-                        statusText.innerText = `Sinyal: ${statusKoneksi} | ${antrian.length} Tertunda di HP`;
+                        statusText.innerText = `Sinyal: ${statusKoneksi} | ${antrian.length} Tertunda | ${errorLog.length} Ditolak`;
                     }
 
-                    // Render Antrean (Clean Minimalist, No Emojis)
+                    // Render Antrean & Karantina Error
                     let cAntrean = document.getElementById('pd-list-antrean-container');
                     if (cAntrean) {
-                        if (antrian.length === 0) {
+                        let karantinaHtml = '';
+                        if (errorLog.length > 0) {
+                            karantinaHtml = `
+                                <div style="background:#fef2f2; border:1.5px solid #fca5a5; border-radius:10px; padding:10px; margin-bottom:6px;">
+                                    <div style="display:flex; align-items:center; gap:6px; color:#b91c1c; font-weight:800; font-size:12px; margin-bottom:8px;">
+                                        <span class="material-symbols-outlined" style="font-size:18px;">gpp_maybe</span>
+                                        <span>Ditolak Server / Karantina (${errorLog.length})</span>
+                                    </div>
+                                    <div style="display:flex; flex-direction:column; gap:8px;">
+                                        ${errorLog.map(errItem => {
+                                            let p = (errItem && errItem.payload && !Array.isArray(errItem.payload)) ? errItem.payload : null;
+                                            let itemsTxt = p && p.items ? Object.entries(p.items).map(([k, v]) => `${escapeHtmlSafe(k)}: ${v} Kg`).join(', ') : 'Data mentah';
+                                            let tglTxt = p ? (p.tanggal || '-') : '-';
+                                            let relTxt = p ? escapeHtmlSafe(p.relasi || '-') : 'Payload Lama';
+                                            let statTxt = p ? escapeHtmlSafe(p.status || '-') : '-';
+                                            let sjLinkHtml = (p && p.urlSJPasti && p.urlSJPasti !== '-')
+                                                ? `<div style="margin-top:4px;"><a href="${escapeHtmlSafe(p.urlSJPasti)}" target="_blank" style="color:#0284c7; font-size:10px; font-weight:700; text-decoration:none;">🔗 Foto SJ Sudah Ter-upload</a></div>`
+                                                : '';
+                                            let btnRetry = (p && errItem.id)
+                                                ? `<button onclick="kirimUlangKarantinaError('${escapeHtmlSafe(errItem.id)}')" style="background:#dc2626; color:#fff; border:none; padding:5px 9px; border-radius:6px; font-size:10px; font-weight:700; cursor:pointer;">Kirim Ulang</button>`
+                                                : '';
+                                            let btnDel = errItem.id
+                                                ? `<button onclick="hapusKarantinaError('${escapeHtmlSafe(errItem.id)}')" style="background:#f1f5f9; color:#475569; border:1px solid #cbd5e1; padding:5px 9px; border-radius:6px; font-size:10px; font-weight:700; cursor:pointer;">Hapus</button>`
+                                                : '';
+                                            return `
+                                                <div style="background:#fff; border:1px solid #fecaca; border-radius:8px; padding:9px; font-size:11px;">
+                                                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                                                        <b style="color:#991b1b;">${relTxt} (${statTxt})</b>
+                                                        <span style="font-size:10px; color:#64748b;">${escapeHtmlSafe(tglTxt)}</span>
+                                                    </div>
+                                                    <div style="color:#334155; margin-top:3px;">${itemsTxt}</div>
+                                                    ${sjLinkHtml}
+                                                    <div style="margin-top:6px; background:#fff1f2; color:#be123c; padding:5px 7px; border-radius:5px; font-size:10px;">
+                                                        <b>Alasan:</b> ${escapeHtmlSafe(errItem.pesan || errItem.error || 'Error tidak diketahui')}
+                                                    </div>
+                                                    <div style="display:flex; gap:6px; margin-top:7px; justify-content:flex-end;">
+                                                        ${btnRetry} ${btnDel}
+                                                    </div>
+                                                </div>
+                                            `;
+                                        }).join('')}
+                                    </div>
+                                </div>
+                            `;
+                        }
+
+                        if (antrian.length === 0 && errorLog.length === 0) {
                             cAntrean.innerHTML = `
                         <div style="text-align:center; padding:30px 15px; color:#16a34a; background:#f0fdf4; border-radius:12px; border:1px solid #bbf7d0;">
                             <span class="material-symbols-outlined" style="font-size:32px; margin-bottom:4px; color:#16a34a;">check_circle</span>
@@ -20745,7 +21184,7 @@
                         </div>
                     `;
                         } else {
-                            cAntrean.innerHTML = antrian.map((it, idx) => {
+                            let queueHtml = antrian.map((it, idx) => {
                                 let payloads = it.isBatch ? it.items : [it];
                                 let errReason = it.last_error || (payloads[0] && payloads[0].last_error) || null;
                                 let errTime = it.last_attempt || (payloads[0] && payloads[0].last_attempt) || null;
@@ -20755,7 +21194,7 @@
                                     diagnosaHtml = `
                                 <div style="margin-top:6px; background:#fff7ed; border:1px solid #fed7aa; border-radius:6px; padding:5px 8px; font-size:10px; color:#c2410c; display:flex; align-items:center; gap:4px;">
                                     <span class="material-symbols-outlined" style="font-size:13px;">error_outline</span>
-                                    <span><b>Diagnosa:</b> ${errReason} ${errTime ? `<span style="color:#9a3412;">(${errTime})</span>` : ''}</span>
+                                    <span><b>Diagnosa:</b> ${escapeHtmlSafe(errReason)} ${errTime ? `<span style="color:#9a3412;">(${escapeHtmlSafe(errTime)})</span>` : ''}</span>
                                 </div>
                             `;
                                 }
@@ -20763,13 +21202,13 @@
                                 let innerItemsHtml = payloads.map((p, pIdx) => {
                                     let itemsList = [];
                                     if (p.items) {
-                                        for (let k in p.items) { itemsList.push(`${k}: ${p.items[k]} Kg`); }
+                                        for (let k in p.items) { itemsList.push(`${escapeHtmlSafe(k)}: ${p.items[k]} Kg`); }
                                     }
                                     let strItems = itemsList.join(', ') || 'Pakan';
                                     return `
                                 <div style="margin-bottom:4px;">
                                     <div style="display:flex; justify-content:space-between; align-items:center;">
-                                        <b style="color:#1e293b; font-size:12px;">#${idx + 1}.${pIdx + 1} ${p.relasi || 'Umum'}</b>
+                                        <b style="color:#1e293b; font-size:12px;">#${idx + 1}.${pIdx + 1} ${escapeHtmlSafe(p.relasi || 'Umum')}</b>
                                         <span style="background:#fef3c7; color:#b45309; padding:2px 6px; border-radius:4px; font-size:9px; font-weight:700;">Menunggu Kirim</span>
                                     </div>
                                     <div style="color:#475569; margin-top:3px; display:flex; align-items:center; gap:4px;">
@@ -20777,8 +21216,8 @@
                                         <span>${strItems}</span>
                                     </div>
                                     <div style="display:flex; justify-content:space-between; color:#64748b; font-size:10px; margin-top:3px;">
-                                        <span>Petugas: ${p.petugas || 'Admin'} | ${p.lokasi || 'PM'}</span>
-                                        <span>${p.armada || 'Ambil Mandiri'}</span>
+                                        <span>Petugas: ${escapeHtmlSafe(p.petugas || 'Admin')} | ${escapeHtmlSafe(p.lokasi || 'PM')}</span>
+                                        <span>${escapeHtmlSafe(p.armada || 'Ambil Mandiri')}</span>
                                     </div>
                                 </div>
                             `;
@@ -20791,6 +21230,7 @@
                             </div>
                         `;
                             }).join('');
+                            cAntrean.innerHTML = karantinaHtml + queueHtml;
                         }
                     }
 
