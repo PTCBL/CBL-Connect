@@ -19404,14 +19404,8 @@
                         return;
                     }
 
-                    // 🚀 TEMBAK MURNI KE SUPABASE (TRANSAKSI PAKAN SPN)
-                    fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?tanggal=gte.${start}&tanggal=lte.${end}&select=*`, {
-                        headers: {
-                            'apikey': SUPA_ANON_KEY,
-                            'Authorization': `Bearer ${SUPA_ANON_KEY}`
-                        }
-                    })
-                        .then(r => r.json())
+                    // 🚀 TEMBAK MURNI KE SUPABASE (TRANSAKSI PAKAN SPN, PAGINATED)
+                    fetchSupabaseAll(`${SUPA_URL}/rest/v1/transaksi_pakan?tanggal=gte.${start}&tanggal=lte.${end}&select=*&order=tanggal.asc,id.asc`)
                         .then(data => {
                             if (!isSilent && btn) { btn.innerHTML = oriTxt; btn.disabled = false; }
                             if (!Array.isArray(data)) throw new Error(data.message || "Gagal memuat data dari Supabase");
@@ -20823,11 +20817,8 @@
                         return;
                     }
 
-                    // SULAP: Tarik data dari Gudang PM maupun Kandang PM sekalian (ilike.*PM*) dan select kolom 'cabang'
-                    fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?tanggal=gte.${startDate}&tanggal=lte.${endDate}&cabang=ilike.*PM*&status=ilike.%25keluar%25&select=tanggal,relasi,qty,cabang`, {
-                        headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
-                    })
-                        .then(r => r.json())
+                    // SULAP: Tarik data dari Gudang PM maupun Kandang PM sekalian (paginated agar tidak terpotong limit 1.000 baris)
+                    fetchSupabaseAll(`${SUPA_URL}/rest/v1/transaksi_pakan?tanggal=gte.${startDate}&tanggal=lte.${endDate}&cabang=ilike.*PM*&status=ilike.%25keluar%25&select=id,tanggal,relasi,qty,cabang&order=tanggal.asc,id.asc`)
                         .then(data => {
                             if (!isSilent && btn) { btn.innerHTML = oriTxt; btn.disabled = false; }
                             if (!Array.isArray(data)) throw new Error(data.message || "Gagal memuat data dari Supabase");
