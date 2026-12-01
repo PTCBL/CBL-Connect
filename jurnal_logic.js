@@ -2244,13 +2244,63 @@ function klasifikasiKategoriPakan(r) {
     return 'JUAL';
 }
 
+function getMasterRelasiKategoriJurnal(relasi) {
+    let rel = String(relasi || '').trim().toLowerCase();
+    if (!rel) return '';
+    if (typeof globalRelasi !== 'undefined' && Array.isArray(globalRelasi)) {
+        let m = globalRelasi.find(r => String(r.nama || '').trim().toLowerCase() === rel);
+        if (m && m.kategori) return String(m.kategori).trim().toLowerCase();
+    }
+    return '';
+}
+
+function klasifikasiMasukSubtypeMentah(r) {
+    let stat = String(r.status || '').toLowerCase();
+    if (!stat.includes('masuk')) return '';
+    let cab = String(r.cabang || '').trim();
+    let rel = String(r.relasi || '').toLowerCase().trim();
+    let cat = String(r.catatan || '').toLowerCase();
+    let hsh = String(r.hash_str || '');
+    let pkn = String(r.pakan || '').toLowerCase().trim();
+
+    if (hsh.includes('_GILING_IN') || cat.includes('[hasil giling]') || (cab === 'SPN' && rel === 'spn' && (pkn === 'ransum laktasi' || pkn === 'ransum darbun'))) {
+        return 'GILING_IN';
+    }
+    let mrKat = getMasterRelasiKategoriJurnal(rel);
+    if (mrKat === 'supplier' || cat.includes('(supplier:')) return 'BELI';
+
+    let isKonsumenKat = (mrKat === 'konsumen' || mrKat === 'peternak' || mrKat === 'mitra');
+    if (cat.includes('[auto mutasi]') || cat.includes('mutasi') || hsh.includes('_AUTO_IN') || hsh.includes('_GILING_TRF_IN') ||
+        (!isKonsumenKat && (
+            (['Kandang PM', 'Kandang SPN', 'Kandang RPH'].includes(cab) && ['kandang', 'pm', 'spn', 'rph', 'pembibitan', 'cibulakan'].includes(rel)) ||
+            (cab === 'PM' && ['spn', 'rph', 'kandang', 'kandang spn', 'kandang rph', 'gudang spn', 'gudang rph'].includes(rel)) ||
+            (cab === 'SPN' && ['pm', 'rph', 'pembibitan', 'cibulakan', 'kandang', 'kandang pm', 'kandang rph', 'gudang pm', 'gudang rph'].includes(rel)) ||
+            (cab === 'RPH' && ['pm', 'spn', 'pembibitan', 'cibulakan', 'kandang', 'kandang pm', 'kandang spn', 'gudang pm', 'gudang spn'].includes(rel))
+        ))) {
+        return 'MUTASI_IN';
+    }
+    if (['penyesuaian stok', 'selisih stok', 'koreksi stok', 'koreksi - kembali', 'opname'].includes(rel) || hsh.startsWith('KOREKSI_') || cat.includes('koreksi mandiri')) {
+        return 'ADJ_IN';
+    }
+    if (!isKonsumenKat && (
+        ['pm', 'spn', 'rph', 'pembibitan', 'cibulakan', 'gudang pm', 'gudang spn', 'gudang rph', 'gudang', 'barang masuk', 'sisa stok 2024', 'stok'].includes(rel) ||
+        /^(gudang|pembibitan)\b/.test(rel)
+    )) {
+        return 'BELI';
+    }
+    return 'RETUR';
+}
+
 function auditDataMentahPakan(r, kat) {
     let pakanLow = (r.pakan || '').toLowerCase();
     let isOngkir = pakanLow.includes('ongkir');
     let hpp = Number(r.total_hpp) || 0;
+    let hppSat = Number(r.hpp_satuan) || 0;
+    let hs = Number(r.harga_satuan) || 0;
     let qty = Number(r.qty) || 0;
     let defisit = Number(r.qty_defisit) || 0;
     let rel = (r.relasi || '').trim();
+    let masukSub = (r.status || '').toLowerCase().includes('masuk') ? klasifikasiMasukSubtypeMentah(r) : '';
 
     if (!rel || rel === '-' || rel === 'Umum') {
         return { status: 'ANOMALI', code: 'RELASI', label: 'Relasi Kosong', badgeBg: '#fff7ed', badgeColor: '#c2410c', pesan: 'Nama relasi belum dipilih' };
@@ -2265,6 +2315,10 @@ function auditDataMentahPakan(r, kat) {
         return { status: 'ANOMALI', code: 'DEFISIT', label: `Defisit ${defisit} Kg`, badgeBg: '#fef2f2', badgeColor: '#b91c1c', pesan: `Kekurangan stok fisik ${defisit} Kg saat pengeluaran` };
     }
 
+    if (masukSub === 'BELI' && qty > 0 && hppSat <= 0 && hs <= 0) {
+        return { status: 'ANOMALI', code: 'HPP_BELI_0', label: 'Belum Ada Harga Beli', badgeBg: '#fff7ed', badgeColor: '#c2410c', pesan: 'Barang masuk supplier belum diisi HPP / Harga Beli Satuan' };
+    }
+
     if ((kat === 'JUAL' || kat === 'PAKAI') && qty > 0 && hpp === 0) {
         return { status: 'ANOMALI', code: 'HPP_0', label: 'HPP Nol', badgeBg: '#fefce8', badgeColor: '#a16207', pesan: 'Pengeluaran fisik tapi HPP Rp 0 (cek batch)' };
     }
@@ -2276,7 +2330,7 @@ function tandaiDuplikatMentah(rows) {
     let seen = {};
     rows.forEach(r => {
         if (r.source !== 'transaksi_pakan') return;
-        let key = `${r.tanggal}_${r.relasi}_${r.pakan}_${r.qty}_${r.harga_satuan}_${r.cabang}`;
+        let key = `${r.tanggal}_${r.relasi}_${r.pakan}_${r.qty}_${r.harga_satuan}_${r.hpp_satuan || 0}_${r.cabang}`;
         if (seen[key]) {
             r.audit = { status: 'ANOMALI', code: 'DUPLIKAT', label: 'Potensi Dobel', badgeBg: '#fef2f2', badgeColor: '#b91c1c', pesan: 'Transaksi identik terdeteksi di tanggal yang sama' };
             seen[key].audit = { status: 'ANOMALI', code: 'DUPLIKAT', label: 'Potensi Dobel', badgeBg: '#fef2f2', badgeColor: '#b91c1c', pesan: 'Transaksi identik terdeteksi di tanggal yang sama' };
@@ -2319,7 +2373,14 @@ async function fetchDataMentah() {
             if (rel.toLowerCase().includes('bapera')) return;
 
             let kat = klasifikasiKategoriPakan(r);
+            let masukSub = (r.status || '').toLowerCase().includes('masuk') ? klasifikasiMasukSubtypeMentah(r) : '';
             let audit = auditDataMentahPakan(r, kat);
+            let qtyNum = Number(r.qty) || 0;
+            let hsNum = Number(r.harga_satuan) || 0;
+            let hppSatNum = Number(r.hpp_satuan) || 0;
+            let totalNilaiRow = (kat === 'MASUK' && masukSub !== 'RETUR' && hsNum <= 0)
+                ? (qtyNum * hppSatNum)
+                : (qtyNum * hsNum);
 
             combined.push({
                 source: 'transaksi_pakan',
@@ -2327,13 +2388,16 @@ async function fetchDataMentah() {
                 tanggal: r.tanggal,
                 waktu: r.waktu_input || '',
                 cabang: r.cabang || '-',
+                status_raw: r.status || '',
+                masuk_subtype: masukSub,
                 kategori: kat,
                 relasi: rel || '-',
                 pakan: r.pakan || '-',
-                qty: Number(r.qty) || 0,
+                qty: qtyNum,
                 satuan: r.satuan || 'Kg',
-                harga_satuan: Number(r.harga_satuan) || 0,
-                total_nilai: (Number(r.qty) || 0) * (Number(r.harga_satuan) || 0),
+                harga_satuan: hsNum,
+                hpp_satuan: hppSatNum,
+                total_nilai: totalNilaiRow,
                 total_hpp: Number(r.total_hpp) || 0,
                 qty_defisit: Number(r.qty_defisit) || 0,
                 catatan: r.catatan || '',
@@ -2869,6 +2933,17 @@ function renderDataMentah() {
             catatanDisplay = `<div style="font-size:10px; color:#64748b; margin-top:2px; word-break:break-word; line-height:1.2;">${formattedCat}</div>`;
         }
 
+        let hargaDisplay = r.harga_satuan > 0 ? nf.format(r.harga_satuan) : '-';
+        if (r.source === 'transaksi_pakan' && r.masuk_subtype === 'RETUR') {
+            hargaDisplay = `<div>${r.harga_satuan > 0 ? nf.format(r.harga_satuan) : '-'}</div><div style="font-size:10px; color:#0f766e;">HPP: ${r.hpp_satuan > 0 ? nf.format(r.hpp_satuan) : '0'}</div>`;
+        } else if (r.source === 'transaksi_pakan' && r.masuk_subtype) {
+            let effHpp = r.hpp_satuan > 0 ? r.hpp_satuan : r.harga_satuan;
+            let isBeli = r.masuk_subtype === 'BELI';
+            hargaDisplay = effHpp > 0
+                ? `<span style="color:#0f766e; font-weight:600;">${nf.format(effHpp)}</span><div style="font-size:9px; color:#64748b;">HPP Modal</div>`
+                : `<span style="color:${isBeli ? '#dc2626' : '#64748b'}; font-weight:${isBeli ? '700' : '500'};">0</span><div style="font-size:9px; color:${isBeli ? '#dc2626' : '#64748b'};">${isBeli ? 'Belum diisi' : 'HPP Modal'}</div>`;
+        }
+
         html += `<tr style="${bgRow}">
             <td style="padding:8px; text-align:center;">${tglStr}</td>
             <td style="padding:8px; text-align:center;">
@@ -2881,7 +2956,7 @@ function renderDataMentah() {
                 ${catatanDisplay}
             </td>
             <td style="padding:8px; text-align:right;">${r.qty > 0 ? nf.format(r.qty) + ' ' + r.satuan : '-'}</td>
-            <td style="padding:8px; text-align:right;">${r.harga_satuan > 0 ? nf.format(r.harga_satuan) : '-'}</td>
+            <td style="padding:8px; text-align:right;">${hargaDisplay}</td>
             <td style="padding:8px; text-align:right; font-weight:600;">${r.total_nilai > 0 ? nf.format(r.total_nilai) : '-'}</td>
             <td style="padding:8px; text-align:right; color:#c2410c;">${r.total_hpp > 0 ? nf.format(r.total_hpp) : '-'}</td>
             <td style="padding:8px; text-align:center;">
@@ -2918,22 +2993,46 @@ function bukaModalKoreksiMentah(id, source) {
     document.getElementById('edit-mentah-pakan').value = row.pakan;
     document.getElementById('edit-mentah-qty').value = row.qty;
     document.getElementById('edit-mentah-satuan').value = row.satuan;
-    document.getElementById('edit-mentah-harga').value = row.harga_satuan;
+    document.getElementById('edit-mentah-harga').value = row.harga_satuan || 0;
+    let elHppSat = document.getElementById('edit-mentah-hpp');
+    if (elHppSat) elHppSat.value = row.hpp_satuan || 0;
     document.getElementById('edit-mentah-nominal').value = row.total_nilai;
     document.getElementById('edit-mentah-catatan').value = row.catatan;
 
     let grpPakan = document.getElementById('group-edit-pakan');
     let grpQty = document.getElementById('group-edit-qty');
     let grpNom = document.getElementById('group-edit-nominal');
+    let grpHarga = document.getElementById('group-edit-harga');
+    let grpHppSat = document.getElementById('group-edit-hpp-satuan');
+    let lblHarga = document.getElementById('label-edit-mentah-harga');
+    let lblHppSat = document.getElementById('label-edit-mentah-hpp');
 
     if (source === 'cashflow') {
         if (grpPakan) grpPakan.style.display = 'none';
         if (grpQty) grpQty.style.display = 'none';
         if (grpNom) grpNom.style.display = 'block';
+        if (grpHarga) grpHarga.style.display = 'none';
+        if (grpHppSat) grpHppSat.style.display = 'none';
     } else {
         if (grpPakan) grpPakan.style.display = 'block';
         if (grpQty) grpQty.style.display = 'flex';
         if (grpNom) grpNom.style.display = 'none';
+
+        let masukSub = row.masuk_subtype || ((row.raw && String(row.raw.status || '').toLowerCase().includes('masuk')) ? klasifikasiMasukSubtypeMentah(row.raw) : '');
+        if (masukSub === 'RETUR') {
+            if (grpHarga) grpHarga.style.display = 'block';
+            if (grpHppSat) grpHppSat.style.display = 'block';
+            if (lblHarga) lblHarga.innerText = 'Harga Retur Piutang (Rp)';
+            if (lblHppSat) lblHppSat.innerText = 'HPP Modal Stok (Rp)';
+        } else if (masukSub) {
+            if (grpHarga) grpHarga.style.display = 'none';
+            if (grpHppSat) grpHppSat.style.display = 'block';
+            if (lblHppSat) lblHppSat.innerText = masukSub === 'BELI' ? 'HPP / Harga Beli Satuan (Rp)' : 'HPP Modal Satuan (Rp)';
+        } else {
+            if (grpHarga) grpHarga.style.display = 'block';
+            if (grpHppSat) grpHppSat.style.display = 'none';
+            if (lblHarga) lblHarga.innerText = 'Harga Jual Satuan (Rp)';
+        }
     }
 
     document.getElementById('modal-koreksi-data-mentah')?.classList.remove('hidden');
@@ -2958,6 +3057,7 @@ async function simpanKoreksiMentah() {
     let qty = parseFloat(document.getElementById('edit-mentah-qty').value) || 0;
     let sat = document.getElementById('edit-mentah-satuan').value.trim();
     let hs = parseFloat(document.getElementById('edit-mentah-harga').value) || 0;
+    let hppSat = parseFloat(document.getElementById('edit-mentah-hpp')?.value) || 0;
     let nom = parseFloat(document.getElementById('edit-mentah-nominal').value) || 0;
     let cat = document.getElementById('edit-mentah-catatan').value.trim();
 
@@ -2973,7 +3073,17 @@ async function simpanKoreksiMentah() {
 
     try {
         let payload = {};
+        let masukSub = '';
         if (source === 'transaksi_pakan') {
+            let rawStatus = (mentahEditingRow.raw && mentahEditingRow.raw.status) ? mentahEditingRow.raw.status : (mentahEditingRow.status_raw || '');
+            let tempRow = Object.assign({}, mentahEditingRow.raw || {}, {
+                status: rawStatus,
+                cabang: cab,
+                relasi: rel,
+                pakan: pkn,
+                catatan: cat
+            });
+            masukSub = String(rawStatus).toLowerCase().includes('masuk') ? klasifikasiMasukSubtypeMentah(tempRow) : '';
             payload = {
                 tanggal: tgl,
                 cabang: cab,
@@ -2981,9 +3091,17 @@ async function simpanKoreksiMentah() {
                 pakan: pkn,
                 qty: qty,
                 satuan: sat,
-                harga_satuan: hs,
                 catatan: cat + (cat.includes('[Diedit Admin 2]') ? '' : ' [Diedit Admin 2]')
             };
+            if (masukSub === 'RETUR') {
+                payload.harga_satuan = hs;
+                payload.hpp_satuan = hppSat;
+            } else if (masukSub) {
+                payload.harga_satuan = 0;
+                payload.hpp_satuan = hppSat;
+            } else {
+                payload.harga_satuan = hs;
+            }
         } else {
             payload = {
                 tanggal: tgl,
@@ -3016,9 +3134,20 @@ async function simpanKoreksiMentah() {
         mentahEditingRow.pakan = pkn;
         mentahEditingRow.qty = qty;
         mentahEditingRow.satuan = sat;
-        mentahEditingRow.harga_satuan = hs;
-        mentahEditingRow.total_nilai = source === 'transaksi_pakan' ? (qty * hs) : nom;
         mentahEditingRow.catatan = payload.catatan || cat;
+        if (source === 'transaksi_pakan') {
+            mentahEditingRow.harga_satuan = payload.harga_satuan;
+            if (payload.hpp_satuan !== undefined) mentahEditingRow.hpp_satuan = payload.hpp_satuan;
+            mentahEditingRow.masuk_subtype = masukSub;
+            mentahEditingRow.total_nilai = (mentahEditingRow.kategori === 'MASUK' && masukSub !== 'RETUR' && payload.harga_satuan <= 0)
+                ? (qty * (mentahEditingRow.hpp_satuan || 0))
+                : (qty * payload.harga_satuan);
+            if (mentahEditingRow.raw) Object.assign(mentahEditingRow.raw, payload);
+            mentahEditingRow.audit = auditDataMentahPakan(mentahEditingRow.raw || Object.assign({}, mentahEditingRow, payload), mentahEditingRow.kategori);
+        } else {
+            mentahEditingRow.harga_satuan = hs;
+            mentahEditingRow.total_nilai = nom;
+        }
 
         tutupModalKoreksiMentah();
         renderDataMentah();
@@ -3056,6 +3185,7 @@ function exportDataMentah(fmt) {
         'Qty': r.qty,
         'Satuan': r.satuan,
         'Harga Satuan': r.harga_satuan,
+        'HPP Modal Satuan': r.hpp_satuan || 0,
         'Total Nilai': r.total_nilai,
         'Total HPP': r.total_hpp,
         'Status Audit': r.audit.label,
