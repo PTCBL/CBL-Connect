@@ -577,6 +577,7 @@ function renderDaftarTransaksi() {
         let kat = item.kategori || '';
         if (kat.includes('BBM') || kat.includes('Solar') || kat.includes('Bensin')) iconName = 'local_gas_station';
         else if (kat.includes('Bongkar Muat')) iconName = 'forklift';
+        else if (kat.includes('Ekspedisi')) iconName = 'local_shipping';
         else if (kat.includes('Konsumsi') || kat.includes('UM')) iconName = 'restaurant';
         else if (kat.includes('Servis') || kat.includes('Ban') || kat.includes('Kendaraan')) iconName = 'build';
         else if (kat.includes('Kasbon')) iconName = 'request_quote';
@@ -1827,24 +1828,39 @@ async function eksekusiCetakPDF() {
 }
 
 /**
- * AUTO-SYNC DARI LAPORAN GUDANG (BONGKAR MUAT CASH OUT)
+ * AUTO-SYNC DARI CASHFLOW / GUDANG / LOGISTIK KE DOMPET REMBES (SHARED HELPER)
  */
-async function syncBongkarMuatKeDompet({ tanggal, nominal, keterangan, relasi, cabangStr, petugas, cashflowId, buktiUrl }) {
+async function syncTransaksiKeDompet({ tanggal, jenis, metode, kategori, relasi, nominal, keterangan, cabangStr, petugas, cashflowId, buktiUrl }) {
     try {
         let sUrl = typeof SUPA_URL !== 'undefined' ? SUPA_URL : 'https://hwpbkdmaeqovhxttkrmj.supabase.co';
         let sKey = typeof SUPA_ANON_KEY !== 'undefined' ? SUPA_ANON_KEY : '';
         let petName = petugas || (typeof activeUser !== 'undefined' && activeUser ? activeUser : 'Wildan');
         let cleanBukti = (buktiUrl && buktiUrl !== '-') ? buktiUrl : '-';
 
+        // Cegah duplikasi jika cashflow_id sudah tersinkron sebelumnya
+        if (cashflowId) {
+            try {
+                let resCheck = await fetch(`${sUrl}/rest/v1/dompet_rembes?cashflow_id=eq.${cashflowId}&select=id&limit=1`, {
+                    headers: { 'apikey': sKey, 'Authorization': `Bearer ${sKey}` }
+                });
+                if (resCheck.ok) {
+                    let existing = await resCheck.json().catch(() => []);
+                    if (Array.isArray(existing) && existing.length > 0) {
+                        return { ok: true, alreadyExists: true, id: existing[0].id };
+                    }
+                }
+            } catch (eChk) {}
+        }
+
         let payload = {
             tanggal: tanggal || new Date().toISOString().split('T')[0],
             waktu: new Date().toTimeString().slice(0, 5),
-            jenis: 'Keluar',
-            metode: 'Cash',
-            kategori: 'Bongkar Muat',
-            relasi: relasi || `Kuli Gudang ${cabangStr || ''}`,
+            jenis: jenis || 'Keluar',
+            metode: metode || 'Cash',
+            kategori: kategori || 'Lainnya',
+            relasi: relasi || `Operasional ${cabangStr || ''}`.trim(),
             nominal: nominal,
-            keterangan: keterangan || `Upah bongkar pakan masuk`,
+            keterangan: keterangan || '-',
             bukti_url: cleanBukti,
             struk_status: (cleanBukti !== '-') ? 'ada' : 'tidak_ada',
             masuk_cashflow: true,
@@ -1860,19 +1876,47 @@ async function syncBongkarMuatKeDompet({ tanggal, nominal, keterangan, relasi, c
         });
         if (!resDompet.ok) {
             let errText = await resDompet.text().catch(() => `HTTP ${resDompet.status}`);
-            console.error("Gagal insert Bongkar Muat ke Dompet Rembes:", errText);
+            console.error(`Gagal insert ${kategori} ke Dompet Rembes:`, errText);
             return { ok: false, status: resDompet.status, error: errText };
         }
 
-        console.log("Auto-sync Bongkar Muat ke Dompet Rembes Berhasil (cashflow_id:", cashflowId || null, ")");
+        console.log(`Auto-sync ${kategori} ke Dompet Rembes Berhasil (cashflow_id:`, cashflowId || null, ")");
         if (typeof muatDataDompet === 'function') {
             muatDataDompet(true);
         }
         return { ok: true };
     } catch (e) {
-        console.error("Gagal auto-sync Bongkar Muat ke Dompet Rembes:", e);
+        console.error(`Gagal auto-sync ${kategori} ke Dompet Rembes:`, e);
         return { ok: false, status: 0, error: e.message || String(e) };
     }
+}
+
+async function syncBongkarMuatKeDompet({ tanggal, nominal, keterangan, relasi, cabangStr, petugas, cashflowId, buktiUrl }) {
+    return syncTransaksiKeDompet({
+        tanggal,
+        nominal,
+        kategori: 'Bongkar Muat',
+        relasi: relasi || `Kuli Gudang ${cabangStr || ''}`,
+        keterangan: keterangan || 'Upah bongkar pakan masuk',
+        cabangStr,
+        petugas,
+        cashflowId,
+        buktiUrl
+    });
+}
+
+async function syncEkspedisiLuarKeDompet({ tanggal, nominal, keterangan, relasi, cabangStr, petugas, cashflowId, buktiUrl }) {
+    return syncTransaksiKeDompet({
+        tanggal,
+        nominal,
+        kategori: 'OPR Ekspedisi Pakan',
+        relasi: relasi || 'Supir Luar',
+        keterangan: keterangan || 'Bayar ongkir pengantaran supir luar',
+        cabangStr,
+        petugas,
+        cashflowId,
+        buktiUrl
+    });
 }
 
 /**
@@ -1915,3 +1959,5 @@ function switchSubCashflow(subMode) {
 window.switchSubCashflow = switchSubCashflow;
 window.setDompetJenis = setDompetJenis;
 window.setDompetMetode = setDompetMetode;
+window.syncBongkarMuatKeDompet = syncBongkarMuatKeDompet;
+window.syncEkspedisiLuarKeDompet = syncEkspedisiLuarKeDompet;

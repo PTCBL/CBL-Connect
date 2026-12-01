@@ -5445,9 +5445,12 @@
                         </button>
                         <div id="container-tugaskan-sewaluar" style="display:none; background:#f1f5f9; border:1.5px solid #cbd5e1; border-radius:10px; padding:10px;">
                             <label style="font-size:11px; font-weight:700; color:#334155; margin-bottom:4px; display:block;">Nama Supir / Armada Sewa Luar:</label>
+                            <input type="text" id="input-tugaskan-sewaluar-nama" placeholder="Cth: Doyok, Uje, Pick-up Sewa..." style="width:100%; padding:8px 10px; font-size:12px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box; margin-bottom:8px; background:white;">
+                            <label style="font-size:11px; font-weight:700; color:#334155; margin-bottom:4px; display:block;">Ongkir Pengiriman (Rp) <span style="font-weight:500; color:#64748b;">(isi jika belum ada di tagihan)</span>:</label>
+                            <div id="hint-tugaskan-sewaluar-ongkir" style="display:none; font-size:10.5px; color:#0f766e; font-weight:700; margin-bottom:4px;"></div>
                             <div style="display:flex; gap:6px;">
-                                <input type="text" id="input-tugaskan-sewaluar-nama" placeholder="Cth: Doyok, Uje, Pick-up Sewa..." style="flex:1; padding:8px 10px; font-size:12px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box;">
-                                <button type="button" onclick="eksekusiTugaskanSewaLuar()" style="background:#0f766e; color:white; border:none; padding:8px 14px; border-radius:6px; font-weight:700; font-size:12px; cursor:pointer;">
+                                <input type="number" id="input-tugaskan-sewaluar-ongkir" min="0" step="1000" placeholder="Cth: 50000 (opsional)" style="flex:1; padding:8px 10px; font-size:12px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box; background:white;">
+                                <button type="button" onclick="eksekusiTugaskanSewaLuar()" style="background:#0f766e; color:white; border:none; padding:8px 14px; border-radius:6px; font-weight:700; font-size:12px; cursor:pointer; white-space:nowrap;">
                                     Tugaskan
                                 </button>
                             </div>
@@ -9581,9 +9584,10 @@
 
                     let createdTripId = pl.createdTripId || null;
                     let isArmadaLuar = (targetArmada || '').toLowerCase().includes('sewa') || (targetArmada || '').toLowerCase().includes('luar') || (targetArmada || '').toLowerCase().includes('ekspedisi');
+                    let hasPakanItems = Boolean(pl.items && Object.values(pl.items).some(v => (parseFloat(v) || 0) > 0));
                     let qtyOngkir = pl.forceRitCount || 1;
 
-                    if (!createdTripId && targetArmada && targetArmada !== 'Ambil Mandiri' && !isArmadaLuar) {
+                    if (!createdTripId && targetArmada && targetArmada !== 'Ambil Mandiri' && hasPakanItems) {
                         try {
                             let totalKgMuatan = 0;
                             let manifestItems = [];
@@ -9688,7 +9692,8 @@
                                 }
                                 qtyOngkir = pl.forceRitCount || pl.multiArmadaPlan.reduce((sum, p) => sum + (p.rit || 1), 0);
                             } else {
-                                if (isTruk) { totalChunks = 1; qtyOngkir = 1; }
+                                if (isArmadaLuar) { totalChunks = 1; qtyOngkir = pl.forceRitCount || 1; }
+                                else if (isTruk) { totalChunks = 1; qtyOngkir = 1; }
                                 else if (pl.forceRitCount === 1) { totalChunks = 1; qtyOngkir = 1; }
                                 else if (pl.forceRitCount === 2) { totalChunks = 2; qtyOngkir = 2; }
                                 else if (totalKgMuatan > 1700) {
@@ -9772,7 +9777,7 @@
                 function bangunRowsPayload(pl, cabangStr, urlSJ, targetArmada, createdTripId, qtyOngkir) {
                     let supabaseRows = [];
                     let cashflowRows = [];
-                    let pendingDompetBongkar = [];
+                    let pendingDompetItems = [];
                     let totalKgBongkar = 0;
                     let isInternalNonJual = isInternalMutasiAtauGilingPayload(cabangStr, pl);
 
@@ -9894,17 +9899,31 @@
                         if (armCheck.includes('sewa') || armCheck.includes('luar') || armCheck.includes('ekspedisi') || armCheck.includes('doyok') || armCheck.includes('uje')) {
                             let matchNama = targetArmada.match(/\((.*?)\)/);
                             let namaSupirLuar = matchNama ? matchNama[1] : targetArmada;
+                            let cfTgl = pl.tanggal || new Date().toISOString().split('T')[0];
+                            let cfKet = `Bayar Ongkir Pengantaran ${pl.relasi} via Supir Luar (${namaSupirLuar})` + (createdTripId ? ` [TRIP:${createdTripId}]` : '');
+                            let cfRelasi = `Supir Luar (${namaSupirLuar})`;
                             cashflowRows.push({
-                                tanggal: pl.tanggal || new Date().toISOString().split('T')[0],
+                                tanggal: cfTgl,
                                 jenis: "Keluar",
                                 metode: "Cash",
                                 kategori: "OPR Ekspedisi Pakan",
-                                relasi: `Supir Luar (${namaSupirLuar})`,
+                                relasi: cfRelasi,
                                 nominal: ongkirVal,
                                 diskon: 0,
-                                keterangan: `Bayar Ongkir Pengantaran ${pl.relasi} via Supir Luar (${namaSupirLuar})` + (createdTripId ? ` [TRIP:${createdTripId}]` : ''),
+                                keterangan: cfKet,
                                 bukti_url: "-",
                                 petugas: pl.petugas || 'Admin'
+                            });
+
+                            pendingDompetItems.push({
+                                kategori: 'OPR Ekspedisi Pakan',
+                                tanggal: cfTgl,
+                                nominal: ongkirVal,
+                                keterangan: cfKet,
+                                relasi: cfRelasi,
+                                cabangStr: cabangStr,
+                                petugas: pl.petugas || 'Admin',
+                                buktiUrl: urlSJ
                             });
                         }
                     }
@@ -9929,7 +9948,8 @@
                             petugas: pl.petugas || 'Admin'
                         });
 
-                        pendingDompetBongkar.push({
+                        pendingDompetItems.push({
+                            kategori: 'Bongkar Muat',
                             tanggal: bmTgl,
                             nominal: biayaBongkar,
                             keterangan: ketBongkarDompet,
@@ -9940,7 +9960,7 @@
                         });
                     }
 
-                    return { supabaseRows, cashflowRows, pendingDompetBongkar };
+                    return { supabaseRows, cashflowRows, pendingDompetItems };
                 }
 
                 async function prosesSatuPayloadAntrean(pl, saveQueueState, badge, signal) {
@@ -9994,7 +10014,7 @@
                     let tripInfo = await catatTripPengirimanPayload(pl, cabangStr, saveQueueState);
 
                     // TAHAP 3: Uraikan Baris Pakan, Cashflow, dan Dompet
-                    let { supabaseRows, cashflowRows, pendingDompetBongkar } = bangunRowsPayload(
+                    let { supabaseRows, cashflowRows, pendingDompetItems } = bangunRowsPayload(
                         pl, cabangStr, urlSJ, tripInfo.targetArmada, tripInfo.createdTripId, tripInfo.qtyOngkir
                     );
 
@@ -10071,6 +10091,12 @@
                             let insertedCfRows = await resCF.json().catch(() => []);
                             pl.cfSynced = true;
                             if (Array.isArray(insertedCfRows)) {
+                                pl.createdCashflowIdsByKat = pl.createdCashflowIdsByKat || {};
+                                insertedCfRows.forEach(r => {
+                                    if (r && r.kategori && r.id) {
+                                        pl.createdCashflowIdsByKat[r.kategori] = r.id;
+                                    }
+                                });
                                 let bmRow = insertedCfRows.find(r => r && r.kategori === 'Bongkar Muat');
                                 if (bmRow && bmRow.id) pl.createdCashflowId = bmRow.id;
                             }
@@ -10088,10 +10114,17 @@
                         }
                     }
 
-                    // TAHAP 6: Auto-sync Bongkar Muat ke Dompet Rembes
-                    if (pendingDompetBongkar.length > 0 && !pl.dompetSynced && typeof syncBongkarMuatKeDompet === 'function') {
-                        for (let bm of pendingDompetBongkar) {
-                            let resDompet = await syncBongkarMuatKeDompet({ ...bm, cashflowId: pl.createdCashflowId || null });
+                    // TAHAP 6: Auto-sync Bongkar Muat & OPR Ekspedisi Pakan ke Dompet Rembes
+                    if (pendingDompetItems.length > 0 && !pl.dompetSynced) {
+                        for (let item of pendingDompetItems) {
+                            let syncFn = (item.kategori === 'OPR Ekspedisi Pakan')
+                                ? (typeof syncEkspedisiLuarKeDompet === 'function' ? syncEkspedisiLuarKeDompet : null)
+                                : (typeof syncBongkarMuatKeDompet === 'function' ? syncBongkarMuatKeDompet : null);
+                            if (!syncFn) continue;
+
+                            let matchedCfId = (pl.createdCashflowIdsByKat && pl.createdCashflowIdsByKat[item.kategori])
+                                || (item.kategori === 'Bongkar Muat' ? (pl.createdCashflowId || null) : null);
+                            let resDompet = await syncFn({ ...item, cashflowId: matchedCfId });
                             if (resDompet && resDompet.ok === false) {
                                 if (resDompet.status === 400 || resDompet.status === 401 || resDompet.status === 403) {
                                     karantinaPayloadGagal(pl, 'DOMPET_REJECT', `Pakan & Cashflow masuk, tapi GAGAL sync Dompet Rembes: ${resDompet.error}`);

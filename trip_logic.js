@@ -3873,15 +3873,15 @@ async function loadLogBBMAdmin() {
         // 2. Ambil riwayat perjalanan/rit dari trip_pengiriman via fetchTripsByDateRange
         let p2 = fetchTripsByDateRange(startDate, endDate);
 
+        let fetchAllPakanFn = (typeof fetchSupabaseAll === 'function')
+            ? fetchSupabaseAll
+            : (u) => fetch(u, { headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` } }).then(r => r.json());
+
         // 3. Ambil data pendapatan ongkir dari transaksi_pakan dalam periode aktif
-        let p3 = fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?pakan=eq.Ongkir Pengiriman&tanggal=gte.${startDate}&tanggal=lte.${endDate}&select=id,tanggal,harga_satuan,qty,armada,trip_id,relasi`, {
-            headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
-        }).then(r => r.json()).catch(() => []);
+        let p3 = fetchAllPakanFn(`${SUPA_URL}/rest/v1/transaksi_pakan?pakan=eq.Ongkir Pengiriman&tanggal=gte.${startDate}&tanggal=lte.${endDate}&select=id,tanggal,harga_satuan,qty,armada,trip_id,relasi&order=id.desc`).catch(() => []);
 
         // 4. Ambil transaksi penjualan/mutasi keluar dalam periode aktif untuk tab Ambil Mandiri / Belum Diantar
-        let p4 = fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?status=in.(Keluar,Mutasi)&tanggal=gte.${startDate}&tanggal=lte.${endDate}&pakan=neq.Ongkir Pengiriman&select=id,tanggal,waktu_input,status,relasi,alamat,pakan,qty,satuan,armada,trip_id,catatan`, {
-            headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
-        }).then(r => r.json()).catch(() => []);
+        let p4 = fetchAllPakanFn(`${SUPA_URL}/rest/v1/transaksi_pakan?status=in.(Keluar,Mutasi)&tanggal=gte.${startDate}&tanggal=lte.${endDate}&pakan=neq.Ongkir Pengiriman&select=id,tanggal,waktu_input,status,cabang,petugas,relasi,alamat,pakan,qty,satuan,armada,trip_id,catatan&order=id.desc`).catch(() => []);
 
         let [rawCF, rawTrips, rawOngkir, rawKeluar] = await Promise.all([p1, p2, p3, p4]);
 
@@ -4000,13 +4000,9 @@ async function loadLogBBMAdmin() {
             }
 
             let armUpper = (row.armada || '').toUpperCase();
-            let isAssignedToFleet = armUpper.includes('8707') || armUpper.includes('8070') || 
-                                    armUpper.includes('8142') || 
-                                    armUpper.includes('8749') || armUpper.includes('TRUK') ||
-                                    armUpper.includes('SEWA') || armUpper.includes('LUAR') || armUpper.includes('EKSPEDISI');
 
-            // Jika transaksi ini SUDAH memiliki trip_id atau sudah ditugaskan ke Sewa Luar, lewati!
-            if (row.trip_id || armUpper.includes('SEWA') || armUpper.includes('LUAR') || armUpper.includes('EKSPEDISI')) return;
+            // Hanya lewati jika transaksi ini SUDAH terhubung ke trip_pengiriman (punya trip_id)
+            if (row.trip_id) return;
 
             // ⚡ REKONSILIASI OTOMATIS TRANSAKSI TANPA TRIP_ID:
             // Hubungkan transaksi_pakan ke trip_pengiriman yang sesuai pada tanggal & relasi yang sama!
@@ -4015,15 +4011,19 @@ async function loadLogBBMAdmin() {
             let matchingFleetTrip = allCandidateTrips.find(ft => {
                 if (ft.tanggal !== row.tanggal) return false;
 
-                // Hanya filter kecocokan armada jika baris transaksi_pakan memang sudah punya armada CBL resmi spesifik
+                // Filter kecocokan armada jika baris transaksi_pakan sudah menyebut armada spesifik (CBL atau Sewa Luar)
                 let rowArm = (row.armada || '').toUpperCase();
+                let ftArm = (ft.armada || '').toUpperCase();
                 let isSpecificFleetRow = rowArm.includes('8707') || rowArm.includes('8070') || rowArm.includes('8142') || rowArm.includes('8749') || rowArm.includes('TRUK');
+                let isLuarRow = rowArm.includes('SEWA') || rowArm.includes('LUAR') || rowArm.includes('EKSPEDISI');
                 if (isSpecificFleetRow) {
-                    let ftArm = (ft.armada || '').toUpperCase();
                     let matchArm = (rowArm.includes('8707') && ftArm.includes('8707')) ||
                                    (rowArm.includes('8142') && ftArm.includes('8142')) ||
                                    ((rowArm.includes('8749') || rowArm.includes('TRUK')) && (ftArm.includes('8749') || ftArm.includes('TRUK')));
                     if (!matchArm) return false;
+                } else if (isLuarRow) {
+                    let matchLuar = ftArm.includes('SEWA') || ftArm.includes('LUAR') || ftArm.includes('EKSPEDISI');
+                    if (!matchLuar) return false;
                 }
 
                 // Cek manifest_items (baik berupa array object, string, atau json)
@@ -4076,8 +4076,11 @@ async function loadLogBBMAdmin() {
                 if (!groupedUnassigned[key]) {
                     groupedUnassigned[key] = {
                         tanggal: row.tanggal,
+                        cabang: row.cabang || 'PM',
+                        petugas: row.petugas || 'Admin',
                         relasi: row.relasi || '-',
                         alamat: row.alamat || '-',
+                        armadaHint: row.armada || '',
                         items: [],
                         manifestItems: [],
                         totalKg: 0,
@@ -4085,6 +4088,8 @@ async function loadLogBBMAdmin() {
                         catatan: row.catatan || '',
                         latestTime: row.waktu_input || ''
                     };
+                } else if (!groupedUnassigned[key].armadaHint && row.armada && row.armada !== 'Ambil Mandiri') {
+                    groupedUnassigned[key].armadaHint = row.armada;
                 }
                 let q = parseFloat(row.qty) || 0;
                 groupedUnassigned[key].totalKg += q;
@@ -5903,7 +5908,7 @@ async function hapusTripAdminDariLog() {
             throw new Error(err.message || 'Gagal menghapus');
         }
 
-        // Lepas relasi trip_id di transaksi_pakan (jadikan null) agar tidak mengarah ke trip yang sudah dihapus
+        // Lepas relasi trip_id di transaksi_pakan & kembalikan armada ke Ambil Mandiri agar order tampil lagi di antrean Belum Diantar
         try {
             await fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?trip_id=eq.${tripId}`, {
                 method: 'PATCH',
@@ -5913,7 +5918,7 @@ async function hapusTripAdminDariLog() {
                     'Content-Type': 'application/json',
                     'x-pin-karyawan': (typeof currentLoggedPin !== 'undefined' && currentLoggedPin) ? currentLoggedPin : '1234'
                 },
-                body: JSON.stringify({ trip_id: null })
+                body: JSON.stringify({ trip_id: null, armada: 'Ambil Mandiri' })
             });
         } catch (eTx) {
             console.warn("Gagal lepas relasi trip_id di transaksi_pakan:", eTx);
@@ -6906,6 +6911,13 @@ function tutupModalTambahTripManual() {
     if (box) box.style.display = 'none';
     let inp = document.getElementById('input-tugaskan-sewaluar-nama');
     if (inp) inp.value = '';
+    let inpOngkir = document.getElementById('input-tugaskan-sewaluar-ongkir');
+    if (inpOngkir) inpOngkir.value = '';
+    let hintOngkir = document.getElementById('hint-tugaskan-sewaluar-ongkir');
+    if (hintOngkir) {
+        hintOngkir.style.display = 'none';
+        hintOngkir.innerText = '';
+    }
 }
 
 function bukaInputTugaskanSewaLuar() {
@@ -6913,13 +6925,54 @@ function bukaInputTugaskanSewaLuar() {
     if (!box) return;
     if (box.style.display === 'none' || box.style.display === '') {
         box.style.display = 'block';
+        let order = window._selectedOrderToAssign || {};
         let inp = document.getElementById('input-tugaskan-sewaluar-nama');
+        let inpOngkir = document.getElementById('input-tugaskan-sewaluar-ongkir');
+        let hintOngkir = document.getElementById('hint-tugaskan-sewaluar-ongkir');
+
+        if (inp && !inp.value.trim() && order.armadaHint) {
+            let matchNama = String(order.armadaHint).match(/\((.*?)\)/);
+            if (matchNama && matchNama[1]) inp.value = matchNama[1].trim();
+        }
+        if (inpOngkir) {
+            inpOngkir.value = (order.ongkirNominal > 0) ? String(Math.round(order.ongkirNominal)) : '';
+        }
+        if (hintOngkir) {
+            if (order.ongkirNominal > 0) {
+                let nf = new Intl.NumberFormat('id-ID');
+                hintOngkir.innerText = `Ongkir sudah tercatat di tagihan: Rp ${nf.format(order.ongkirNominal)}`;
+                hintOngkir.style.display = 'block';
+            } else {
+                hintOngkir.innerText = '';
+                hintOngkir.style.display = 'none';
+            }
+        }
         if (inp) inp.focus();
     } else {
         box.style.display = 'none';
     }
 }
 window.bukaInputTugaskanSewaLuar = bukaInputTugaskanSewaLuar;
+
+async function postSupabaseWithPinFallback(url, payload, supaPin) {
+    let pins = supaPin && supaPin !== '1234' ? [supaPin, '1234'] : ['1234'];
+    let lastRes = null;
+    for (let pin of pins) {
+        lastRes = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'apikey': SUPA_ANON_KEY,
+                'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                'Content-Type': 'application/json',
+                'Prefer': 'return=representation',
+                'x-pin-karyawan': pin
+            },
+            body: JSON.stringify(payload)
+        });
+        if (lastRes.ok) return lastRes;
+    }
+    return lastRes;
+}
 
 async function eksekusiTugaskanSewaLuar() {
     let order = window._selectedOrderToAssign;
@@ -6934,8 +6987,12 @@ async function eksekusiTugaskanSewaLuar() {
         return;
     }
 
+    let inpOngkirEl = document.getElementById('input-tugaskan-sewaluar-ongkir');
+    let inputOngkirVal = parseFloat(String(inpOngkirEl ? inpOngkirEl.value : '').replace(/[^0-9]/g, '')) || 0;
+
     let armadaStr = `Sewa Luar (${namaSupir})`;
     let supaPin = window.currentLoggedPin || localStorage.getItem('cbl_user_pin') || (typeof currentLoggedPin !== 'undefined' && currentLoggedPin ? currentLoggedPin : '') || '1234';
+    let petugasName = (typeof activeUser !== 'undefined' && activeUser) ? activeUser : (order.petugas || 'Admin Logistik');
 
     try {
         let cleanCatatan = (order.catatan || '').replace(/\[AMBIL SENDIRI.*?\]|\[KIRIM.*?\]/gi, '').trim();
@@ -6944,7 +7001,7 @@ async function eksekusiTugaskanSewaLuar() {
         // 1. Buat record trip di trip_pengiriman agar terdaftar di Riwayat Perjalanan & terlacak
         let tripPayload = {
             tanggal: order.tanggal,
-            cabang: 'PM',
+            cabang: order.cabang || 'PM',
             armada: armadaStr,
             sopir_user_id: null,
             urutan_rit: 1,
@@ -6956,34 +7013,9 @@ async function eksekusiTugaskanSewaLuar() {
         };
 
         let primaryTripId = null;
-        let resTrip = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman`, {
-            method: 'POST',
-            headers: {
-                'apikey': SUPA_ANON_KEY,
-                'Authorization': `Bearer ${SUPA_ANON_KEY}`,
-                'Content-Type': 'application/json',
-                'Prefer': 'return=representation',
-                'x-pin-karyawan': supaPin
-            },
-            body: JSON.stringify(tripPayload)
-        });
-
-        if (!resTrip.ok && supaPin !== '1234') {
-            resTrip = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman`, {
-                method: 'POST',
-                headers: {
-                    'apikey': SUPA_ANON_KEY,
-                    'Authorization': `Bearer ${SUPA_ANON_KEY}`,
-                    'Content-Type': 'application/json',
-                    'Prefer': 'return=representation',
-                    'x-pin-karyawan': '1234'
-                },
-                body: JSON.stringify(tripPayload)
-            });
-        }
-
-        if (resTrip.ok) {
-            let created = await resTrip.json();
+        let resTrip = await postSupabaseWithPinFallback(`${SUPA_URL}/rest/v1/trip_pengiriman`, tripPayload, supaPin);
+        if (resTrip && resTrip.ok) {
+            let created = await resTrip.json().catch(() => []);
             if (created?.[0]?.id) primaryTripId = created[0].id;
         }
 
@@ -6996,72 +7028,126 @@ async function eksekusiTugaskanSewaLuar() {
 
         await patchTransaksiPakanRows(order.txIds, order.tanggal, order.relasi, patchObj);
 
-        // 3. Update baris Ongkir Pengiriman di transaksi_pakan jika ada
-        let patchOngkirObj = {
-            armada: armadaStr,
-            catatan: `[SEWA LUAR - ${namaSupir}] Ongkir diteruskan ke supir luar`
-        };
-        if (primaryTripId) patchOngkirObj.trip_id = primaryTripId;
+        // 3. Cek & perbarui/tambahkan baris Ongkir Pengiriman di transaksi_pakan
+        let rMatch = (window._cacheArmadaData?.ongkirRows || []).find(o =>
+            o.tanggal === order.tanggal &&
+            (o.relasi || '').trim().toLowerCase() === (order.relasi || '').trim().toLowerCase()
+        );
+        let existingOngkirId = order.ongkirRowId || (rMatch ? rMatch.id : null);
+        let existingOngkirNominal = (order.ongkirNominal > 0)
+            ? order.ongkirNominal
+            : (rMatch ? ((parseFloat(rMatch.harga_satuan) || 0) * (parseFloat(rMatch.qty) || 1)) : 0);
+        let nominalOngkir = inputOngkirVal > 0 ? inputOngkirVal : existingOngkirNominal;
 
-        await patchOngkirRow(order.ongkirRowId, order.tanggal, order.relasi, patchOngkirObj);
-
-        // 4. Catat uang keluar di Cashflow untuk bayar supir luar (jika ada ongkirnya)
-        let nominalOngkir = order.ongkirNominal || 0;
-        if (nominalOngkir <= 0 && window._cacheArmadaData?.ongkirRows) {
-            let rMatch = window._cacheArmadaData.ongkirRows.find(o => 
-                o.tanggal === order.tanggal && 
-                (o.relasi || '').trim().toLowerCase() === (order.relasi || '').trim().toLowerCase()
-            );
-            if (rMatch) {
-                nominalOngkir = (parseFloat(rMatch.harga_satuan) || 0) * (parseFloat(rMatch.qty) || 1);
+        let createdOngkirBaru = false;
+        if (existingOngkirId) {
+            let patchOngkirObj = {
+                armada: armadaStr,
+                catatan: `[SEWA LUAR - ${namaSupir}] Ongkir diteruskan ke supir luar`
+            };
+            if (primaryTripId) patchOngkirObj.trip_id = primaryTripId;
+            if (inputOngkirVal > 0 && inputOngkirVal !== existingOngkirNominal) {
+                patchOngkirObj.harga_satuan = inputOngkirVal;
+                patchOngkirObj.qty = 1;
             }
+            await patchOngkirRow(existingOngkirId, order.tanggal, order.relasi, patchOngkirObj);
+        } else if (nominalOngkir > 0) {
+            // Order awalnya Ambil Mandiri (belum ada baris Ongkir Pengiriman) -> buat baris baru agar muncul di tagihan
+            let ongkirRowPayload = {
+                tanggal: order.tanggal,
+                waktu_input: new Date().toISOString(),
+                petugas: petugasName,
+                cabang: order.cabang || 'PM',
+                status: 'Keluar',
+                relasi: order.relasi,
+                alamat: order.alamat || '-',
+                ekor: 0,
+                pakan: 'Ongkir Pengiriman',
+                qty: 1,
+                satuan: 'Rit',
+                harga_satuan: nominalOngkir,
+                catatan: `[SEWA LUAR - ${namaSupir}] Biaya Pengiriman (susulan Log Armada)`,
+                blok: null,
+                hash_str: `ONGKIR_SL_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                armada: armadaStr,
+                trip_id: primaryTripId || null
+            };
+            let resNewOngkir = await postSupabaseWithPinFallback(`${SUPA_URL}/rest/v1/transaksi_pakan`, ongkirRowPayload, supaPin);
+            if (resNewOngkir && resNewOngkir.ok) createdOngkirBaru = true;
         }
 
+        // 4. Catat uang keluar di Cashflow (dengan cek duplikasi) + Auto-sync ke Dompet Rembes
+        let cashflowId = null;
+        let cfAlreadyExisted = false;
+        let dompetSynced = false;
         if (nominalOngkir > 0) {
-            let cfPayload = {
-                tanggal: order.tanggal,
-                jenis: 'Keluar',
-                metode: 'Cash',
-                kategori: 'OPR Ekspedisi Pakan',
-                relasi: `Supir Luar (${namaSupir})`,
-                nominal: nominalOngkir,
-                diskon: 0,
-                keterangan: `Bayar Ongkir Pengantaran ${order.relasi} (${new Intl.NumberFormat('id-ID').format(order.totalKg || 0)} Kg) via Supir Luar (${namaSupir})` + (primaryTripId ? ` [TRIP:${primaryTripId}]` : ''),
-                bukti_url: '-',
-                petugas: (typeof activeUser !== 'undefined' && activeUser) ? activeUser : 'Admin Logistik'
-            };
+            let cfRelasi = `Supir Luar (${namaSupir})`;
+            let cfKet = `Bayar Ongkir Pengantaran ${order.relasi} (${new Intl.NumberFormat('id-ID').format(order.totalKg || 0)} Kg) via Supir Luar (${namaSupir})` + (primaryTripId ? ` [TRIP:${primaryTripId}]` : '');
 
-            let resCF = await fetch(`${SUPA_URL}/rest/v1/cashflow`, {
-                method: 'POST',
-                headers: {
-                    'apikey': SUPA_ANON_KEY,
-                    'Authorization': `Bearer ${SUPA_ANON_KEY}`,
-                    'Content-Type': 'application/json',
-                    'Prefer': 'return=representation',
-                    'x-pin-karyawan': supaPin
-                },
-                body: JSON.stringify(cfPayload)
-            });
-
-            if (!resCF.ok && supaPin !== '1234') {
-                await fetch(`${SUPA_URL}/rest/v1/cashflow`, {
-                    method: 'POST',
-                    headers: {
-                        'apikey': SUPA_ANON_KEY,
-                        'Authorization': `Bearer ${SUPA_ANON_KEY}`,
-                        'Content-Type': 'application/json',
-                        'Prefer': 'return=representation',
-                        'x-pin-karyawan': '1234'
-                    },
-                    body: JSON.stringify(cfPayload)
+            try {
+                let resCheckCf = await fetch(`${SUPA_URL}/rest/v1/cashflow?tanggal=eq.${order.tanggal}&kategori=eq.${encodeURIComponent('OPR Ekspedisi Pakan')}&select=id,relasi,nominal,keterangan`, {
+                    headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
                 });
+                if (resCheckCf.ok) {
+                    let cfList = await resCheckCf.json().catch(() => []);
+                    let relLow = (order.relasi || '').trim().toLowerCase();
+                    let foundCf = (Array.isArray(cfList) ? cfList : []).find(cf =>
+                        (cf.keterangan || '').toLowerCase().includes(relLow) ||
+                        (primaryTripId && (cf.keterangan || '').includes(`[TRIP:${primaryTripId}]`))
+                    );
+                    if (foundCf && foundCf.id) {
+                        cashflowId = foundCf.id;
+                        cfAlreadyExisted = true;
+                    }
+                }
+            } catch (eChkCf) {}
+
+            if (!cashflowId) {
+                let cfPayload = {
+                    tanggal: order.tanggal,
+                    jenis: 'Keluar',
+                    metode: 'Cash',
+                    kategori: 'OPR Ekspedisi Pakan',
+                    relasi: cfRelasi,
+                    nominal: nominalOngkir,
+                    diskon: 0,
+                    keterangan: cfKet,
+                    bukti_url: '-',
+                    petugas: petugasName
+                };
+                let resCF = await postSupabaseWithPinFallback(`${SUPA_URL}/rest/v1/cashflow`, cfPayload, supaPin);
+                if (resCF && resCF.ok) {
+                    let insertedCF = await resCF.json().catch(() => []);
+                    if (insertedCF?.[0]?.id) cashflowId = insertedCF[0].id;
+                }
+            }
+
+            if (typeof window.syncEkspedisiLuarKeDompet === 'function') {
+                let resDompet = await window.syncEkspedisiLuarKeDompet({
+                    tanggal: order.tanggal,
+                    nominal: nominalOngkir,
+                    relasi: cfRelasi,
+                    keterangan: cfKet,
+                    cabangStr: order.cabang || 'PM',
+                    petugas: petugasName,
+                    cashflowId: cashflowId,
+                    buktiUrl: '-'
+                });
+                if (resDompet && resDompet.ok) dompetSynced = true;
             }
         }
 
         window._selectedOrderToAssign = null;
         tutupModalTambahTripManual();
         let nf = new Intl.NumberFormat('id-ID');
-        let ongkirMsg = nominalOngkir > 0 ? `\n(Uang Keluar Cashflow: Rp ${nf.format(nominalOngkir)} telah otomatis dicatat untuk bayar ${namaSupir})` : '';
+        let extraNotes = [];
+        if (createdOngkirBaru) extraNotes.push(`Baris Ongkir Pengiriman Rp ${nf.format(nominalOngkir)} ditambahkan ke tagihan`);
+        if (nominalOngkir > 0) {
+            if (cfAlreadyExisted) extraNotes.push(`Cashflow OPR Ekspedisi sudah ada (tidak didobel)`);
+            else extraNotes.push(`Cashflow keluar Rp ${nf.format(nominalOngkir)} tercatat`);
+            if (dompetSynced) extraNotes.push(`Dompet Rembes otomatis tersinkron`);
+        }
+        let ongkirMsg = extraNotes.length > 0 ? `\n\n• ${extraNotes.join('\n• ')}` : '';
         alert(`✅ Orderan ${order.relasi} berhasil ditugaskan ke: ${armadaStr}!${ongkirMsg}`);
         if (typeof loadLogBBMAdmin === 'function') {
             await loadLogBBMAdmin();
