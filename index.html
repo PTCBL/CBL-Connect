@@ -4163,20 +4163,45 @@
         <div id="panggul-pdf-container" style="display: none;">
             <div id="panggul-pdf-content"
                 style="padding: 20px 40px; font-family: 'Arial', sans-serif; color: #000; background: #fff; width: 794px; box-sizing: border-box;">
-                <div
-                    style="text-align: center; border-bottom: 2px solid #000; padding-bottom: 10px; margin-bottom: 15px;">
+                <style>
+                    #panggul-pdf-content h2 {
+                        color: #000000 !important;
+                        font-size: 16px !important;
+                        margin: 0 !important;
+                        text-align: center !important;
+                    }
+                    #panggul-pdf-content th {
+                        background-color: #1e3a8a !important;
+                        background: #1e3a8a !important;
+                        color: #ffffff !important;
+                        border: 1px solid #172554 !important;
+                        font-weight: 700 !important;
+                        text-align: center !important;
+                    }
+                </style>
+                <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 12px;">
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <img src="https://raw.githubusercontent.com/wildansyif/pakan-cbl/2e732398572a6ac7d3512559c4344d40ab0902f9/Logo%20CBL.png" crossorigin="anonymous" style="height: 44px; width: auto;" alt="Logo CBL" />
+                        <div>
+                            <div style="font-size: 14px; font-weight: 800; color: #0f172a; letter-spacing: 0.3px;">PT. CITA BENGGALA LESTARI</div>
+                            <div style="font-size: 10px; color: #334155; font-weight: 700;">Divisi Logistik &amp; Distribusi Pakan Ternak</div>
+                            <div style="font-size: 9px; color: #64748b;">Cikahuripan RT.04/RW.10, Kec. Lembang, Kab. Bandung Barat 40391</div>
+                        </div>
+                    </div>
+                </div>
+                <div style="text-align: center; margin-bottom: 14px;">
                     <h2
-                        style="margin: 0; font-size: 18px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px;">
-                        Pengajuan Upah Panggul (PM)</h2>
-                    <p style="margin: 5px 0 0; font-size: 12px; color: #333;" id="pdf_panggul_periode"></p>
+                        style="margin: 0; font-size: 16px; font-weight: 800; color: #000000 !important; text-transform: uppercase; letter-spacing: 0.8px;">
+                        PENGAJUAN UPAH PANGGUL (PM)</h2>
+                    <p style="margin: 4px 0 0; font-size: 11px; color: #333;" id="pdf_panggul_periode"></p>
                 </div>
                 <table style="width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 30px;">
                     <thead>
-                        <tr style="background-color: #1a5c40; color: #ffffff;">
-                            <th style="padding: 8px; border: 1px solid #000; text-align: center;">Tanggal</th>
-                            <th style="padding: 8px; border: 1px solid #000; text-align: right;">Total Pakan (Kg)</th>
-                            <th style="padding: 8px; border: 1px solid #000; text-align: right;">Upah Panggul</th>
-                            <th style="padding: 8px; border: 1px solid #000; text-align: right;">Total Saldo Berjalan
+                        <tr style="background-color: #1e3a8a; color: #ffffff;">
+                            <th style="background-color: #1e3a8a; color: #ffffff; padding: 8px; border: 1px solid #172554; text-align: center;">Tanggal</th>
+                            <th style="background-color: #1e3a8a; color: #ffffff; padding: 8px; border: 1px solid #172554; text-align: center;">Total Pakan (Kg)</th>
+                            <th style="background-color: #1e3a8a; color: #ffffff; padding: 8px; border: 1px solid #172554; text-align: center;">Upah Panggul</th>
+                            <th style="background-color: #1e3a8a; color: #ffffff; padding: 8px; border: 1px solid #172554; text-align: center;">Total Saldo Berjalan
                             </th>
                         </tr>
                     </thead>
@@ -4238,9 +4263,34 @@
         <div id="giling-pdf-container" style="display: none;">
             <div id="giling-pdf-content"
                 style="padding: 15px 20px; font-family: 'Helvetica', 'Arial', sans-serif; color: #000; background: #fff; width: 100%; box-sizing: border-box;">
-                <div
-                    style="text-align: center; border-bottom: 2px solid #000; padding-bottom: 5px; margin-bottom: 10px;">
-                    <h2 style="margin: 0; font-size: 16px; font-weight: bold; text-transform: uppercase;">Pengajuan Upah
+                <style>
+                    #giling-pdf-content h2 {
+                        color: #000000 !important;
+                        font-size: 16px !important;
+                        margin: 0 !important;
+                        text-align: center !important;
+                    }
+                    #giling-pdf-content th {
+                        background-color: #1e3a8a !important;
+                        background: #1e3a8a !important;
+                        color: #ffffff !important;
+                        border: 1px solid #172554 !important;
+                        font-weight: 700 !important;
+                        text-align: center !important;
+                    }
+                </style>
+                <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 10px;">
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <img src="https://raw.githubusercontent.com/wildansyif/pakan-cbl/2e732398572a6ac7d3512559c4344d40ab0902f9/Logo%20CBL.png" crossorigin="anonymous" style="height: 44px; width: auto;" alt="Logo CBL" />
+                        <div>
+                            <div style="font-size: 14px; font-weight: 800; color: #0f172a; letter-spacing: 0.3px;">PT. CITA BENGGALA LESTARI</div>
+                            <div style="font-size: 10px; color: #334155; font-weight: 700;">Divisi Logistik &amp; Distribusi Pakan Ternak</div>
+                            <div style="font-size: 9px; color: #64748b;">Cikahuripan RT.04/RW.10, Kec. Lembang, Kab. Bandung Barat 40391</div>
+                        </div>
+                    </div>
+                </div>
+                <div style="text-align: center; margin-bottom: 10px;">
+                    <h2 style="margin: 0; font-size: 16px; font-weight: 800; color: #000000 !important; text-transform: uppercase;">Pengajuan Upah
                         OPR Giling SPN</h2>
                     <p style="margin: 3px 0 0; font-size: 10px; color: #333;" id="pdf_giling_periode"></p>
                     <p style="margin: 2px 0 0; font-size: 10px; color: #333;" id="pdf_giling_diajukan"></p>
@@ -4258,14 +4308,14 @@
 
                 <table style="width: 100%; border-collapse: collapse; font-size: 10px; margin-bottom: 15px;">
                     <thead>
-                        <tr style="background:#eee; color:#000;">
-                            <th style="padding:4px; border:1px solid #000; text-align:center; width: 15%;">Tanggal</th>
-                            <th style="padding:4px; border:1px solid #000; text-align:center; width: 10%;">Relasi</th>
-                            <th style="padding:4px; border:1px solid #000; text-align:left; width: 45%;">Komponen Pakan
+                        <tr style="background-color:#1e3a8a; color:#ffffff;">
+                            <th style="background-color:#1e3a8a; color:#ffffff; padding:6px 4px; border:1px solid #172554; text-align:center; width: 15%;">Tanggal</th>
+                            <th style="background-color:#1e3a8a; color:#ffffff; padding:6px 4px; border:1px solid #172554; text-align:center; width: 10%;">Relasi</th>
+                            <th style="background-color:#1e3a8a; color:#ffffff; padding:6px 4px; border:1px solid #172554; text-align:center; width: 45%;">Komponen Pakan
                             </th>
-                            <th style="padding:4px; border:1px solid #000; text-align:right; width: 15%;">
+                            <th style="background-color:#1e3a8a; color:#ffffff; padding:6px 4px; border:1px solid #172554; text-align:center; width: 15%;">
                                 Total&nbsp;(Kg)</th>
-                            <th style="padding:4px; border:1px solid #000; text-align:right; width: 15%;">Biaya&nbsp;OPR
+                            <th style="background-color:#1e3a8a; color:#ffffff; padding:6px 4px; border:1px solid #172554; text-align:center; width: 15%;">Biaya&nbsp;OPR
                             </th>
                         </tr>
                     </thead>
@@ -19978,8 +20028,34 @@
                     virtualDoc.style.cssText = "width: 794px; margin: 0 auto; padding: 20px 40px; font-family: 'Arial', sans-serif; color: #000; background: #fff; box-sizing: border-box;";
 
                     virtualDoc.innerHTML = `
-              <div style="text-align: center; border-bottom: 2px solid #000; padding-bottom: 10px; margin-bottom: 15px;">
-                  <h2 style="margin: 0; font-size: 16px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px;">PENGAJUAN UPAH OPR GILING SPN</h2>
+              <style>
+                  #virtual-pdf-doc h2 {
+                      color: #000000 !important;
+                      font-size: 16px !important;
+                      margin: 0 !important;
+                      text-align: center !important;
+                  }
+                  #virtual-pdf-doc th {
+                      background-color: #1e3a8a !important;
+                      background: #1e3a8a !important;
+                      color: #ffffff !important;
+                      border: 1px solid #172554 !important;
+                      font-weight: 700 !important;
+                      text-align: center !important;
+                  }
+              </style>
+              <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 12px;">
+                  <div style="display: flex; align-items: center; gap: 10px;">
+                      <img src="https://raw.githubusercontent.com/wildansyif/pakan-cbl/2e732398572a6ac7d3512559c4344d40ab0902f9/Logo%20CBL.png" crossorigin="anonymous" style="height: 44px; width: auto;" alt="Logo CBL" />
+                      <div>
+                          <div style="font-size: 14px; font-weight: 800; color: #0f172a; letter-spacing: 0.3px;">PT. CITA BENGGALA LESTARI</div>
+                          <div style="font-size: 10px; color: #334155; font-weight: 700;">Divisi Logistik &amp; Distribusi Pakan Ternak</div>
+                          <div style="font-size: 9px; color: #64748b;">Cikahuripan RT.04/RW.10, Kec. Lembang, Kab. Bandung Barat 40391</div>
+                      </div>
+                  </div>
+              </div>
+              <div style="text-align: center; margin-bottom: 12px;">
+                  <h2 style="margin: 0; font-size: 16px; font-weight: 800; color: #000000 !important; text-transform: uppercase; letter-spacing: 0.8px;">PENGAJUAN UPAH OPR GILING SPN</h2>
               </div>
 
               <div style="margin-bottom: 15px;">
@@ -20001,12 +20077,12 @@
 
               <table style="width: 100%; border-collapse: collapse; margin-bottom: 30px; font-family:'Arial', sans-serif; table-layout: fixed; word-wrap: break-word;">
                   <thead>
-                      <tr style="background-color: #1a5c40; color: #ffffff;">
-                          <th style="padding: 8px; border: 1px solid #000; text-align: center; font-size: 11px; width: 14%; font-weight:bold; vertical-align:middle;">Tanggal</th>
-<th style="padding: 8px; border: 1px solid #000; text-align: center; font-size: 11px; width: 10%; font-weight:bold; vertical-align:middle;">Relasi</th>
-<th style="padding: 8px; border: 1px solid #000; text-align: center; font-size: 11px; width: 42%; font-weight:bold; vertical-align:middle;">Komponen Pakan</th>
-<th style="padding: 8px; border: 1px solid #000; text-align: center; font-size: 11px; width: 17%; font-weight:bold; vertical-align:middle; white-space:nowrap;">Total (Kg)</th>
-<th style="padding: 8px; border: 1px solid #000; text-align: center; font-size: 11px; width: 17%; font-weight:bold; vertical-align:middle; white-space:nowrap;">Biaya OPR</th>
+                      <tr style="background-color: #1e3a8a; color: #ffffff;">
+                          <th style="background-color: #1e3a8a; color: #ffffff; padding: 8px; border: 1px solid #172554; text-align: center; font-size: 11px; width: 14%; font-weight:bold; vertical-align:middle;">Tanggal</th>
+<th style="background-color: #1e3a8a; color: #ffffff; padding: 8px; border: 1px solid #172554; text-align: center; font-size: 11px; width: 10%; font-weight:bold; vertical-align:middle;">Relasi</th>
+<th style="background-color: #1e3a8a; color: #ffffff; padding: 8px; border: 1px solid #172554; text-align: center; font-size: 11px; width: 42%; font-weight:bold; vertical-align:middle;">Komponen Pakan</th>
+<th style="background-color: #1e3a8a; color: #ffffff; padding: 8px; border: 1px solid #172554; text-align: center; font-size: 11px; width: 17%; font-weight:bold; vertical-align:middle; white-space:nowrap;">Total (Kg)</th>
+<th style="background-color: #1e3a8a; color: #ffffff; padding: 8px; border: 1px solid #172554; text-align: center; font-size: 11px; width: 17%; font-weight:bold; vertical-align:middle; white-space:nowrap;">Biaya OPR</th>
                       </tr>
                   </thead>
                   <tbody>
@@ -20937,6 +21013,17 @@
 
                     let virtualDoc = document.getElementById('panggul-pdf-content');
                     virtualDoc.parentElement.style.display = 'block';
+
+                    // Pastikan logo CBL selesai dimuat sebelum di-capture ke PDF
+                    await Promise.all(
+                        Array.from(virtualDoc.querySelectorAll('img')).map(img =>
+                            img.complete ? Promise.resolve() : new Promise(res => {
+                                img.onload = res;
+                                img.onerror = res;
+                                setTimeout(res, 1500);
+                            })
+                        )
+                    );
 
                     let opt = {
                         margin: [0.5, 0, 0.5, 0],
