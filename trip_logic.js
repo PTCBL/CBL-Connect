@@ -3747,6 +3747,31 @@ window._ruteSubFilterMode = 'antar';
 window._selectedOrderToAssign = null;
 window._cacheArmadaData = { expenses: [], trips: [], ongkirRows: [], unassignedOrders: [], labelPeriode: 'Bulan Ini' };
 
+/**
+ * Klasifikasikan jenis biaya operasional armada dengan memprioritaskan kategori resmi,
+ * agar kata seperti "Filter Solar" di keterangan tetap masuk ke Servis, bukan BBM.
+ */
+function classifyArmadaExpense(item) {
+    let kat = String(item?.kategori || '').toLowerCase();
+    let ket = String(item?.keterangan || '').toLowerCase();
+    let text = `${kat} ${ket}`;
+
+    // 1. Prioritaskan kategori resmi dari form Cashflow
+    if (kat.includes('bbm') || kat.includes('solar') || kat.includes('bensin')) return 'bbm';
+    if (kat.includes('ban') || kat.includes('angin')) return 'ban';
+    if (kat.includes('servis') || kat.includes('service') || kat.includes('oli') || kat.includes('perbaikan') || kat.includes('sparepart') || kat.includes('perawatan')) return 'servis';
+    if (kat.includes('cuci')) return 'cuci';
+    if (kat.includes('tol') || kat.includes('parkir')) return 'tol';
+
+    // 2. Fallback dari keterangan bila kategori umum/kosong (sparepart komponen BBM tetap dihitung servis)
+    if (text.includes('servis') || text.includes('service') || text.includes('oli') || text.includes('tune up') || text.includes('perbaikan') || text.includes('bengkel') || text.includes('sparepart') || text.includes('montir') || /(filter|selang|tangki|pompa)\s+(solar|bensin|bbm|oli)/i.test(text)) return 'servis';
+    if (text.includes('ban') || text.includes('angin') || text.includes('velg') || text.includes('tambal')) return 'ban';
+    if (text.includes('cuci')) return 'cuci';
+    if (text.includes('tol') || text.includes('parkir')) return 'tol';
+    if (text.includes('bbm') || text.includes('solar') || text.includes('bensin') || text.includes('pertalite') || text.includes('dexlite')) return 'bbm';
+    return 'lainnya';
+}
+
 function setArmadaPeriodFilter(mode) {
     window._armadaActivePeriod = mode;
     window._armadaMonthOffset = 0; // reset offset saat ganti tipe periode
@@ -4473,19 +4498,17 @@ function renderArmadaLogViews() {
                 else if (rAndK.includes('8142')) armName = 'D 8142 UK (Adi)';
                 else if (rAndK.includes('8749') || rAndK.includes('TRUK')) armName = 'D 8749 UA (Agus)';
 
-                let katBadge = `<span style="background:#eff6ff; color:#1d4ed8; font-size:10px; font-weight:700; padding:2px 6px; border-radius:4px; display:inline-flex; align-items:center; gap:2px;"><span class="material-symbols-outlined" style="font-size:12px;">receipt</span> ${item.kategori || 'Operasional'}</span>`;
-                let kText = `${item.kategori || ''} ${ket}`.toLowerCase();
-                if (kText.includes('bbm') || kText.includes('solar')) {
-                    katBadge = `<span style="background:#fef3c7; color:#b45309; font-size:10px; font-weight:700; padding:2px 6px; border-radius:4px; display:inline-flex; align-items:center; gap:2px;"><span class="material-symbols-outlined" style="font-size:12px; color:#d97706;">local_gas_station</span> ${item.kategori || 'BBM/Solar'}</span>`;
-                } else if (kText.includes('ban') || kText.includes('angin')) {
-                    katBadge = `<span style="background:#fee2e2; color:#b91c1c; font-size:10px; font-weight:700; padding:2px 6px; border-radius:4px; display:inline-flex; align-items:center; gap:2px;"><span class="material-symbols-outlined" style="font-size:12px; color:#dc2626;">tire_repair</span> ${item.kategori || 'Ban/Angin'}</span>`;
-                } else if (kText.includes('oli') || kText.includes('servis') || kText.includes('perbaikan') || kText.includes('tune up')) {
-                    katBadge = `<span style="background:#dbeafe; color:#1e40af; font-size:10px; font-weight:700; padding:2px 6px; border-radius:4px; display:inline-flex; align-items:center; gap:2px;"><span class="material-symbols-outlined" style="font-size:12px; color:#2563eb;">build</span> ${item.kategori || 'Servis/Oli'}</span>`;
-                } else if (kText.includes('cuci')) {
-                    katBadge = `<span style="background:#e0f2fe; color:#0369a1; font-size:10px; font-weight:700; padding:2px 6px; border-radius:4px; display:inline-flex; align-items:center; gap:2px;"><span class="material-symbols-outlined" style="font-size:12px; color:#0284c7;">local_car_wash</span> ${item.kategori || 'Cuci Mobil'}</span>`;
-                } else if (kText.includes('tol') || kText.includes('jalan') || kText.includes('parkir')) {
-                    katBadge = `<span style="background:#f3e8ff; color:#7e22ce; font-size:10px; font-weight:700; padding:2px 6px; border-radius:4px; display:inline-flex; align-items:center; gap:2px;"><span class="material-symbols-outlined" style="font-size:12px; color:#9333ea;">toll</span> ${item.kategori || 'Tol/Parkir'}</span>`;
-                }
+                const BADGE_CFG = {
+                    bbm:     { bg: '#fef3c7', color: '#b45309', icon: 'local_gas_station', iconColor: '#d97706', fallback: 'BBM/Solar' },
+                    ban:     { bg: '#fee2e2', color: '#b91c1c', icon: 'tire_repair',       iconColor: '#dc2626', fallback: 'Ban/Angin' },
+                    servis:  { bg: '#dbeafe', color: '#1e40af', icon: 'build',             iconColor: '#2563eb', fallback: 'Servis/Oli' },
+                    cuci:    { bg: '#e0f2fe', color: '#0369a1', icon: 'local_car_wash',    iconColor: '#0284c7', fallback: 'Cuci Mobil' },
+                    tol:     { bg: '#f3e8ff', color: '#7e22ce', icon: 'toll',              iconColor: '#9333ea', fallback: 'Tol/Parkir' },
+                    lainnya: { bg: '#eff6ff', color: '#1d4ed8', icon: 'receipt',           iconColor: '#1d4ed8', fallback: 'Operasional' }
+                };
+                let expType = classifyArmadaExpense(item);
+                let bCfg = BADGE_CFG[expType] || BADGE_CFG.lainnya;
+                let katBadge = `<span style="background:${bCfg.bg}; color:${bCfg.color}; font-size:10px; font-weight:700; padding:2px 6px; border-radius:4px; display:inline-flex; align-items:center; gap:2px;"><span class="material-symbols-outlined" style="font-size:12px; color:${bCfg.iconColor};">${bCfg.icon}</span> ${item.kategori || bCfg.fallback}</span>`;
 
                 let fotoLink = (item.bukti_url && item.bukti_url !== '-')
                     ? `<a href="${item.bukti_url}" target="_blank" style="background:#eff6ff; color:#2563eb; padding:4px 8px; border-radius:6px; font-weight:700; text-decoration:none; display:inline-flex; align-items:center; gap:3px;">
@@ -6036,17 +6059,12 @@ function getFleetReportMetrics(targetArmada, allTrips, allExpenses, ongkirRows) 
             return;
         }
 
-        if (text.includes('bbm') || text.includes('solar') || text.includes('bensin') || text.includes('pertalite') || text.includes('dexlite')) {
-            bbm += nom;
-        } else if (text.includes('servis') || text.includes('service') || text.includes('oli') || text.includes('tune up') || text.includes('perbaikan') || text.includes('bengkel') || text.includes('sparepart')) {
-            servis += nom;
-        } else if (text.includes('ban') || text.includes('angin') || text.includes('velg') || text.includes('tambal')) {
-            ban += nom;
-        } else if (text.includes('cuci')) {
-            cuci += nom;
-        } else {
-            lainnya += nom;
-        }
+        let expType = classifyArmadaExpense(item);
+        if (expType === 'bbm') bbm += nom;
+        else if (expType === 'servis') servis += nom;
+        else if (expType === 'ban') ban += nom;
+        else if (expType === 'cuci') cuci += nom;
+        else lainnya += nom;
     });
 
     let totalBiaya = bbm + servis + ban + cuci + lainnya;
