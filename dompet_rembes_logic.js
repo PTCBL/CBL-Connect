@@ -344,6 +344,8 @@ function injectDompetCSS() {
             display: flex;
             align-items: center;
             gap: 10px;
+            max-width: 100%;
+            box-sizing: border-box;
             box-shadow: 0 1px 3px rgba(0,0,0,0.02);
             transition: transform 0.1s ease;
         }
@@ -626,7 +628,7 @@ function renderDaftarTransaksi() {
                         </div>
                     </div>
 
-                    <div style="font-size:11px; color:#475569; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                    <div style="font-size:11px; color:#475569; margin-top:2px; line-height:1.35; overflow-wrap:anywhere; word-break:break-word;">
                         ${item.relasi ? `<b>${item.relasi}</b> • ` : ''}${item.keterangan || '-'}
                     </div>
 
