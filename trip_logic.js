@@ -6360,7 +6360,7 @@ function renderRaporArmadaView() {
                             <th style="padding:10px 12px; text-align:right; font-weight:700;">D 8707 UE (Hilman)</th>
                             <th style="padding:10px 12px; text-align:right; font-weight:700;">D 8142 UK (Adi)</th>
                             <th style="padding:10px 12px; text-align:right; font-weight:700;">D 8749 UA (Truk)</th>
-                            <th style="padding:10px 12px; text-align:right; font-weight:800; background:#0f172a;">TOTAL CBL</th>
+                            <th style="padding:10px 12px; text-align:right; font-weight:800; background:#0f172a;">TOTAL ARMADA</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -6766,7 +6766,7 @@ function cetakRaporArmada() {
                             <th class="right">D 8707 UE (Hilman)</th>
                             <th class="right">D 8142 UK (Adi)</th>
                             <th class="right">D 8749 UA (Truk)</th>
-                            <th class="right bg-total">TOTAL CBL</th>
+                            <th class="right bg-total">TOTAL ARMADA</th>
                         </tr>
                     </thead>
                     <tbody>
