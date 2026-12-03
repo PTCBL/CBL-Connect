@@ -1162,15 +1162,974 @@ function cetakDossierPakanA4() {
     printWin.document.close();
 }
 
+// =============================================================================
+// 7. EXPORT EXCEL MATRIKS BULANAN (PENJUALAN, STOK AKHIR, RANKING SUPPLIER & KONSUMEN)
+// =============================================================================
+const MATRIX_GUDANG_LIST = ['PM', 'SPN', 'RPH'];
+const MATRIX_BULAN_NAMES = [
+    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+];
+const MATRIX_KELOMPOK_TERNAK_SET = new Set([
+    'kapalang', 'dewasa', 'pedet', 'pedet pm', 'pedet spn',
+    'jantan', 'bx', 'domba', 'kambing', 'transit', 'potong',
+    'laktasi', 'bunting', 'darbun', 'dara', 'perah', 'kerbau',
+    'rl', 'rd', 'sapi transit', 'sapi potong', 'sapi perah',
+    'sapi campur', 'cibulakan'
+]);
+const MATRIX_GENERIC_MASUK_RELASI_SET = new Set([
+    'pm', 'spn', 'rph', 'gudang', 'gudang pm', 'gudang spn', 'gudang rph',
+    'barang masuk', 'sisa stok 2024', 'stok', 'pembibitan', 'cibulakan',
+    'kandang', 'kandang pm', 'kandang spn', 'kandang rph', '-', 'umum', 'tanpa nama'
+]);
+
+function roundMatrixQty(val) {
+    return Math.round((Number(val) || 0) * 100) / 100;
+}
+
+function normalizeCabangMatrix(cabang) {
+    let clean = String(cabang || '').trim().toUpperCase();
+    return MATRIX_GUDANG_LIST.includes(clean) ? clean : '';
+}
+
+function normalizeAlamatMatrix(raw) {
+    let clean = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
+    if (!clean || clean === '-' || clean.toLowerCase() === 'null' || clean.toLowerCase() === 'undefined') {
+        return '-';
+    }
+    return clean;
+}
+
+function extractPhoneMatrix(relasiRow) {
+    if (!relasiRow) return '-';
+    let raw = relasiRow.wa || relasiRow.hp || relasiRow.no_wa || relasiRow.no_hp || relasiRow.no_telp || relasiRow.telepon || relasiRow.telp || relasiRow.no_tlpn || '';
+    let clean = String(raw).trim();
+    if (!clean || clean === '-' || clean.toLowerCase() === 'null' || clean.toLowerCase() === 'undefined') {
+        return '-';
+    }
+    return clean;
+}
+
+function buildRelasiInfoMapMatrix(masterRelasiRows) {
+    let katMap = {};
+    let profileByKey = {};
+
+    (masterRelasiRows || []).forEach(r => {
+        if (!r) return;
+        let nama = String(r.nama || '').trim();
+        let namaLengkap = String(r.nama_lengkap || '').trim();
+        let kategori = String(r.kategori || 'umum').trim().toLowerCase();
+        let alamat = normalizeAlamatMatrix(r.alamat);
+        let telp = extractPhoneMatrix(r);
+
+        let info = {
+            nama: nama || namaLengkap,
+            namaLengkap,
+            kategori,
+            alamat,
+            telp
+        };
+
+        if (nama) {
+            let k = nama.replace(/\s+/g, ' ').toLowerCase();
+            katMap[k] = kategori;
+            profileByKey[k] = info;
+        }
+        if (namaLengkap) {
+            let kl = namaLengkap.replace(/\s+/g, ' ').toLowerCase();
+            if (!katMap[kl]) katMap[kl] = kategori;
+            if (!profileByKey[kl]) profileByKey[kl] = info;
+        }
+    });
+
+    return { katMap, profileByKey };
+}
+
+function buildRelasiKategoriMapMatrix(masterRelasiRows) {
+    return buildRelasiInfoMapMatrix(masterRelasiRows).katMap;
+}
+
+function isCommercialSaleRowMatrix(row, relasiKatMap) {
+    if (!row) return false;
+    let cabang = normalizeCabangMatrix(row.cabang);
+    if (!cabang) return false;
+
+    let statusLow = String(row.status || '').toLowerCase();
+    if (!statusLow.includes('keluar')) return false;
+
+    let pakanLow = String(row.pakan || '').trim().toLowerCase();
+    if (!pakanLow || pakanLow.includes('ongkir')) return false;
+
+    let relLow = String(row.relasi || '').trim().toLowerCase();
+    if (relLow.includes('bapera')) return false;
+
+    let catLow = String(row.catatan || '').toLowerCase();
+    let hashUp = String(row.hash_str || '').toUpperCase();
+
+    if (
+        catLow.includes('[auto mutasi]') ||
+        catLow.includes('koreksi mandiri') ||
+        hashUp.includes('_AUTO_') ||
+        hashUp.includes('_GILING_TRF_') ||
+        hashUp.startsWith('KOREKSI_') ||
+        hashUp.startsWith('POTONG_') ||
+        hashUp.startsWith('REJECT_')
+    ) {
+        return false;
+    }
+
+    let relKat = relasiKatMap[relLow] || '';
+    let isRelKonsumen = relKat === 'konsumen' || relKat === 'peternak' || relKat === 'mitra';
+    if (isRelKonsumen) return true;
+
+    let transferSet = new Set([
+        'kandang', 'kandang pm', 'kandang spn', 'kandang rph',
+        'pm', 'spn', 'rph', 'pembibitan', 'cibulakan',
+        'gudang', 'gudang pm', 'gudang spn', 'gudang rph', 'mutasi'
+    ]);
+    if (transferSet.has(relLow) || relLow.includes('pembibitan') || relLow.includes('mutasi')) return false;
+    if (catLow.includes('mutasi') || catLow.includes('kiriman dari')) return false;
+
+    let adjSet = new Set(['penyesuaian stok', 'selisih stok', 'koreksi stok', 'koreksi - kembali', 'opname']);
+    if (relLow.startsWith('koreksi') || adjSet.has(relLow)) return false;
+
+    if (relLow === 'rd' || relLow === 'rl' || relLow === 'darbun' || relLow === 'laktasi' || relLow.includes('giling')) {
+        return false;
+    }
+    if (cabang === 'SPN' && (/^(rl|rd)\s+/.test(relLow) || catLow.includes('giling'))) return false;
+
+    if (MATRIX_KELOMPOK_TERNAK_SET.has(relLow)) return false;
+    if (relLow.startsWith('sapi ') && (relLow.includes('transit') || relLow.includes('potong') || relLow.includes('perah') || relLow.includes('campur'))) {
+        return false;
+    }
+
+    return true;
+}
+
+function classifyMasukPurchaseMatrix(row, relasiKatMap) {
+    if (!row) return false;
+    let cabang = normalizeCabangMatrix(row.cabang);
+    if (!cabang) return false;
+
+    let statLow = String(row.status || '').toLowerCase();
+    if (!statLow.includes('masuk')) return false;
+
+    let pakanLow = String(row.pakan || '').trim().toLowerCase();
+    if (!pakanLow || pakanLow.includes('ongkir')) return false;
+
+    let relLow = String(row.relasi || '').trim().toLowerCase();
+    if (relLow.includes('bapera')) return false;
+
+    let catLow = String(row.catatan || '').toLowerCase();
+    let hashStr = String(row.hash_str || '');
+    let hashUp = hashStr.toUpperCase();
+
+    if (hashUp.includes('_GILING_IN') || catLow.includes('[hasil giling]') || (cabang === 'SPN' && relLow === 'spn' && (pakanLow === 'ransum laktasi' || pakanLow === 'ransum darbun'))) {
+        return false;
+    }
+
+    if (
+        catLow.includes('[auto mutasi]') ||
+        hashUp.includes('_AUTO_IN') ||
+        hashUp.includes('_GILING_TRF_IN') ||
+        hashUp.startsWith('KOREKSI_') ||
+        catLow.includes('koreksi mandiri')
+    ) {
+        return false;
+    }
+
+    let mrKat = relasiKatMap[relLow] || '';
+    if (mrKat === 'supplier' || catLow.includes('(supplier:')) {
+        return true;
+    }
+
+    let isKonsumenKat = mrKat === 'konsumen' || mrKat === 'peternak' || mrKat === 'mitra';
+    if (
+        catLow.includes('mutasi') ||
+        (catLow.includes('retur') && !row.po_id) ||
+        (!isKonsumenKat && (
+            (cabang === 'PM' && ['spn', 'rph', 'kandang', 'kandang pm', 'kandang spn', 'kandang rph', 'gudang spn', 'gudang rph'].includes(relLow)) ||
+            (cabang === 'SPN' && ['pm', 'rph', 'pembibitan', 'cibulakan', 'kandang', 'kandang pm', 'kandang spn', 'kandang rph', 'gudang pm', 'gudang rph'].includes(relLow)) ||
+            (cabang === 'RPH' && ['pm', 'spn', 'pembibitan', 'cibulakan', 'kandang', 'kandang pm', 'kandang spn', 'kandang rph', 'gudang pm', 'gudang spn'].includes(relLow))
+        ))
+    ) {
+        return false;
+    }
+
+    if (['penyesuaian stok', 'selisih stok', 'koreksi stok', 'koreksi - kembali', 'opname'].includes(relLow)) {
+        return false;
+    }
+
+    if (row.po_id) return true;
+
+    if (!isKonsumenKat && (
+        ['pm', 'spn', 'rph', 'pembibitan', 'cibulakan', 'gudang pm', 'gudang spn', 'gudang rph', 'gudang', 'barang masuk', 'sisa stok 2024', 'stok'].includes(relLow) ||
+        /^(gudang|pembibitan)\b/.test(relLow)
+    )) {
+        return true;
+    }
+
+    // Jika relasi bukan konsumen/peternak/mitra (misal langsung nama supplier yang belum terdaftar di master_relasi)
+    return !isKonsumenKat;
+}
+
+function buildSupplierLookupMatrix(masterPakanRows, dataPoRows, masterRelasiRows) {
+    let textToSupplierKey = {};
+    let knownCodes = [];
+    let knownNames = [];
+    let feedToKeys = {};
+    let poMap = {};
+
+    const registerSupplier = (kodeRaw, nameRaw) => {
+        let kode = String(kodeRaw || '').trim().toUpperCase();
+        if (kode === '-' || kode === 'XXX') kode = '';
+        let name = String(nameRaw || '').trim();
+        if (name === '-') name = '';
+
+        let canonical = kode || name;
+        if (!canonical) return;
+
+        if (kode && !textToSupplierKey[kode.toLowerCase()]) {
+            textToSupplierKey[kode.toLowerCase()] = canonical;
+            knownCodes.push(kode);
+        }
+        if (name && !textToSupplierKey[name.toLowerCase()]) {
+            textToSupplierKey[name.toLowerCase()] = canonical;
+            knownNames.push(name.toLowerCase());
+        }
+    };
+
+    (masterPakanRows || []).forEach(m => {
+        if (!m) return;
+        registerSupplier(m.kode_sup, m.supplier);
+        let kode = String(m.kode_sup || '').trim().toUpperCase();
+        if (kode === '-' || kode === 'XXX') kode = '';
+        let supName = String(m.supplier || '').trim();
+        if (supName === '-') supName = '';
+        let canonical = kode || supName;
+        let feedLow = String(m.jenis_pakan || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        if (feedLow && canonical) {
+            if (!feedToKeys[feedLow]) feedToKeys[feedLow] = new Set();
+            feedToKeys[feedLow].add(canonical);
+        }
+    });
+
+    (dataPoRows || []).forEach(po => {
+        if (!po || po.id == null) return;
+        poMap[po.id] = po;
+        if (Array.isArray(po.items)) {
+            po.items.forEach(it => {
+                if (!it) return;
+                registerSupplier(it.kode_sup, it.supplier || po.supplier);
+            });
+        }
+        registerSupplier('', po.supplier);
+    });
+
+    (masterRelasiRows || []).forEach(r => {
+        if (!r) return;
+        if (String(r.kategori || '').trim().toLowerCase() === 'supplier') {
+            registerSupplier('', r.nama);
+            if (r.nama_lengkap) registerSupplier('', r.nama_lengkap);
+        }
+    });
+
+    knownCodes = Array.from(new Set(knownCodes)).sort((a, b) => b.length - a.length);
+    knownNames = Array.from(new Set(knownNames)).sort((a, b) => b.length - a.length);
+
+    let masterSupplierByFeed = {};
+    Object.keys(feedToKeys).forEach(feedLow => {
+        let keys = Array.from(feedToKeys[feedLow]);
+        if (keys.length === 1) {
+            masterSupplierByFeed[feedLow] = keys[0];
+        }
+    });
+
+    return { textToSupplierKey, knownCodes, knownNames, masterSupplierByFeed, poMap };
+}
+
+function matchKnownSupplierTextMatrix(rawText, supplierLookup) {
+    let clean = String(rawText || '').trim();
+    if (!clean || clean === '-') return null;
+
+    let low = clean.toLowerCase();
+    let { textToSupplierKey, knownCodes, knownNames } = supplierLookup;
+
+    if (textToSupplierKey[low]) return textToSupplierKey[low];
+
+    let upper = clean.toUpperCase();
+    for (let i = 0; i < knownCodes.length; i++) {
+        let code = knownCodes[i];
+        let esc = code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (new RegExp(`\\b${esc}\\b`).test(upper)) {
+            return textToSupplierKey[code.toLowerCase()] || code;
+        }
+    }
+
+    for (let i = 0; i < knownNames.length; i++) {
+        if (low.includes(knownNames[i])) {
+            return textToSupplierKey[knownNames[i]];
+        }
+    }
+
+    return null;
+}
+
+function resolveSupplierNameMatrix(row, supplierLookup, relasiKatMap) {
+    if (!row) return 'Supplier Tidak Tercatat';
+    let { textToSupplierKey, masterSupplierByFeed, poMap } = supplierLookup;
+    let catatanClean = String(row.catatan || '').replace(/Link SJ:\s*\S+/gi, '').trim();
+
+    // 1. Tag eksplisit (Supplier: XXX) di catatan
+    let tagMatch = catatanClean.match(/\(?\s*Supplier\s*:\s*([^)\n|]+)/i);
+    if (tagMatch && tagMatch[1]) {
+        let tagVal = tagMatch[1].trim();
+        if (tagVal && tagVal !== '-') {
+            let known = matchKnownSupplierTextMatrix(tagVal, supplierLookup);
+            return known || tagVal;
+        }
+    }
+
+    // 2. Relasi PO (po_id -> data_po)
+    if (row.po_id && poMap[row.po_id]) {
+        let po = poMap[row.po_id];
+        let pakanLow = String(row.pakan || '').trim().toLowerCase();
+        if (Array.isArray(po.items)) {
+            let matchedItem = po.items.find(it =>
+                it && (
+                    String(it.nama_asli || '').trim().toLowerCase() === pakanLow ||
+                    String(it.alias || '').trim().toLowerCase() === pakanLow
+                )
+            ) || po.items[0];
+            if (matchedItem && matchedItem.kode_sup) {
+                let k = String(matchedItem.kode_sup).trim();
+                if (k && k.toUpperCase() !== 'XXX' && k !== '-') {
+                    return textToSupplierKey[k.toLowerCase()] || k.toUpperCase();
+                }
+            }
+        }
+        if (po.supplier && po.supplier !== '-') {
+            let knownPoSup = matchKnownSupplierTextMatrix(po.supplier, supplierLookup);
+            return knownPoSup || String(po.supplier).trim();
+        }
+    }
+
+    // 3. Kolom relasi (selain placeholder gudang/internal)
+    let relClean = String(row.relasi || '').trim();
+    let relLow = relClean.toLowerCase();
+    let isGenericRel = !relClean || MATRIX_GENERIC_MASUK_RELASI_SET.has(relLow) || /^(gudang|pembibitan)\b/.test(relLow);
+    if (!isGenericRel) {
+        let knownRel = matchKnownSupplierTextMatrix(relClean, supplierLookup);
+        if (knownRel) return knownRel;
+        let relKat = relasiKatMap[relLow] || '';
+        if (relKat === 'supplier' || !relKat) {
+            return relClean;
+        }
+    }
+
+    // 4. Penyebutan bebas supplier dikenal di catatan (di luar Link SJ)
+    let knownCat = matchKnownSupplierTextMatrix(catatanClean, supplierLookup);
+    if (knownCat) return knownCat;
+
+    // 5. Fallback tidak ambigu dari master_pakan berdasarkan jenis pakan
+    let feedLow = String(row.pakan || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (feedLow && masterSupplierByFeed[feedLow]) {
+        return masterSupplierByFeed[feedLow];
+    }
+
+    return 'Supplier Tidak Tercatat';
+}
+
+function buildPiutangMapAndListMatrix(rekapPiutangRows, relasiKatMap, relasiProfileMap) {
+    let piutangByKey = {};
+    let piutangList = [];
+
+    (rekapPiutangRows || []).forEach(d => {
+        if (!d) return;
+        let cleanRel = String(d.relasi || '').replace(/\s+/g, ' ').trim();
+        if (!cleanRel) return;
+        let rLower = cleanRel.toLowerCase();
+
+        if (rLower.includes('bapera')) return;
+
+        let relKat = relasiKatMap[rLower] || '';
+        let isRelKonsumen = relKat === 'konsumen' || relKat === 'peternak' || relKat === 'mitra';
+        let internalSet = new Set([
+            'kandang', 'kandang pm', 'kandang spn', 'kandang rph',
+            'pm', 'spn', 'rph', 'cibulakan', 'mutasi',
+            'gudang', 'gudang pm', 'gudang spn', 'gudang rph'
+        ]);
+        if (!isRelKonsumen && (internalSet.has(rLower) || rLower.includes('pembibitan') || MATRIX_KELOMPOK_TERNAK_SET.has(rLower))) {
+            return;
+        }
+
+        let sisa = Math.round(parseFloat(d.sisa_piutang) || 0);
+        piutangByKey[rLower] = (piutangByKey[rLower] || 0) + sisa;
+
+        if (Math.abs(sisa) >= 1) {
+            let prof = relasiProfileMap[rLower] || null;
+            let alamatDb = normalizeAlamatMatrix(d.alamat);
+            let alamatFinal = (alamatDb !== '-') ? alamatDb : (prof ? prof.alamat : '-');
+
+            piutangList.push({
+                nama: (prof && prof.nama) ? prof.nama : cleanRel,
+                telp: prof ? prof.telp : '-',
+                alamat: alamatFinal,
+                sisaPiutang: sisa,
+                status: sisa > 0 ? 'Piutang' : 'Deposit / Lebih Bayar'
+            });
+        }
+    });
+
+    piutangList.sort((a, b) => {
+        let diff = b.sisaPiutang - a.sisaPiutang;
+        return diff !== 0 ? diff : a.nama.localeCompare(b.nama, 'id');
+    });
+
+    return { piutangByKey, piutangList };
+}
+
+function buildMonthlyMatrixReport({ transaksiRows, masterRelasiRows, masterPakanRows, dataPoRows, rekapPiutangRows, tahun }) {
+    let targetYear = String(tahun || new Date().getFullYear());
+    let yearStart = `${targetYear}-01-01`;
+    let yearEnd = `${targetYear}-12-31`;
+
+    let { katMap: relasiKatMap, profileByKey: relasiProfileMap } = buildRelasiInfoMapMatrix(masterRelasiRows);
+    let supplierLookup = buildSupplierLookupMatrix(masterPakanRows, dataPoRows, masterRelasiRows);
+    let { piutangByKey, piutangList } = buildPiutangMapAndListMatrix(rekapPiutangRows, relasiKatMap, relasiProfileMap);
+
+    // Kanonisasi nama pakan berdasarkan master_pakan agar beda huruf besar/kecil tidak pecah kolom
+    let feedDisplayMap = {};
+    (masterPakanRows || []).forEach(m => {
+        let nama = String((m && m.jenis_pakan) || '').trim();
+        if (nama && !feedDisplayMap[nama.toLowerCase().replace(/\s+/g, ' ')]) {
+            feedDisplayMap[nama.toLowerCase().replace(/\s+/g, ' ')] = nama;
+        }
+    });
+    const getCanonicalFeedName = (rawPakan) => {
+        let clean = String(rawPakan || '').trim();
+        if (!clean) return '';
+        let low = clean.toLowerCase().replace(/\s+/g, ' ');
+        if (!feedDisplayMap[low]) feedDisplayMap[low] = clean;
+        return feedDisplayMap[low];
+    };
+
+    // Struktur Penjualan per Gudang & Gabungan: [0..11] -> { feedName: qty }
+    let salesByGudang = { GABUNGAN: [], PM: [], SPN: [], RPH: [] };
+    for (let m = 0; m < 12; m++) {
+        salesByGudang.GABUNGAN.push({});
+        salesByGudang.PM.push({});
+        salesByGudang.SPN.push({});
+        salesByGudang.RPH.push({});
+    }
+    let soldFeedTotals = {};
+
+    // Struktur Stok: saldo awal sebelum tahun terpilih + delta per bulan dalam tahun terpilih
+    let openingBalance = { PM: {}, SPN: {}, RPH: {} };
+    let monthlyStockDelta = { PM: [], SPN: [], RPH: [] };
+    MATRIX_GUDANG_LIST.forEach(g => {
+        for (let m = 0; m < 12; m++) monthlyStockDelta[g].push({});
+    });
+
+    // Struktur Ranking Supplier: semua supplier, seluruh jenis pakan dilebur per supplier
+    let supplierMap = {};
+    const ensureSupplierEntry = (supName) => {
+        let key = supName.toLowerCase();
+        if (!supplierMap[key]) {
+            supplierMap[key] = {
+                supplier: supName,
+                totalKg: 0,
+                monthly: Array(12).fill(0)
+            };
+        }
+        return supplierMap[key];
+    };
+
+    // Struktur Ranking Konsumen berdasarkan tonase
+    let consumerMap = {};
+    const ensureConsumerEntry = (rawRelasi, rawAlamat) => {
+        let cleanRel = String(rawRelasi || '').replace(/\s+/g, ' ').trim() || 'Tanpa Nama';
+        let key = cleanRel.toLowerCase();
+        let prof = relasiProfileMap[key] || null;
+        if (!consumerMap[key]) {
+            let alamatInit = (prof && prof.alamat && prof.alamat !== '-')
+                ? prof.alamat
+                : normalizeAlamatMatrix(rawAlamat);
+            consumerMap[key] = {
+                nama: (prof && prof.nama) ? prof.nama : cleanRel,
+                telp: prof ? prof.telp : '-',
+                alamat: alamatInit,
+                totalKg: 0,
+                txCount: 0,
+                byGudang: { PM: 0, SPN: 0, RPH: 0 },
+                monthly: Array(12).fill(0)
+            };
+        } else if (consumerMap[key].alamat === '-') {
+            let altAlamat = normalizeAlamatMatrix(rawAlamat);
+            if (altAlamat !== '-') consumerMap[key].alamat = altAlamat;
+        }
+        return consumerMap[key];
+    };
+
+    (transaksiRows || []).forEach(row => {
+        if (!row) return;
+        let cabang = normalizeCabangMatrix(row.cabang);
+        if (!cabang) return;
+
+        let tgl = String(row.tanggal || '').trim().slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(tgl) || tgl > yearEnd) return;
+
+        let qty = parseFloat(row.qty) || 0;
+        if (qty === 0) return;
+
+        let pakanName = getCanonicalFeedName(row.pakan);
+        let pakanLow = pakanName.toLowerCase();
+        if (!pakanLow || pakanLow.includes('ongkir')) return;
+
+        let relLow = String(row.relasi || '').trim().toLowerCase();
+        if (relLow.includes('bapera')) return;
+
+        let statusLow = String(row.status || '').toLowerCase();
+        let isMasuk = statusLow.includes('masuk');
+        let isKeluar = statusLow.includes('keluar');
+        if (!isMasuk && !isKeluar) return;
+
+        let stockDelta = isMasuk ? qty : -qty;
+        let inTargetYear = tgl >= yearStart && tgl <= yearEnd;
+        let monthIdx = inTargetYear ? (parseInt(tgl.slice(5, 7), 10) - 1) : -1;
+
+        // 1. Akumulasi pergerakan stok fisik gudang PM/SPN/RPH
+        if (tgl < yearStart) {
+            openingBalance[cabang][pakanName] = (openingBalance[cabang][pakanName] || 0) + stockDelta;
+        } else if (inTargetYear && monthIdx >= 0 && monthIdx < 12) {
+            monthlyStockDelta[cabang][monthIdx][pakanName] = (monthlyStockDelta[cabang][monthIdx][pakanName] || 0) + stockDelta;
+        }
+
+        if (!inTargetYear || monthIdx < 0 || monthIdx > 11) return;
+
+        // 2. Penjualan komersial & Ranking Konsumen di tahun terpilih
+        if (isCommercialSaleRowMatrix(row, relasiKatMap)) {
+            salesByGudang[cabang][monthIdx][pakanName] = (salesByGudang[cabang][monthIdx][pakanName] || 0) + qty;
+            salesByGudang.GABUNGAN[monthIdx][pakanName] = (salesByGudang.GABUNGAN[monthIdx][pakanName] || 0) + qty;
+            soldFeedTotals[pakanName] = (soldFeedTotals[pakanName] || 0) + qty;
+
+            let cEntry = ensureConsumerEntry(row.relasi, row.alamat);
+            cEntry.totalKg += qty;
+            cEntry.txCount += 1;
+            cEntry.byGudang[cabang] += qty;
+            cEntry.monthly[monthIdx] += qty;
+        }
+
+        // 3. Rekap Masuk per Supplier (seluruh supplier & seluruh jenis pakan dilebur per supplier)
+        if (isMasuk && classifyMasukPurchaseMatrix(row, relasiKatMap)) {
+            let supName = resolveSupplierNameMatrix(row, supplierLookup, relasiKatMap);
+            let sEntry = ensureSupplierEntry(supName);
+            sEntry.totalKg += qty;
+            sEntry.monthly[monthIdx] += qty;
+        }
+    });
+
+    // Urutkan semua jenis pakan yang punya transaksi penjualan dari volume terbesar
+    let soldFeeds = Object.keys(soldFeedTotals)
+        .filter(f => soldFeedTotals[f] > 0)
+        .sort((a, b) => {
+            let diff = soldFeedTotals[b] - soldFeedTotals[a];
+            return diff !== 0 ? diff : a.localeCompare(b, 'id');
+        });
+
+    // Hitung snapshot stok akhir tiap bulan (Jan..Des) per gudang
+    let closingStockByGudang = { PM: [], SPN: [], RPH: [] };
+    MATRIX_GUDANG_LIST.forEach(g => {
+        let running = Object.assign({}, openingBalance[g]);
+        for (let m = 0; m < 12; m++) {
+            let deltas = monthlyStockDelta[g][m];
+            Object.keys(deltas).forEach(f => {
+                running[f] = (running[f] || 0) + deltas[f];
+            });
+            let snap = {};
+            soldFeeds.forEach(f => {
+                snap[f] = roundMatrixQty(running[f] || 0);
+            });
+            closingStockByGudang[g].push(snap);
+        }
+    });
+
+    // Bulatkan penjualan
+    Object.keys(salesByGudang).forEach(key => {
+        for (let m = 0; m < 12; m++) {
+            soldFeeds.forEach(f => {
+                salesByGudang[key][m][f] = roundMatrixQty(salesByGudang[key][m][f] || 0);
+            });
+        }
+    });
+
+    // Urutkan Ranking Supplier descending berdasarkan totalKg
+    let supplierRanking = Object.values(supplierMap)
+        .filter(s => s.totalKg > 0)
+        .map(s => ({
+            supplier: s.supplier,
+            totalKg: roundMatrixQty(s.totalKg),
+            monthly: s.monthly.map(v => roundMatrixQty(v))
+        }))
+        .sort((a, b) => {
+            let diff = b.totalKg - a.totalKg;
+            return diff !== 0 ? diff : a.supplier.localeCompare(b.supplier, 'id');
+        });
+
+    // Urutkan Ranking Konsumen descending berdasarkan tonase (totalKg)
+    let consumerRanking = Object.values(consumerMap)
+        .filter(c => c.totalKg > 0)
+        .map(c => {
+            let key = c.nama.replace(/\s+/g, ' ').trim().toLowerCase();
+            return {
+                nama: c.nama,
+                telp: c.telp,
+                alamat: c.alamat,
+                totalKg: roundMatrixQty(c.totalKg),
+                sisaPiutang: piutangByKey[key] || 0,
+                txCount: c.txCount,
+                byGudang: {
+                    PM: roundMatrixQty(c.byGudang.PM),
+                    SPN: roundMatrixQty(c.byGudang.SPN),
+                    RPH: roundMatrixQty(c.byGudang.RPH)
+                },
+                monthly: c.monthly.map(v => roundMatrixQty(v))
+            };
+        })
+        .sort((a, b) => {
+            let diff = b.totalKg - a.totalKg;
+            return diff !== 0 ? diff : a.nama.localeCompare(b.nama, 'id');
+        });
+
+    return {
+        tahun: targetYear,
+        soldFeeds,
+        salesByGudang,
+        closingStockByGudang,
+        supplierRanking,
+        consumerRanking,
+        piutangList
+    };
+}
+
+function buildMatrixSheetAoa(monthRows, feeds, tahun, includeAnnualTotalRow = true) {
+    let headers = ['Bulan', ...feeds, 'Total (Kg)'];
+    let aoa = [headers];
+    let colTotals = {};
+    feeds.forEach(f => { colTotals[f] = 0; });
+    let grandTotal = 0;
+
+    for (let m = 0; m < 12; m++) {
+        let rowObj = (monthRows && monthRows[m]) || {};
+        let rowSum = 0;
+        let rowArr = [`${MATRIX_BULAN_NAMES[m]} ${tahun}`];
+        feeds.forEach(f => {
+            let val = roundMatrixQty(rowObj[f] || 0);
+            rowArr.push(val);
+            colTotals[f] += val;
+            rowSum += val;
+        });
+        let roundedSum = roundMatrixQty(rowSum);
+        rowArr.push(roundedSum);
+        grandTotal += roundedSum;
+        aoa.push(rowArr);
+    }
+
+    if (includeAnnualTotalRow) {
+        let totalArr = [`TOTAL ${tahun}`];
+        feeds.forEach(f => { totalArr.push(roundMatrixQty(colTotals[f])); });
+        totalArr.push(roundMatrixQty(grandTotal));
+        aoa.push(totalArr);
+    }
+
+    return aoa;
+}
+
+function buildSupplierRankingSheetAoa(supplierRanking, tahun) {
+    const shortBulan = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Ags', 'Sep', 'Okt', 'Nov', 'Des'];
+    let headers = ['Rank', 'Supplier', 'Total Masuk (Kg)', 'Porsi (%)', ...shortBulan];
+    let aoa = [headers];
+
+    let grandTotal = supplierRanking.reduce((s, item) => s + item.totalKg, 0);
+    let monthTotals = Array(12).fill(0);
+
+    supplierRanking.forEach((item, idx) => {
+        let share = grandTotal > 0 ? (item.totalKg / grandTotal) : 0;
+        let row = [idx + 1, item.supplier, item.totalKg, share];
+        for (let m = 0; m < 12; m++) {
+            let mVal = roundMatrixQty(item.monthly[m] || 0);
+            row.push(mVal);
+            monthTotals[m] += mVal;
+        }
+        aoa.push(row);
+    });
+
+    let totalRow = ['', `TOTAL MASUK SUPPLIER ${tahun}`, roundMatrixQty(grandTotal), grandTotal > 0 ? 1 : 0];
+    for (let m = 0; m < 12; m++) {
+        totalRow.push(roundMatrixQty(monthTotals[m]));
+    }
+    aoa.push(totalRow);
+
+    return aoa;
+}
+
+function buildConsumerRankingSheetAoa(consumerRanking, tahun) {
+    const shortBulan = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Ags', 'Sep', 'Okt', 'Nov', 'Des'];
+    let headers = [
+        'Rank', 'Nama Konsumen', 'No. Telepon', 'Alamat',
+        'Total Tonase (Kg)', 'Porsi (%)', 'Sisa Piutang (Rp)', 'Jml Transaksi',
+        'PM (Kg)', 'SPN (Kg)', 'RPH (Kg)',
+        ...shortBulan
+    ];
+    let aoa = [headers];
+
+    let grandTotal = consumerRanking.reduce((s, item) => s + item.totalKg, 0);
+    let totalPiutang = 0;
+    let totalTx = 0;
+    let gudangTotals = { PM: 0, SPN: 0, RPH: 0 };
+    let monthTotals = Array(12).fill(0);
+
+    consumerRanking.forEach((item, idx) => {
+        let share = grandTotal > 0 ? (item.totalKg / grandTotal) : 0;
+        let piutangVal = Number(item.sisaPiutang) || 0;
+        totalPiutang += piutangVal;
+        totalTx += item.txCount;
+        gudangTotals.PM += item.byGudang.PM;
+        gudangTotals.SPN += item.byGudang.SPN;
+        gudangTotals.RPH += item.byGudang.RPH;
+
+        let row = [
+            idx + 1,
+            item.nama,
+            String(item.telp || '-'),
+            item.alamat || '-',
+            item.totalKg,
+            share,
+            piutangVal,
+            item.txCount,
+            item.byGudang.PM,
+            item.byGudang.SPN,
+            item.byGudang.RPH
+        ];
+        for (let m = 0; m < 12; m++) {
+            let mVal = roundMatrixQty(item.monthly[m] || 0);
+            row.push(mVal);
+            monthTotals[m] += mVal;
+        }
+        aoa.push(row);
+    });
+
+    let totalRow = [
+        '', `TOTAL PENJUALAN KOMERSIAL ${tahun}`, '', '',
+        roundMatrixQty(grandTotal),
+        grandTotal > 0 ? 1 : 0,
+        Math.round(totalPiutang),
+        totalTx,
+        roundMatrixQty(gudangTotals.PM),
+        roundMatrixQty(gudangTotals.SPN),
+        roundMatrixQty(gudangTotals.RPH)
+    ];
+    for (let m = 0; m < 12; m++) {
+        totalRow.push(roundMatrixQty(monthTotals[m]));
+    }
+    aoa.push(totalRow);
+
+    return aoa;
+}
+
+function buildPiutangSheetAoa(piutangList) {
+    let headers = ['Rank', 'Nama Konsumen', 'No. Telepon', 'Alamat', 'Sisa Piutang (Rp)', 'Status'];
+    let aoa = [headers];
+
+    let totalPiutangPositif = 0;
+    let totalDeposit = 0;
+    let totalNet = 0;
+
+    (piutangList || []).forEach((item, idx) => {
+        let sisa = Math.round(Number(item.sisaPiutang) || 0);
+        if (sisa > 0) totalPiutangPositif += sisa;
+        else if (sisa < 0) totalDeposit += sisa;
+        totalNet += sisa;
+
+        aoa.push([
+            idx + 1,
+            item.nama,
+            String(item.telp || '-'),
+            item.alamat || '-',
+            sisa,
+            item.status || (sisa > 0 ? 'Piutang' : 'Deposit / Lebih Bayar')
+        ]);
+    });
+
+    aoa.push(['', 'TOTAL PIUTANG AKTIF (> 0)', '', '', Math.round(totalPiutangPositif), '']);
+    if (totalDeposit < 0) {
+        aoa.push(['', 'TOTAL DEPOSIT / LEBIH BAYAR (< 0)', '', '', Math.round(totalDeposit), '']);
+        aoa.push(['', 'NET SALDO PIUTANG', '', '', Math.round(totalNet), '']);
+    }
+
+    return aoa;
+}
+
+function createStyledWorksheetMatrix(aoa, options = {}) {
+    let percentCols = new Set(options.percentCols || []);
+    let textCols = new Set(options.textCols || []);
+    let ws = XLSX.utils.aoa_to_sheet(aoa);
+    let colCount = aoa.length > 0 ? aoa[0].length : 0;
+    let colWidths = [];
+
+    for (let c = 0; c < colCount; c++) {
+        let maxLen = 8;
+        for (let r = 0; r < aoa.length; r++) {
+            let val = aoa[r][c];
+            let len = val == null ? 0 : (typeof val === 'number' ? val.toLocaleString('id-ID').length : String(val).length);
+            if (len > maxLen) maxLen = len;
+        }
+        colWidths.push({ wch: Math.min(Math.max(maxLen + 3, 8), 36) });
+    }
+    ws['!cols'] = colWidths;
+
+    let range = XLSX.utils.decode_range(ws['!ref'] || 'A1:A1');
+    for (let r = 1; r <= range.e.r; r++) {
+        for (let c = 0; c <= range.e.c; c++) {
+            let addr = XLSX.utils.encode_cell({ r, c });
+            let cell = ws[addr];
+            if (!cell) continue;
+            if (textCols.has(c)) {
+                cell.t = 's';
+                cell.v = cell.v == null ? '-' : String(cell.v);
+                cell.z = '@';
+            } else if (typeof cell.v === 'number') {
+                cell.z = percentCols.has(c) ? '0.0%' : '#,##0';
+            }
+        }
+    }
+    return ws;
+}
+
+async function fetchPagedMatrixFallback(url) {
+    if (typeof fetchSupabaseAll === 'function') {
+        return fetchSupabaseAll(url);
+    }
+    let all = [];
+    let offset = 0;
+    const limit = 1000;
+    let keep = true;
+    while (keep) {
+        let sep = url.includes('?') ? '&' : '?';
+        let res = await fetch(`${url}${sep}offset=${offset}&limit=${limit}`, {
+            headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+        });
+        if (!res.ok) {
+            let errBody = await res.json().catch(() => ({}));
+            throw new Error(errBody.message || `HTTP ${res.status}`);
+        }
+        let page = await res.json();
+        if (!Array.isArray(page) || page.length === 0) break;
+        all = all.concat(page);
+        if (page.length < limit) keep = false;
+        else offset += limit;
+    }
+    return all;
+}
+
+async function exportLaporanMatriksExcel() {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        return alert('Wajib online untuk menarik data laporan Excel dari server!');
+    }
+    if (typeof XLSX === 'undefined') {
+        return alert('Library Excel (XLSX) belum termuat. Silakan refresh halaman.');
+    }
+
+    let tahun = document.getElementById('gl_tahun')?.value || String(new Date().getFullYear());
+    let btn = document.getElementById('btn-excel-matriks-analitik');
+    let oriHtml = btn ? btn.innerHTML : '';
+
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = `<span class="material-symbols-outlined icon-spin" style="font-size:16px;">sync</span>`;
+    }
+
+    try {
+        let [transaksiRows, masterRelasiRows, masterPakanRows, dataPoRows, rekapPiutangRows] = await Promise.all([
+            fetchPagedMatrixFallback(`${SUPA_URL}/rest/v1/transaksi_pakan?cabang=in.(PM,SPN,RPH)&tanggal=lte.${tahun}-12-31&select=id,tanggal,cabang,status,relasi,alamat,pakan,qty,catatan,hash_str,po_id&order=tanggal.asc,id.asc`),
+            fetchPagedMatrixFallback(`${SUPA_URL}/rest/v1/master_relasi?select=*&order=nama.asc`),
+            fetchPagedMatrixFallback(`${SUPA_URL}/rest/v1/master_pakan?select=jenis_pakan,supplier,kode_sup,alias&order=id.asc`),
+            fetchPagedMatrixFallback(`${SUPA_URL}/rest/v1/data_po?select=id,supplier,items&order=id.asc`).catch(() => []),
+            fetchPagedMatrixFallback(`${SUPA_URL}/rest/v1/view_rekap_piutang?select=*&order=sisa_piutang.desc,relasi.asc`).catch(() => [])
+        ]);
+
+        let report = buildMonthlyMatrixReport({
+            transaksiRows,
+            masterRelasiRows,
+            masterPakanRows,
+            dataPoRows,
+            rekapPiutangRows,
+            tahun
+        });
+
+        let wb = XLSX.utils.book_new();
+        let sheets = [
+            { name: 'Penjualan Gabungan', aoa: buildMatrixSheetAoa(report.salesByGudang.GABUNGAN, report.soldFeeds, report.tahun, true) },
+            { name: 'Penjualan PM', aoa: buildMatrixSheetAoa(report.salesByGudang.PM, report.soldFeeds, report.tahun, true) },
+            { name: 'Penjualan SPN', aoa: buildMatrixSheetAoa(report.salesByGudang.SPN, report.soldFeeds, report.tahun, true) },
+            { name: 'Penjualan RPH', aoa: buildMatrixSheetAoa(report.salesByGudang.RPH, report.soldFeeds, report.tahun, true) },
+            { name: 'Stok Akhir PM', aoa: buildMatrixSheetAoa(report.closingStockByGudang.PM, report.soldFeeds, report.tahun, false) },
+            { name: 'Stok Akhir SPN', aoa: buildMatrixSheetAoa(report.closingStockByGudang.SPN, report.soldFeeds, report.tahun, false) },
+            { name: 'Stok Akhir RPH', aoa: buildMatrixSheetAoa(report.closingStockByGudang.RPH, report.soldFeeds, report.tahun, false) },
+            { name: 'Ranking Supplier', aoa: buildSupplierRankingSheetAoa(report.supplierRanking, report.tahun), options: { percentCols: [3] } },
+            { name: 'Ranking Konsumen', aoa: buildConsumerRankingSheetAoa(report.consumerRanking, report.tahun), options: { percentCols: [5], textCols: [2] } },
+            { name: 'Piutang Konsumen', aoa: buildPiutangSheetAoa(report.piutangList), options: { textCols: [2] } }
+        ];
+
+        sheets.forEach(s => {
+            XLSX.utils.book_append_sheet(wb, createStyledWorksheetMatrix(s.aoa, s.options), s.name);
+        });
+
+        XLSX.writeFile(wb, `Laporan_Matriks_Pakan_CBL_${report.tahun}.xlsx`);
+    } catch (err) {
+        console.error('Gagal export laporan matriks Excel:', err);
+        alert('Gagal membuat laporan Excel: ' + (err && err.message ? err.message : err));
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = oriHtml;
+        }
+    }
+}
+
 // Ekspor ke Window Global agar dapat dipanggil dari mana saja
-window.tarikDataAnalisaPakan = tarikDataAnalisaPakan;
-window.renderPakanAnalyticDOM = renderPakanAnalyticDOM;
-window.renderChartApMix = renderChartApMix;
-window.renderChartApDistribusi = renderChartApDistribusi;
-window.renderChartApTrend = renderChartApTrend;
-window.setPakanAnalyticFilter = setPakanAnalyticFilter;
-window.setPakanAnalyticLimit = setPakanAnalyticLimit;
-window.setPakanAnalyticSort = setPakanAnalyticSort;
-window.setPakanAnalyticSearch = setPakanAnalyticSearch;
-window.renderPakanMarketTable = renderPakanMarketTable;
-window.cetakDossierPakanA4 = cetakDossierPakanA4;
+if (typeof window !== 'undefined') {
+    window.tarikDataAnalisaPakan = tarikDataAnalisaPakan;
+    window.renderPakanAnalyticDOM = renderPakanAnalyticDOM;
+    window.renderChartApMix = renderChartApMix;
+    window.renderChartApDistribusi = renderChartApDistribusi;
+    window.renderChartApTrend = renderChartApTrend;
+    window.setPakanAnalyticFilter = setPakanAnalyticFilter;
+    window.setPakanAnalyticLimit = setPakanAnalyticLimit;
+    window.setPakanAnalyticSort = setPakanAnalyticSort;
+    window.setPakanAnalyticSearch = setPakanAnalyticSearch;
+    window.renderPakanMarketTable = renderPakanMarketTable;
+    window.cetakDossierPakanA4 = cetakDossierPakanA4;
+    window.exportLaporanMatriksExcel = exportLaporanMatriksExcel;
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = {
+        MATRIX_GUDANG_LIST,
+        normalizeCabangMatrix,
+        normalizeAlamatMatrix,
+        extractPhoneMatrix,
+        buildRelasiInfoMapMatrix,
+        buildRelasiKategoriMapMatrix,
+        isCommercialSaleRowMatrix,
+        classifyMasukPurchaseMatrix,
+        buildSupplierLookupMatrix,
+        resolveSupplierNameMatrix,
+        buildPiutangMapAndListMatrix,
+        buildMonthlyMatrixReport,
+        buildMatrixSheetAoa,
+        buildSupplierRankingSheetAoa,
+        buildConsumerRankingSheetAoa,
+        buildPiutangSheetAoa
+    };
+}

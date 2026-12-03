@@ -1,10 +1,11 @@
-const CACHE_NAME = 'pakan-cbl-v79';
+const CACHE_NAME = 'pakan-cbl-v88';
 const urlsToCache = [
   './',
   './index.html',
   './manifest.json',
   './bapera_logic.js',
   './pakan_analytic_logic.js',
+  './lap_kapling_logic.js',
   './jurnal_logic.js',
   './po_logic.js',
   './trip_logic.js',

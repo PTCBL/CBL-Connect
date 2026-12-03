@@ -1201,7 +1201,7 @@
 
             #view-global>.form-row,
             #view-pakan>div:first-child {
-                max-width: 500px;
+                max-width: 580px;
                 margin-bottom: 20px;
             }
 
@@ -2794,13 +2794,13 @@
                     <div
                         style="background:#e8f4fd; border:1px dashed #90caf9; padding:8px 12px; border-radius:8px; font-size:11px; color:#1565c0; margin-bottom:12px; display:flex; align-items:center; gap:6px;">
                         <span class="material-symbols-outlined" style="font-size:18px;">warehouse</span>
-                        <span><b>Laporan Bagi Hasil Kapling:</b> Akumulasi seluruh barang masuk berdasarkan penempatan
-                            blok/gudang.</span>
+                        <span><b>Laporan Bagi Hasil Kapling:</b> Akumulasi barang masuk khusus supplier per blok/gudang.
+                            Cabang <b>PM (Blok A &amp; Blok C)</b> dihitung sharing sewa <b>Rp 50/Kg</b>.</span>
                     </div>
 
                     <div class="form-row"
-                        style="margin-bottom:15px; gap:8px; background:#f5f5f5; padding:10px; border-radius:8px; align-items:flex-end;">
-                        <div style="flex:1.5;">
+                        style="margin-bottom:15px; gap:8px; background:#f5f5f5; padding:10px; border-radius:8px; align-items:flex-end; flex-wrap:wrap;">
+                        <div style="flex:1.4; min-width:110px; margin-bottom:0;">
                             <label style="font-size:10px; margin-bottom:2px; font-weight:bold; color:#1565c0;">Bulan
                                 Barang Masuk:</label>
                             <select id="kapling_bulan" onchange="renderLapKapling(true)"
@@ -2819,7 +2819,7 @@
                                 <option value="12">Desember</option>
                             </select>
                         </div>
-                        <div style="flex:1;">
+                        <div style="flex:0.9; min-width:75px; margin-bottom:0;">
                             <label
                                 style="font-size:10px; margin-bottom:2px; font-weight:bold; color:#1565c0;">Tahun:</label>
                             <select id="kapling_tahun" onchange="renderLapKapling(true)"
@@ -2830,10 +2830,15 @@
                                 <option value="2027">2027</option>
                             </select>
                         </div>
-                        <div>
+                        <div style="flex:0 0 auto; display:flex; gap:6px; align-items:center; margin-bottom:0;">
                             <button onclick="renderLapKapling(true)" title="Segarkan Data Kapling"
-                                style="padding:8px 12px; background:#1565c0; color:#fff; border:none; border-radius:6px; cursor:pointer; display:flex; align-items:center; justify-content:center; height:35px; box-sizing:border-box;">
+                                style="padding:8px 11px; background:#1565c0; color:#fff; border:none; border-radius:6px; cursor:pointer; display:flex; align-items:center; justify-content:center; height:35px; box-sizing:border-box;">
                                 <span class="material-symbols-outlined" style="font-size:16px;">refresh</span>
+                            </button>
+                            <button id="btn-cetak-kapling-pdf" onclick="cetakLaporanKaplingPDF()" title="Cetak Laporan Sharing Sewa Gudang PM (Blok A &amp; C)"
+                                style="padding:8px 12px; background:#1b5e20; color:#fff; border:none; border-radius:6px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px; height:35px; box-sizing:border-box; font-size:11px; font-weight:bold; white-space:nowrap;">
+                                <span class="material-symbols-outlined" style="font-size:16px;">picture_as_pdf</span>
+                                <span>Cetak PDF</span>
                             </button>
                         </div>
                     </div>
@@ -3051,8 +3056,8 @@
             </div>
 
             <div id="view-global" class="analytics-view">
-                <div class="form-row" style="margin-bottom: 15px; gap: 5px;">
-                    <select id="gl_bulan" style="flex: 1;" onchange="tarikDataGlobal(false)">
+                <div class="form-row" style="margin-bottom: 15px; gap: 6px; flex-wrap: wrap;">
+                    <select id="gl_bulan" style="flex: 1.2; min-width: 115px;" onchange="tarikDataGlobal(false)">
                         <option value="ALL">Semua Bulan</option>
                         <option value="1">Januari</option>
                         <option value="2">Februari</option>
@@ -3068,20 +3073,26 @@
                         <option value="12">Desember</option>
                     </select>
 
-                    <select id="gl_tahun" style="flex: 1;" onchange="tarikDataGlobal(true)">
+                    <select id="gl_tahun" style="flex: 0.9; min-width: 80px;" onchange="tarikDataGlobal(true)">
                         <option value="2025">2025</option>
                         <option value="2026" selected>2026</option>
                     </select>
 
                     <button class="btn-submit" onclick="tarikDataGlobal(true)"
-                        style="margin:0; padding:10px; flex: 0.5; font-size:12px; border-radius:8px; background:#FEA405;"
+                        style="margin:0; padding:10px; flex: 0.45; min-width: 44px; font-size:12px; border-radius:8px; background:#FEA405;"
                         title="Sync Data">
                         <span class="material-symbols-outlined" style="font-size:16px;">sync</span>
                     </button>
                     <button class="btn-submit" id="btn-pdf-analitik" onclick="cetakAnalitikPDF()"
-                        style="margin:0; padding:10px; flex: 0.5; font-size:12px; border-radius:8px; background:#4A90E2;"
+                        style="margin:0; padding:10px; flex: 0.45; min-width: 44px; font-size:12px; border-radius:8px; background:#4A90E2;"
                         title="Download PDF">
                         <span class="material-symbols-outlined" style="font-size:16px;">picture_as_pdf</span>
+                    </button>
+                    <button class="btn-submit" id="btn-excel-matriks-analitik" onclick="exportLaporanMatriksExcel()"
+                        style="margin:0; padding:10px 12px; flex: 0.7; min-width: 72px; font-size:11.5px; border-radius:8px; background:#107c41; white-space:nowrap; gap:4px;"
+                        title="Export Excel (Penjualan, Stok Akhir, Ranking Supplier, Konsumen & Piutang)">
+                        <span class="material-symbols-outlined" style="font-size:16px;">table_view</span>
+                        <span>XLSX</span>
                     </button>
                 </div>
 
@@ -8374,6 +8385,7 @@
             <script src="trip_logic.js"></script>
             <script src="bapera_logic.js"></script>
             <script src="pakan_analytic_logic.js"></script>
+            <script src="lap_kapling_logic.js"></script>
             <script src="doc_scanner_logic.js"></script>
             <script src="dompet_rembes_logic.js"></script>
             <script>
@@ -8489,9 +8501,7 @@
                 // ==========================================
                 let globalDataStok = [];
                 let globalPakanListStok = [];
-                let cacheLapKapling = null;
-                let cacheLapKaplingKey = "";
-                let isFetchingLapKapling = false;
+                // State cacheLapKapling dikelola di lap_kapling_logic.js
 
                 function tarikDataStokPWA() {
                     cacheLapKapling = null;
@@ -8898,201 +8908,7 @@
                     renderListStokV5();
                 }
 
-                function formatNamaBlok(rawBlok) {
-                    if (!rawBlok || rawBlok.trim() === "" || rawBlok.trim().toLowerCase() === "tanpa blok") {
-                        return "Tanpa Blok";
-                    }
-                    let trimmed = rawBlok.trim();
-                    let parts = trimmed.split(/\s+/);
-                    return parts.map(p => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()).join(' ');
-                }
-
-                async function renderLapKapling(forceRefresh = false) {
-                    let elBln = document.getElementById('kapling_bulan');
-                    let elThn = document.getElementById('kapling_tahun');
-                    let listContainer = document.getElementById('list-kapling');
-                    if (!elBln || !elThn || !listContainer) return;
-
-                    let bln = elBln.value;
-                    let thn = elThn.value;
-                    let gdgRadio = document.querySelector('input[name="stok_gudang"]:checked');
-                    let gdg = gdgRadio ? gdgRadio.value : "ALL";
-
-                    let rawPakan = (document.getElementById('filter-pakan')?.value || '').trim().toLowerCase();
-                    let valBlok = document.getElementById('filter-blok')?.value || 'ALL';
-
-                    let cacheKey = `${thn}-${bln}`;
-
-                    // Tarik data riil transaksi_pakan jika belum ada di cache atau forceRefresh
-                    if (forceRefresh || cacheLapKaplingKey !== cacheKey || !cacheLapKapling) {
-                        if (isFetchingLapKapling) return;
-                        isFetchingLapKapling = true;
-
-                        listContainer.innerHTML = `
-                    <div style="text-align:center; padding:30px 10px; color:#1565c0; font-size:12px;">
-                        <span class="material-symbols-outlined" style="font-size:26px; animation:spin 1s linear infinite; display:inline-block; vertical-align:middle; margin-bottom:6px;">sync</span>
-                        <div>Menarik seluruh transaksi barang masuk periode <b>${bln}/${thn}</b>...</div>
-                    </div>`;
-
-                        let startDate = `${thn}-${bln}-01`;
-                        let lastDay = new Date(parseInt(thn), parseInt(bln), 0).getDate();
-                        let endDate = `${thn}-${bln}-${String(lastDay).padStart(2, '0')}`;
-
-                        try {
-                            let url = `${SUPA_URL}/rest/v1/transaksi_pakan?tanggal=gte.${startDate}&tanggal=lte.${endDate}&status=ilike.*masuk*&order=tanggal.asc,id.asc&select=id,tanggal,waktu_input,cabang,status,relasi,pakan,qty,satuan,catatan,blok`;
-                            let data = await fetchSupabaseAll(url);
-                            cacheLapKapling = data || [];
-                            cacheLapKaplingKey = cacheKey;
-                        } catch (e) {
-                            listContainer.innerHTML = `
-                        <div style="text-align:center; padding:20px; color:#c62828; font-size:12px; background:#ffebee; border-radius:8px;">
-                            <span class="material-symbols-outlined" style="font-size:24px; display:block; margin-bottom:6px;">error</span>
-                            Gagal memuat barang masuk: ${e.message}
-                            <div style="margin-top:10px;">
-                                <button onclick="renderLapKapling(true)" style="padding:6px 14px; font-size:11px; background:#1565c0; color:#fff; border:none; border-radius:4px; cursor:pointer;">Coba Lagi</button>
-                            </div>
-                        </div>`;
-                            isFetchingLapKapling = false;
-                            return;
-                        } finally {
-                            isFetchingLapKapling = false;
-                        }
-                    }
-
-                    let dataTrx = cacheLapKapling || [];
-
-                    let filtered = dataTrx.filter(s => {
-                        let matchGudang = (gdg === "ALL" || (s.cabang && s.cabang.trim().toUpperCase() === gdg.toUpperCase()));
-                        let matchPakan = (!rawPakan || (s.pakan && s.pakan.toLowerCase().includes(rawPakan)));
-                        let blokNorm = formatNamaBlok(s.blok);
-                        let matchBlok = (valBlok === "ALL" || blokNorm.toLowerCase() === valBlok.toLowerCase());
-                        return matchGudang && matchPakan && matchBlok;
-                    });
-
-                    let groupedBlok = {};
-                    let grandTotal = 0;
-
-                    filtered.forEach(s => {
-                        let blokName = formatNamaBlok(s.blok);
-                        if (!groupedBlok[blokName]) {
-                            groupedBlok[blokName] = {
-                                total: 0,
-                                countTrx: 0,
-                                pakanMap: {}
-                            };
-                        }
-                        let qtyNum = parseFloat(s.qty) || 0;
-                        groupedBlok[blokName].total += qtyNum;
-                        groupedBlok[blokName].countTrx += 1;
-                        grandTotal += qtyNum;
-
-                        let pakanName = s.pakan || 'Lainnya';
-                        if (!groupedBlok[blokName].pakanMap[pakanName]) {
-                            groupedBlok[blokName].pakanMap[pakanName] = {
-                                pakan: pakanName,
-                                totalQty: 0,
-                                countTrx: 0,
-                                satuan: s.satuan || 'Kg',
-                                rincian: []
-                            };
-                        }
-                        groupedBlok[blokName].pakanMap[pakanName].totalQty += qtyNum;
-                        groupedBlok[blokName].pakanMap[pakanName].countTrx += 1;
-                        groupedBlok[blokName].pakanMap[pakanName].rincian.push({
-                            id: s.id,
-                            tanggal: s.tanggal,
-                            qty: qtyNum,
-                            relasi: s.relasi,
-                            catatan: s.catatan
-                        });
-                    });
-
-                    let namaBulan = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
-                    let blnIdx = parseInt(bln) - 1;
-                    let strBulan = (blnIdx >= 0 && blnIdx < 12) ? namaBulan[blnIdx] : bln;
-
-                    let html = "";
-                    let nf = new Intl.NumberFormat('id-ID');
-                    let sortedBlok = Object.keys(groupedBlok).sort((a, b) => {
-                        if (a.toLowerCase() === "tanpa blok") return 1;
-                        if (b.toLowerCase() === "tanpa blok") return -1;
-                        return a.localeCompare(b);
-                    });
-
-                    if (sortedBlok.length === 0) {
-                        html = `
-                    <div style="text-align:center; padding:30px 15px; color:#888; font-size:12px; background:#fff; border-radius:8px; border:1px dashed #ccc;">
-                        <span class="material-symbols-outlined" style="font-size:32px; color:#aaa; display:block; margin-bottom:8px;">inventory_2</span>
-                        Tidak ada transaksi barang masuk pada <b>${strBulan} ${thn}</b> untuk gudang <b>${gdg === 'ALL' ? 'Semua Gudang' : gdg}</b>.
-                    </div>`;
-                    } else {
-                        html += `
-                <div style="background:linear-gradient(135deg, #e3f2fd, #bbdefb); border:1px solid #90caf9; border-radius:8px; padding:12px 14px; margin-bottom:15px; display:flex; justify-content:space-between; align-items:center;">
-                    <div>
-                        <div style="font-size:10px; color:#1565c0; font-weight:bold; letter-spacing:0.5px; text-transform:uppercase;">TOTAL BARANG MASUK (${strBulan} ${thn})</div>
-                        <div style="font-size:11px; color:#455a64; margin-top:2px;">
-                            Gudang: <b>${gdg === 'ALL' ? 'Semua Gudang' : gdg}</b> • ${filtered.length} Transaksi • ${sortedBlok.length} Blok
-                        </div>
-                    </div>
-                    <div style="text-align:right;">
-                        <div style="font-size:18px; font-weight:bold; color:#0d47a1;">${nf.format(grandTotal)} <span style="font-size:11px; font-weight:normal;">Kg</span></div>
-                    </div>
-                </div>`;
-
-                        sortedBlok.forEach((blok, bIdx) => {
-                            let d = groupedBlok[blok];
-                            let listPakan = Object.values(d.pakanMap).sort((a, b) => b.totalQty - a.totalQty);
-
-                            let pakanRowsHtml = listPakan.map((p, pIdx) => {
-                                let safePakanId = `det_kap_${bIdx}_${pIdx}`;
-
-                                let detRows = p.rincian.map(r => {
-                                    let tglArr = r.tanggal ? r.tanggal.split('-') : [];
-                                    let tglStr = tglArr.length === 3 ? `${tglArr[2]}/${tglArr[1]}/${tglArr[0].substring(2)}` : r.tanggal;
-                                    let relasiStr = r.relasi ? `(${r.relasi})` : '';
-                                    return `
-                            <div style="display:flex; justify-content:space-between; font-size:10px; color:#64748b; padding:2px 0;">
-                                <span>• ${tglStr} ${relasiStr}</span>
-                                <span style="font-weight:600;">${nf.format(r.qty)} ${p.satuan}</span>
-                            </div>`;
-                                }).join('');
-
-                                return `
-                        <div style="margin-bottom:8px; padding-bottom:8px; border-bottom:1px solid #f1f5f9;">
-                            <div style="display:flex; justify-content:space-between; align-items:center; cursor:pointer;" onclick="let el=document.getElementById('${safePakanId}'); if(el) el.classList.toggle('hidden');">
-                                <div>
-                                    <strong style="font-size:13px; color:#1e293b;">${p.pakan}</strong>
-                                    <div style="font-size:10px; color:#64748b; margin-top:2px;">
-                                        <span style="background:#e0f2fe; color:#0369a1; padding:2px 6px; border-radius:4px; font-weight:bold; font-size:9px;">${p.countTrx}x kiriman</span>
-                                        <span style="color:#94a3b8; font-size:9px; margin-left:4px;">(klik untuk rincian)</span>
-                                    </div>
-                                </div>
-                                <div style="text-align:right;">
-                                    <span style="font-weight:bold; color:#1565c0; font-size:14px;">${nf.format(p.totalQty)}</span>
-                                    <span style="font-size:10px; color:#64748b;">${p.satuan}</span>
-                                </div>
-                            </div>
-                            <div id="${safePakanId}" class="hidden" style="margin-top:6px; padding:6px 10px; background:#f8fafc; border-radius:6px; border-left:3px solid #38bdf8;">
-                                ${detRows}
-                            </div>
-                        </div>`;
-                            }).join('');
-
-                            html += `
-                    <div class="rekap-card" style="border-left: 4px solid #1565c0; padding: 0; overflow: hidden; margin-bottom: 12px; border-radius:8px; box-shadow:0 1px 3px rgba(0,0,0,0.05);">
-                        <div style="background:#e3f2fd; padding:10px 14px; display:flex; justify-content:space-between; align-items:center;">
-                            <div>
-                                <strong style="font-size:14px; color:#1565c0;">${blok}</strong>
-                                <span style="font-size:10px; margin-left:6px; background:#fff; padding:2px 6px; border-radius:10px; font-weight:bold; color:#1976d2;">${listPakan.length} pakan • ${d.countTrx} kiriman</span>
-                            </div>
-                            <div style="font-size:14px; font-weight:bold; color:#1565c0;">${nf.format(d.total)} Kg</div>
-                        </div>
-                        <div style="padding:12px; background:#fff;">${pakanRowsHtml}</div>
-                    </div>`;
-                        });
-                    }
-                    listContainer.innerHTML = html;
-                }
+                // Logika formatNamaBlok(), renderLapKapling(), & cetakLaporanKaplingPDF() dikelola di modul lap_kapling_logic.js
 
                 function switchTabStok(tab) {
                     document.querySelectorAll('#stok-content-area .tab-btn').forEach(b => b.classList.remove('active'));
@@ -17979,86 +17795,266 @@
                 }
 
                 // ==========================================
-                // GENERATOR CETAK PDF A4 PORTRAIT (FOKUS HP)
+                // GENERATOR CETAK PDF A4 PORTRAIT (BERSIH & STABIL DESKTOP/HP)
                 // ==========================================
-                function cetakAnalitikPDF() {
+                async function cetakAnalitikPDF() {
                     if (!cacheDataGlobal) { alert("Tarik data analisa terlebih dahulu!"); return; }
 
                     let elemen = document.getElementById('gl_result');
-                    let textBulan = document.getElementById('gl_bulan').options[document.getElementById('gl_bulan').selectedIndex].text;
-                    let tahun = document.getElementById('gl_tahun').value;
+                    if (!elemen || elemen.classList.contains('hidden')) {
+                        alert("Data analitik belum ditampilkan. Klik tombol Sync terlebih dahulu!");
+                        return;
+                    }
+
+                    let btn = document.getElementById('btn-pdf-analitik');
+                    let oriBtnHtml = btn ? btn.innerHTML : '';
+                    if (btn) {
+                        btn.disabled = true;
+                        btn.innerHTML = `<span class="material-symbols-outlined icon-spin" style="font-size:16px;">sync</span>`;
+                    }
+
+                    const restoreBtn = () => {
+                        if (btn) {
+                            btn.disabled = false;
+                            btn.innerHTML = oriBtnHtml;
+                        }
+                    };
+
+                    let bulanEl = document.getElementById('gl_bulan');
+                    let textBulan = bulanEl && bulanEl.selectedIndex >= 0 ? bulanEl.options[bulanEl.selectedIndex].text : 'Semua Bulan';
+                    let tahun = document.getElementById('gl_tahun')?.value || String(new Date().getFullYear());
                     let namaFile = `Laporan_Analitik_CBL_${textBulan}_${tahun}.pdf`;
+                    let tglCetak = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' });
 
                     let d = cacheDataGlobal;
                     let nf = new Intl.NumberFormat('id-ID');
 
-                    let tirai = document.createElement('div');
-                    tirai.id = 'tirai-pdf';
-                    tirai.style.cssText = 'position:fixed; top:0; left:0; width:100vw; height:100vh; background:#fff; z-index:999999; display:flex; flex-direction:column; align-items:center; justify-content:center;';
-                    tirai.innerHTML = `<span class="material-symbols-outlined icon-spin" style="font-size:40px; color:#8AA624; margin-bottom:10px;">sync</span><strong style="color:#1a5c40; font-size:16px;">Mengekstrak PDF...</strong><span style="font-size:12px; color:#888;">Menyesuaikan ukuran A4.</span>`;
-                    document.body.appendChild(tirai);
+                    // 1. Snapshot seluruh canvas Chart.js yang terlihat ke gambar PNG agar tidak hilang saat DOM di-clone
+                    let liveCanvases = Array.from(elemen.querySelectorAll('canvas'));
+                    let canvasSnapshots = liveCanvases.map(c => {
+                        let card = c.closest('.rekap-card');
+                        let isHidden = !c.offsetParent || (card && card.classList.contains('hidden'));
+                        if (isHidden || c.width === 0 || c.height === 0) return null;
+                        try {
+                            return {
+                                id: c.id || '',
+                                dataUrl: c.toDataURL('image/png'),
+                                width: c.offsetWidth || c.width,
+                                height: c.offsetHeight || c.height
+                            };
+                        } catch (errCanvas) {
+                            return null;
+                        }
+                    });
 
-                    // Buka gembok limitasi layar HP
-                    let oriHtmlWidth = document.documentElement.style.width;
-                    let oriBodyWidth = document.body.style.width;
-                    let oriOverflow = document.body.style.overflow;
-                    document.documentElement.style.width = '800px';
-                    document.body.style.width = '800px';
-                    document.body.style.overflow = 'visible';
+                    // 2. Clone konten #gl_result ke kontainer cetak bersih di luar .container (tanpa position:absolute)
+                    let clone = elemen.cloneNode(true);
+                    clone.id = 'gl_result_pdf_clone';
+                    clone.className = '';
+                    clone.style.cssText = 'display:block; width:100%; margin:0; padding:0; box-sizing:border-box;';
 
-                    setTimeout(() => {
-                        elemen.classList.add('pdf-mode-active');
-                        // Z-INDEX 999997 Bikin grafik aman nggak blank!
-                        elemen.style.cssText = "position:absolute; top:0; left:0; width:800px !important; min-width:800px !important; z-index:999997; padding:20px 30px !important; background:#fff; box-sizing:border-box;";
-
-                        let canvases = elemen.querySelectorAll('canvas');
-                        canvases.forEach(c => { c.style.width = c.offsetWidth + 'px'; c.style.height = c.offsetHeight + 'px'; });
-
-                        let injectText = (targetId, htmlContent) => {
-                            let target = elemen.querySelector('#' + targetId);
-                            if (target) {
-                                let cardParent = target.closest('.rekap-card');
-                                if (cardParent) {
-                                    let div = document.createElement('div');
-                                    div.className = 'pdf-teks-siluman';
-                                    div.innerHTML = htmlContent;
-                                    cardParent.appendChild(div);
-                                }
+                    // Ganti semua <canvas> di clone dengan <img> hasil snapshot
+                    let clonedCanvases = Array.from(clone.querySelectorAll('canvas'));
+                    clonedCanvases.forEach((cClone, idx) => {
+                        let snap = canvasSnapshots[idx];
+                        let parentBox = cClone.parentElement;
+                        if (snap && snap.dataUrl) {
+                            let img = document.createElement('img');
+                            img.src = snap.dataUrl;
+                            img.alt = snap.id || 'Grafik Analitik';
+                            img.style.cssText = 'width:100%; max-width:100%; height:auto; display:block; margin:0 auto;';
+                            if (parentBox) {
+                                parentBox.style.height = 'auto';
+                                parentBox.style.minHeight = '0';
                             }
-                        };
+                            cClone.replaceWith(img);
+                        } else if (parentBox) {
+                            parentBox.remove();
+                        }
+                    });
 
-                        injectText('chartMixGlobal', `<b>Detail Angka (${textBulan}):</b> Omzet Rp ${nf.format(d.omzet)} | Volume ${nf.format(d.qty)} Kg | Net Profit Rp ${nf.format(d.profit)}`);
-                        let pakanFormatList = d.rankingPakan.map((x, idx) => `${idx + 1}. ${x.name}: ${nf.format(x.qty)} Kg`).join('<br>');
-                        injectText('chartDonutGlobal', `<b>Rincian Porsi Penjualan Pakan (${textBulan}):</b><br>` + pakanFormatList);
-                        injectText('chartOprGlobal', `<b>Rincian Biaya (OPR):</b> ` + d.chartOpr.label.map((l, i) => `${l} (Rp ${nf.format(d.chartOpr.data[i])})`).join(' &nbsp;•&nbsp; '));
+                    // Rapikan grid KPI (7 kartu -> 4 kolom rapi)
+                    let kpiGrid = clone.querySelector('.metrics-grid-desktop');
+                    if (kpiGrid) {
+                        kpiGrid.style.cssText = 'display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; margin-bottom:12px;';
+                    }
+                    clone.querySelectorAll('.m-card').forEach(card => {
+                        card.style.margin = '0';
+                        card.style.padding = '8px 10px';
+                        card.style.pageBreakInside = 'avoid';
+                        card.style.breakInside = 'avoid';
+                    });
 
-                        let opt = {
-                            margin: [0.3, 0.3, 0.4, 0.3],
-                            filename: namaFile,
-                            image: { type: 'jpeg', quality: 1 },
-                            html2canvas: { scale: 2, useCORS: true, width: 800, windowWidth: 800, scrollY: 0 },
-                            pagebreak: { mode: 'css', avoid: ['.rekap-card', '.avoid-break', 'tr'] },
-                            jsPDF: { unit: 'in', format: 'a4', orientation: 'portrait' }
-                        };
+                    // Sembunyikan kartu yang memang sedang hidden (mis. cardDailyGlobal saat Semua Bulan)
+                    clone.querySelectorAll('.hidden').forEach(elHidden => {
+                        elHidden.remove();
+                    });
 
-                        html2pdf().set(opt).from(elemen).save().then(() => {
-                            document.documentElement.style.width = oriHtmlWidth;
-                            document.body.style.width = oriBodyWidth;
-                            document.body.style.overflow = oriOverflow;
-                            elemen.classList.remove('pdf-mode-active'); elemen.style.cssText = "";
-                            document.querySelectorAll('.pdf-teks-siluman').forEach(el => el.remove());
-                            canvases.forEach(c => { c.style.width = '100%'; c.style.height = '100%'; });
-                            tirai.remove();
-                        }).catch(e => {
-                            document.documentElement.style.width = oriHtmlWidth;
-                            document.body.style.width = oriBodyWidth;
-                            document.body.style.overflow = oriOverflow;
-                            elemen.classList.remove('pdf-mode-active'); elemen.style.cssText = "";
-                            document.querySelectorAll('.pdf-teks-siluman').forEach(el => el.remove());
-                            canvases.forEach(c => { c.style.width = '100%'; c.style.height = '100%'; });
-                            tirai.remove(); alert("Gagal mencetak dokumen.");
-                        });
-                    }, 800);
+                    // Bersihkan tombol kontrol interaktif, input cari, dan radio toggle agar PDF tampil resmi
+                    clone.querySelectorAll('.btn-top-mode, .btn-top-limit, #select-top-alamat, #top-pakan-dropdown-wrap, #select-top-sort, #input-top-search, #btn-cetak-top-konsumen, .radio-group, #search-lg').forEach(ctrl => {
+                        let wrap = ctrl.closest('div[style*="display:inline-flex"], div[style*="position:relative"]');
+                        if (ctrl.id === 'search-lg' && wrap) {
+                            wrap.remove();
+                        } else if (ctrl.classList.contains('radio-group')) {
+                            ctrl.remove();
+                        } else {
+                            ctrl.remove();
+                        }
+                    });
+                    let topToolbarWrap = clone.querySelector('#card-top-konsumen > div:first-child > div:last-child');
+                    if (topToolbarWrap && !topToolbarWrap.textContent.trim()) {
+                        topToolbarWrap.remove();
+                    }
+
+                    clone.querySelectorAll('.desktop-col-kg, .desktop-col-omzet').forEach(cell => {
+                        cell.style.setProperty('display', 'table-cell', 'important');
+                    });
+                    clone.querySelectorAll('.mobile-only-sub').forEach(sub => {
+                        sub.style.setProperty('display', 'none', 'important');
+                    });
+                    clone.querySelectorAll('#table-top-konsumen thead tr > th:last-child, #table-top-konsumen tbody tr.row-top-konsumen > td:last-child').forEach(chCell => {
+                        chCell.remove();
+                    });
+
+                    // Buka semua wadah scroll (max-height / overflow-y:auto) agar seluruh baris tabel ikut tercetak
+                    clone.querySelectorAll('[style*="max-height"], [style*="overflow-y"]').forEach(scrollBox => {
+                        scrollBox.style.maxHeight = 'none';
+                        scrollBox.style.overflowY = 'visible';
+                        scrollBox.style.overflowX = 'visible';
+                    });
+                    clone.querySelectorAll('table').forEach(tbl => {
+                        tbl.style.width = '100%';
+                        tbl.style.maxWidth = '100%';
+                        tbl.style.whiteSpace = 'normal';
+                        tbl.style.fontSize = '9.5px';
+                        tbl.style.borderCollapse = 'collapse';
+                    });
+                    clone.querySelectorAll('th, td').forEach(cell => {
+                        cell.style.padding = '5px 4px';
+                        cell.style.whiteSpace = 'normal';
+                        cell.style.wordBreak = 'break-word';
+                    });
+                    clone.querySelectorAll('#table-top-konsumen th, #table-top-konsumen td').forEach(cell => {
+                        if (cell.style.minWidth) cell.style.minWidth = '0';
+                        if (cell.style.width === '130px') cell.style.width = '100px';
+                        if (cell.style.width === '110px') cell.style.width = '82px';
+                    });
+                    clone.querySelectorAll('thead tr').forEach(trHead => {
+                        trHead.style.position = 'static';
+                    });
+                    clone.querySelectorAll('tr').forEach(tr => {
+                        tr.style.pageBreakInside = 'avoid';
+                        tr.style.breakInside = 'avoid';
+                    });
+                    clone.querySelectorAll('.rekap-card').forEach(card => {
+                        card.style.margin = '0 0 12px 0';
+                        card.style.padding = '12px';
+                        card.style.boxShadow = 'none';
+                        card.style.border = '1px solid #cbd5e1';
+                        card.style.width = '100%';
+                        card.style.maxWidth = '100%';
+                        card.style.overflow = 'hidden';
+                        card.style.boxSizing = 'border-box';
+                        let hasBigTable = card.querySelector('tbody tr:nth-child(6)');
+                        if (!hasBigTable) {
+                            card.style.pageBreakInside = 'avoid';
+                            card.style.breakInside = 'avoid';
+                        }
+                    });
+
+                    // Tambahkan ringkasan angka pelengkap grafik (teks siluman)
+                    const appendPdfSummary = (selectorInsideCard, htmlContent) => {
+                        let targetEl = clone.querySelector(selectorInsideCard);
+                        let cardParent = targetEl ? targetEl.closest('.rekap-card') : null;
+                        if (cardParent) {
+                            let div = document.createElement('div');
+                            div.className = 'pdf-teks-siluman';
+                            div.innerHTML = htmlContent;
+                            cardParent.appendChild(div);
+                        }
+                    };
+
+                    appendPdfSummary('#pdf-mix', `<b>Detail Angka (${textBulan}):</b> Omzet Rp ${nf.format(d.omzet || 0)} | Volume ${nf.format(d.qty || 0)} Kg | Net Profit Rp ${nf.format(d.profit || 0)}`);
+                    let pakanFormatList = (d.rankingPakan || []).map((x, idx) => `${idx + 1}. ${x.name}: ${nf.format(x.qty)} Kg`).join('<br>');
+                    if (pakanFormatList) {
+                        appendPdfSummary('#pdf-donut', `<b>Rincian Porsi Penjualan Pakan (${textBulan}):</b><br>${pakanFormatList}`);
+                    }
+                    let oprLabels = (d.chartOpr && Array.isArray(d.chartOpr.label)) ? d.chartOpr.label : [];
+                    if (oprLabels.length > 0) {
+                        let oprSummary = oprLabels.map((l, i) => `${l} (Rp ${nf.format((d.chartOpr.data && d.chartOpr.data[i]) || 0)})`).join(' &nbsp;•&nbsp; ');
+                        appendPdfSummary('#pdf-opr', `<b>Rincian Biaya (OPR):</b> ${oprSummary}`);
+                    }
+
+                    // 3. Bungkus ke kontainer cetak resmi ber-Kop Surat CBL (flow normal, lebar aman A4 680px terpusat)
+                    let reportEl = document.createElement('div');
+                    reportEl.id = 'cbl-analytics-pdf-print-root';
+                    reportEl.style.cssText = 'width:100%; max-width:680px; box-sizing:border-box; padding:10px 12px; background:#ffffff; font-family:Arial, Helvetica, sans-serif; color:#0f172a; margin:0 auto; overflow:hidden;';
+                    reportEl.innerHTML = `
+                        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; border-bottom:2px solid #1a5c40; padding-bottom:8px; margin-bottom:10px;">
+                            <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:0;">
+                                <img src="https://raw.githubusercontent.com/wildansyif/pakan-cbl/2e732398572a6ac7d3512559c4344d40ab0902f9/Logo%20CBL.png" style="height:38px; width:auto; flex-shrink:0;" alt="Logo CBL" />
+                                <div style="min-width:0;">
+                                    <div style="font-size:13px; font-weight:bold; color:#1a5c40; letter-spacing:0.3px;">PT. CITA BENGGALA LESTARI</div>
+                                    <div style="font-size:8.5px; color:#334155; font-weight:bold;">Divisi Logistik & Distribusi Pakan Ternak</div>
+                                    <div style="font-size:8px; color:#64748b;">Cikahuripan RT.04/RW.10, Kec. Lembang, Kab. Bandung Barat 40391</div>
+                                </div>
+                            </div>
+                            <div style="text-align:right; font-size:8.5px; color:#475569; flex-shrink:0; max-width:210px;">
+                                <div style="font-weight:bold; color:#0f172a; font-size:9.5px;">PERIODE: ${textBulan} ${tahun}</div>
+                                <div>Dicetak: ${tglCetak}</div>
+                            </div>
+                        </div>
+                        <div style="text-align:center; margin-bottom:12px;">
+                            <div style="font-size:13px; font-weight:bold; color:#0f172a; letter-spacing:0.4px;">LAPORAN ANALITIK BISNIS GLOBAL PAKAN</div>
+                        </div>
+                    `;
+                    reportEl.appendChild(clone);
+                    document.body.appendChild(reportEl);
+
+                    try {
+                        // Tunggu logo CBL selesai termuat (maks 1.5 detik)
+                        await Promise.all(
+                            Array.from(reportEl.querySelectorAll('img')).map(img =>
+                                img.complete ? Promise.resolve() : new Promise(res => {
+                                    img.onload = res;
+                                    img.onerror = res;
+                                    setTimeout(res, 1500);
+                                })
+                            )
+                        );
+
+                        if (typeof html2pdf !== 'undefined') {
+                            let renderScale = reportEl.scrollHeight > 5500 ? 1.25 : 2;
+                            let opt = {
+                                margin: [8, 8, 8, 8],
+                                filename: namaFile,
+                                image: { type: 'jpeg', quality: 0.96 },
+                                html2canvas: { scale: renderScale, useCORS: true, logging: false, scrollX: 0, scrollY: 0 },
+                                pagebreak: { mode: ['css', 'legacy'], avoid: ['.m-card', '.avoid-break', 'tr'] },
+                                jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+                            };
+                            await html2pdf().set(opt).from(reportEl).save();
+                        } else {
+                            let printWin = window.open('', '_blank', 'width=900,height=700');
+                            if (printWin) {
+                                printWin.document.write(
+                                    '<!DOCTYPE html><ht' + 'ml><he' + 'ad><title>' + namaFile + '</title></he' + 'ad>' +
+                                    '<bo' + 'dy style="margin:0;padding:12px;">' + reportEl.outerHTML + '</bo' + 'dy></ht' + 'ml>'
+                                );
+                                printWin.document.close();
+                                printWin.focus();
+                                setTimeout(() => { printWin.print(); }, 350);
+                            } else {
+                                alert('Popup diblokir browser dan library PDF belum termuat.');
+                            }
+                        }
+                    } catch (e) {
+                        console.error('Gagal cetak PDF analitik global:', e);
+                        alert('Gagal mencetak dokumen: ' + (e && e.message ? e.message : e));
+                    } finally {
+                        if (reportEl.parentNode) document.body.removeChild(reportEl);
+                        restoreBtn();
+                    }
                 }
 
                 function renderChartOmzetRelasi(chartData) {
