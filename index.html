@@ -16816,6 +16816,28 @@
                 }
 
                 window._isCheckingKirimData = false;
+                function formatLabelArmadaWA(armadaRaw, isAmbilMandiri = false, multiArmadaPlan = null) {
+                    if (Array.isArray(multiArmadaPlan) && multiArmadaPlan.length > 0) {
+                        let planSummary = multiArmadaPlan
+                            .map(p => `${p.label || p.armada} ${Number(p.kg || 0).toLocaleString('id-ID')} Kg`)
+                            .join(', ');
+                        return `Multi-Armada (${planSummary})`;
+                    }
+
+                    let arm = String(armadaRaw || '').trim();
+                    let armLow = arm.toLowerCase();
+                    if (isAmbilMandiri || armLow === 'ambil mandiri' || armLow === 'ambil sendiri') {
+                        return 'Diambil Mandiri di Gudang';
+                    }
+                    if (!arm) return '';
+
+                    let compact = arm.toUpperCase().replace(/\s+/g, '');
+                    if (compact === 'D8707UE') return 'D 8707 UE (Carry - Pak Hilman)';
+                    if (compact === 'D8142UK') return 'D 8142 UK (GranMax - Pak Adi)';
+                    if (compact === 'D8749UA') return 'D 8749 UA (Truk - Pak Agus)';
+                    return arm;
+                }
+
                 async function kirimData(mode = 'langsung', skipOngkirModal = false) {
                     if (window._isCheckingKirimData) return;
                     window._isCheckingKirimData = true;
@@ -17057,6 +17079,8 @@
 
                         rincianHTML += `<hr style="border:0; border-top:1px dashed #ccc; margin:10px 0;"><div style="display:flex; justify-content:space-between; font-size:15px; color:#8AA624;"><span><b>TOTAL:</b></span> <b>${Number(grandTotal).toLocaleString('id-ID')} Kg</b></div>`;
 
+                        let infoArmadaWA = formatLabelArmadaWA(payload.armada, payload.isAmbilMandiri, payload.multiArmadaPlan);
+
                         if (cekOngkir > 0) {
                             let ritInfo = payload.forceRitCount ? ` (${payload.forceRitCount} Rit)` : '';
                             rincianHTML += `<div style="display:flex; justify-content:space-between; margin-top:6px; font-size:12px; color:#15803d; font-weight:700;"><span>Ongkir Pengiriman${ritInfo}:</span> <b>Rp ${Number(cekOngkir).toLocaleString('id-ID')}</b></div>`;
@@ -17065,6 +17089,9 @@
                         if (payload.multiArmadaPlan && payload.multiArmadaPlan.length > 0) {
                             let planListHtml = payload.multiArmadaPlan.map(p => `• <b>${p.label || p.armada}</b>: ${Number(p.kg).toLocaleString('id-ID')} Kg (${p.rit} Rit)`).join('<br>');
                             rincianHTML += `<div style="margin-top:10px; padding:10px; background:#f5f3ff; color:#6b21a8; border:1px solid #ddd6fe; border-radius:8px; font-size:11px;"><b>Alokasi Multi-Armada:</b><div style="margin-top:4px;">${planListHtml}</div></div>`;
+                        } else if (infoArmadaWA && payload.status !== 'Masuk') {
+                            let safeArmadaHtml = String(infoArmadaWA).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                            rincianHTML += `<div style="display:flex; justify-content:space-between; margin-top:4px; font-size:11.5px; color:#1e3a8a; font-weight:700; gap:8px;"><span>Armada:</span> <span style="text-align:right;">${safeArmadaHtml}</span></div>`;
                         }
 
                         if (payload.catatan) rincianHTML += `<div style="margin-top:12px; padding:10px; background:#fff3e0; color:#e65100; border-radius:8px; font-size:11px;"><b>Catatan:</b> ${payload.catatan}</div>`;
@@ -17106,6 +17133,7 @@
                             teksWA = `*LAPORAN PAKAN ${payload.status.toUpperCase()}, ${tglFormatWA}*\n`;
                             teksWA += `*GUDANG ${locLabel} | ${relasiLabel}: ${payload.relasi}*\n`;
                             if (infoAlamat !== "-") teksWA += `Alamat: ${infoAlamat}\n`;
+                            if (infoArmadaWA) teksWA += `Armada: ${infoArmadaWA}\n`;
                             if (cekOngkir > 0) teksWA += `Ongkir: ${payload.ongkir}\n`;
                             teksWA += `${ringkasanItem}`;
                             teksWA += `Total: ${Number(grandTotal).toLocaleString('id-ID')} Kg\n\n`;
@@ -20803,6 +20831,7 @@
 
                         let himpunanCatatan = new Set();
                         let himpunanLinkSJ = new Set();
+                        let infoArmadaGrup = '';
 
                         g.items.forEach(i => {
                             let catatanAsli = i.catatan || "";
@@ -20816,18 +20845,42 @@
                                 himpunanLinkSJ.add(fullUrl);
                             }
 
+                            let multiMatch = catatanTeks.match(/\[MULTI-ARMADA:\s*([^\]]+)\]/i);
+                            if (multiMatch && multiMatch[1]) {
+                                infoArmadaGrup = `Multi-Armada (${multiMatch[1].trim()})`;
+                            } else if (!infoArmadaGrup) {
+                                if (i.armada) {
+                                    infoArmadaGrup = formatLabelArmadaWA(i.armada);
+                                } else if (/\[AMBIL SENDIRI.*?\]/i.test(catatanTeks)) {
+                                    infoArmadaGrup = formatLabelArmadaWA('Ambil Mandiri', true);
+                                } else {
+                                    let kirimMatch = catatanTeks.match(/\[KIRIM\s+([^\]]+)\]/i);
+                                    if (kirimMatch && kirimMatch[1]) {
+                                        infoArmadaGrup = formatLabelArmadaWA(kirimMatch[1].trim());
+                                    }
+                                }
+                            }
+
+                            let catatanBersih = catatanTeks
+                                .replace(/\[AMBIL SENDIRI.*?\]|\[KIRIM.*?\]|\[MULTI-ARMADA:.*?\]/gi, '')
+                                .trim();
+
                             let ketKoreksi = catatanTeks.includes('[DIKOREKSI') ? ' (Ada Koreksi)' : '';
                             let ketSusulan = catatanTeks.toLowerCase().includes('susulan') ? ' (Susulan)' : '';
                             let safeSatuan = String(i.pakan).toLowerCase().includes('ongkir') ? 'Rit' : (i.satuan || 'Kg');
 
                             txt += `• ${i.pakan}: ${nf.format(i.qty)} ${safeSatuan}${ketKoreksi}${ketSusulan}\n`;
 
-                            if (catatanTeks !== "" && !catatanTeks.includes('[DIKOREKSI') && catatanTeks.toLowerCase() !== 'biaya pengiriman') {
-                                himpunanCatatan.add(catatanTeks);
+                            if (catatanBersih !== "" && !catatanBersih.includes('[DIKOREKSI') && catatanBersih.toLowerCase() !== 'biaya pengiriman') {
+                                himpunanCatatan.add(catatanBersih);
                             }
 
                             if (safeSatuan === 'Kg') subt += i.qty;
                         });
+
+                        if (infoArmadaGrup && g.status !== 'Masuk') {
+                            txt += `   _Armada: ${infoArmadaGrup}_\n`;
+                        }
 
                         himpunanCatatan.forEach(ctt => {
                             txt += `   _Catatan: ${ctt}_\n`;
