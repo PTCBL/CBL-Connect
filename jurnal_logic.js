@@ -3128,6 +3128,8 @@ async function simpanKoreksiMentah() {
         }
 
         // Update local object
+        let prevQtyMentah = Number(mentahEditingRow.qty) || 0;
+        let prevHargaMentah = Number(mentahEditingRow.harga_satuan) || 0;
         mentahEditingRow.tanggal = tgl;
         mentahEditingRow.cabang = cab;
         mentahEditingRow.relasi = rel;
@@ -3135,13 +3137,41 @@ async function simpanKoreksiMentah() {
         mentahEditingRow.qty = qty;
         mentahEditingRow.satuan = sat;
         mentahEditingRow.catatan = payload.catatan || cat;
+        let syncInfoMentah = '';
         if (source === 'transaksi_pakan') {
             mentahEditingRow.harga_satuan = payload.harga_satuan;
             if (payload.hpp_satuan !== undefined) mentahEditingRow.hpp_satuan = payload.hpp_satuan;
             mentahEditingRow.masuk_subtype = masukSub;
-            mentahEditingRow.total_nilai = (mentahEditingRow.kategori === 'MASUK' && masukSub !== 'RETUR' && payload.harga_satuan <= 0)
+
+            // Jika Qty berubah pada penjualan Keluar komersial dan Admin 2 tidak mengubah harga secara manual, sinkronkan skema Grosir/Reguler 1 DO
+            let qtyBerubah = Math.abs(qty - prevQtyMentah) > 0.001;
+            let hargaDiubahManual = Math.abs(hs - prevHargaMentah) > 0.001;
+            if (qtyBerubah && !masukSub && mentahEditingRow.kategori === 'JUAL' && typeof window.sinkronHargaUlangDO === 'function') {
+                try {
+                    let rowForSync = Object.assign({}, mentahEditingRow.raw || {}, payload, { id: id });
+                    let syncRes = await window.sinkronHargaUlangDO(rowForSync, {
+                        pinHeader: (typeof currentLoggedPin !== 'undefined' && currentLoggedPin) ? currentLoggedPin : '1234',
+                        skipRowPriceUpdateForId: hargaDiubahManual ? id : null
+                    });
+                    if (syncRes && Array.isArray(syncRes.updatedRows) && syncRes.updatedRows.length > 0) {
+                        syncRes.updatedRows.forEach(upd => {
+                            let dm = (typeof dataMentahGlobal !== 'undefined' && Array.isArray(dataMentahGlobal)) ? dataMentahGlobal.find(x => x.source === 'transaksi_pakan' && x.id == upd.id) : null;
+                            if (dm) {
+                                dm.harga_satuan = upd.harga_satuan;
+                                dm.total_nilai = (Number(dm.qty) || 0) * upd.harga_satuan;
+                                if (dm.raw) { dm.raw.harga_satuan = upd.harga_satuan; dm.raw.tier_harga = upd.tier_harga; }
+                            }
+                        });
+                        syncInfoMentah = `\n\n💰 Skema harga DO otomatis disinkronkan ke ${syncRes.isGrosirTarget ? 'GROSIR' : 'REGULER'} (${syncRes.updatedCount} item).`;
+                    }
+                } catch (eSyncM) {
+                    console.warn("Gagal sinkron harga ulang DO dari Data Mentah:", eSyncM);
+                }
+            }
+
+            mentahEditingRow.total_nilai = (mentahEditingRow.kategori === 'MASUK' && masukSub !== 'RETUR' && mentahEditingRow.harga_satuan <= 0)
                 ? (qty * (mentahEditingRow.hpp_satuan || 0))
-                : (qty * payload.harga_satuan);
+                : (qty * mentahEditingRow.harga_satuan);
             if (mentahEditingRow.raw) Object.assign(mentahEditingRow.raw, payload);
             mentahEditingRow.audit = auditDataMentahPakan(mentahEditingRow.raw || Object.assign({}, mentahEditingRow, payload), mentahEditingRow.kategori);
         } else {
@@ -3151,7 +3181,7 @@ async function simpanKoreksiMentah() {
 
         tutupModalKoreksiMentah();
         renderDataMentah();
-        alert(`Sukses mengoreksi transaksi #${id}! Perubahan langsung tersinkron ke Supabase.`);
+        alert(`Sukses mengoreksi transaksi #${id}! Perubahan langsung tersinkron ke Supabase.` + syncInfoMentah);
     } catch (err) {
         console.error("Gagal simpan koreksi:", err);
         alert("Gagal menyimpan koreksi: " + err.message);

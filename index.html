@@ -2338,7 +2338,8 @@
                     <label id="label-relasi">Nama Relasi / Tujuan</label>
                     <div id="wrapper-relasi" class="autocomplete-wrapper">
                         <input type="text" id="relasi" placeholder="Cari nama..." autocomplete="off"
-                            oninput="tampilkanSaran(this, 'saran-relasi-gudang', true)">
+                            oninput="tampilkanSaran(this, 'saran-relasi-gudang', true); if (typeof cekPanelReturKonsumen === 'function') cekPanelReturKonsumen(); if (typeof updateLivePricingDisplay === 'function') updateLivePricingDisplay();"
+                            onchange="if (typeof cekPanelReturKonsumen === 'function') cekPanelReturKonsumen(); if (typeof updateLivePricingDisplay === 'function') updateLivePricingDisplay();">
                         <div id="saran-relasi-gudang" class="autocomplete-items hidden"></div>
                     </div>
                     <select id="relasi_kandang" class="hidden">
@@ -2349,6 +2350,36 @@
                         <option value="Bunting">Bunting</option>
                         <option value="Pedet">Pedet</option>
                     </select>
+                </div>
+
+                <!-- PANEL RETUR KONSUMEN (OTOMATIS MUNCUL SAAT STATUS MASUK + RELASI KONSUMEN) -->
+                <div id="container-retur-do" class="hidden"
+                    style="margin-top: 10px; margin-bottom: 12px; background: #fffbeb; border: 1.5px solid #fcd34d; border-radius: 10px; padding: 12px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                        <label style="font-size:12px; font-weight:800; color:#92400e; margin:0; display:flex; align-items:center; gap:5px;">
+                            <span class="material-symbols-outlined" style="font-size:16px;">assignment_return</span>
+                            Retur Pengambilan Konsumen (DO Asal)
+                        </label>
+                        <button type="button" onclick="muatDaftarReturDOKonsumen(true)"
+                            style="background:#fef3c7; color:#92400e; border:1px solid #f59e0b; border-radius:6px; padding:3px 8px; font-size:10px; font-weight:700; cursor:pointer;">
+                            Refresh DO
+                        </button>
+                    </div>
+                    <select id="retur-do-select" onchange="onPilihReturDOChange()"
+                        style="width:100%; padding:9px; border-radius:8px; border:1px solid #f59e0b; font-size:12px; background:#fff; margin-bottom:8px;">
+                        <option value="">-- Pilih DO yang Diretur --</option>
+                    </select>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                        <label style="flex:1; min-width:140px; display:flex; align-items:flex-start; gap:6px; font-size:11px; color:#78350f; background:#fff; padding:7px 8px; border-radius:8px; border:1px solid #fde68a; cursor:pointer; margin:0;">
+                            <input type="radio" id="retur-sifat-kurangi" name="retur_sifat" value="kurangi" checked onchange="renderPreviewReturDO()" style="width:16px; height:16px; margin-top:1px;">
+                            <span><b>Kurangi Order</b><br><small style="color:#92400e;">Hitung ulang syarat 500 Kg DO asal</small></span>
+                        </label>
+                        <label style="flex:1; min-width:140px; display:flex; align-items:flex-start; gap:6px; font-size:11px; color:#78350f; background:#fff; padding:7px 8px; border-radius:8px; border:1px solid #fde68a; cursor:pointer; margin:0;">
+                            <input type="radio" id="retur-sifat-tukar" name="retur_sifat" value="tukar" onchange="renderPreviewReturDO()" style="width:16px; height:16px; margin-top:1px;">
+                            <span><b>Tukar / Salah Kirim</b><br><small style="color:#92400e;">Grosir DO asal tetap dipertahankan</small></span>
+                        </label>
+                    </div>
+                    <div id="retur-do-preview" style="font-size:11px; color:#78350f; line-height:1.45;"></div>
                 </div>
 
                 <div class="form-row">
@@ -2398,6 +2429,22 @@
                     <span class="material-symbols-outlined" style="font-size:16px;">list_alt</span> Daftar Pakan
                 </label>
                 <div id="dashboard-kandang-container" class="hidden" style="display:none !important;">
+                </div>
+                <div id="banner-akumulasi-grosir" class="hidden"
+                    style="margin:10px 0 12px 0; padding:10px 12px; border-radius:10px; border:1.5px solid #fcd34d; background:#fffbeb; font-size:11.5px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <span id="banner-akumulasi-text" style="font-weight:800; color:#92400e;">Akumulasi Syarat Grosir: 0 / 500 Kg</span>
+                        <span id="banner-akumulasi-badge" style="font-size:10px; font-weight:800; padding:2px 8px; border-radius:12px; background:#fef3c7; color:#b45309;">REGULER</span>
+                    </div>
+                    <div style="width:100%; height:6px; background:#fde68a; border-radius:99px; overflow:hidden; margin-top:6px;">
+                        <div id="banner-akumulasi-bar" style="width:0%; height:100%; background:#f59e0b; transition:width 0.2s ease;"></div>
+                    </div>
+                    <div id="wrap-override-grosir" class="hidden" style="margin-top:8px; padding-top:7px; border-top:1px dashed #fcd34d;">
+                        <label style="display:flex; align-items:center; gap:7px; cursor:pointer; margin:0; font-size:11px; font-weight:700; color:#1e3a8a;">
+                            <input type="checkbox" id="chk-override-grosir" onchange="if (typeof updateLivePricingDisplay === 'function') updateLivePricingDisplay();" style="width:17px; height:17px; margin:0;">
+                            <span>Override Harga Grosir (Khusus Admin / Kebijakan Khusus)</span>
+                        </label>
+                    </div>
                 </div>
                 <div id="product-list">
                     <div class="loader">Memuat data...</div>
@@ -5797,7 +5844,9 @@
                                 style="width: 50%; background:#f9f9f9; padding:8px; font-size:9px; border:0.5px solid #000; height:fit-content; color:#000000;">
                                 <b>Catatan:</b><br>
                                 Diskon berlaku hanya pada tanggal penerbitan invoice dan tidak berlaku untuk transaksi
-                                pada tanggal berikutnya.<br><br>
+                                pada tanggal berikutnya.<br>
+                                Harga Grosir berlaku untuk pengambilan minimal 500 kg dalam 1 DO; di bawah 500 kg
+                                berlaku Harga Reguler.<br><br>
                                 Pembayaran ditransfer ke:<br>
                                 - <b>BCA: 1374444550</b><br>
                                 - <b>BNI: 1328167257</b><br>
@@ -9649,12 +9698,18 @@
                     let pendingDompetItems = [];
                     let totalKgBongkar = 0;
                     let isInternalNonJual = isInternalMutasiAtauGilingPayload(cabangStr, pl);
+                    let isReturKonsumen = (pl.status === "Masuk" && !isInternalNonJual && Boolean(pl.kode_do_asal || (pl.returMeta && pl.returMeta.kode_do_asal)));
 
                     for (let pakanName in pl.items) {
                         let itemQty = pl.items[pakanName];
                         let detail = pl.detail_items ? pl.detail_items[pakanName] : null;
                         let harga_jual_sistem = detail ? (Number(detail.harga) || 0) : 0;
-                        let harga = (pl.status === "Keluar" && !isInternalNonJual) ? harga_jual_sistem : 0;
+                        let harga = 0;
+                        if (pl.status === "Keluar" && !isInternalNonJual) {
+                            harga = harga_jual_sistem;
+                        } else if (isReturKonsumen && harga_jual_sistem > 0) {
+                            harga = harga_jual_sistem;
+                        }
                         let hppSatVal = (pl.status === "Masuk" && detail && Number(detail.hpp_satuan) > 0) ? Number(detail.hpp_satuan) : 0;
                         let satuan = detail ? (detail.satuan || 'Kg') : 'Kg';
 
@@ -9684,7 +9739,10 @@
                             po_id: pl.po_id || null,
                             target_batch_id: detail && detail.target_batch_id ? detail.target_batch_id : null,
                             armada: targetArmada || null,
-                            trip_id: createdTripId || null
+                            trip_id: createdTripId || null,
+                            kode_do: (pl.status === "Keluar" && !isInternalNonJual) ? (pl.kode_do || null) : null,
+                            kode_do_asal: isReturKonsumen ? (pl.kode_do_asal || (pl.returMeta && pl.returMeta.kode_do_asal) || null) : null,
+                            tier_harga: detail && detail.tier ? detail.tier : null
                         };
                         if (hppSatVal > 0) rowObj.hpp_satuan = hppSatVal;
                         supabaseRows.push(rowObj);
@@ -9841,6 +9899,38 @@
                     return { supabaseRows, cashflowRows, pendingDompetItems };
                 }
 
+                async function terapkanGugurGrosirDOAsal(returMeta, tglRetur) {
+                    if (!returMeta || !returMeta.gugurGrosir || !Array.isArray(returMeta.upgradeItems) || returMeta.upgradeItems.length === 0) return;
+                    let pinHeader = (typeof currentLoggedPin !== 'undefined' && currentLoggedPin) ? currentLoggedPin : '1234';
+                    let tglLabel = tglRetur || new Date().toISOString().split('T')[0];
+
+                    for (let upg of returMeta.upgradeItems) {
+                        if (!upg || !upg.id) continue;
+                        let catLama = String(upg.catatanLama || '').trim();
+                        let tagGugur = `[Grosir Gugur->Reguler krn Retur ${tglLabel}]`;
+                        let catBaru = catLama.includes('[Grosir Gugur') ? catLama : (catLama ? `${catLama} ${tagGugur}` : tagGugur);
+                        let resUpd = await fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?id=eq.${upg.id}`, {
+                            method: 'PATCH',
+                            headers: {
+                                'apikey': SUPA_ANON_KEY,
+                                'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                                'Content-Type': 'application/json',
+                                'Prefer': 'return=minimal',
+                                'x-pin-karyawan': pinHeader
+                            },
+                            body: JSON.stringify({
+                                harga_satuan: upg.hargaBaru,
+                                tier_harga: 'REGULER',
+                                catatan: catBaru
+                            })
+                        });
+                        if (!resUpd.ok) {
+                            let errTxt = await resUpd.text().catch(() => '');
+                            throw new Error(`Gagal update harga DO asal #${upg.id}: ${errTxt}`);
+                        }
+                    }
+                }
+
                 async function prosesSatuPayloadAntrean(pl, saveQueueState, badge, signal) {
                     let cabangStr = (typeof getCabangKodeFromLokasi === 'function')
                         ? getCabangKodeFromLokasi(pl.lokasi)
@@ -9918,6 +10008,11 @@
                             pl.pakanSynced = true;
                             saveQueueState();
                             await cekUpdateStatusPOLinked([pl]);
+                            if (pl.returMeta && pl.returMeta.gugurGrosir && !pl.returUpgradeSynced) {
+                                await terapkanGugurGrosirDOAsal(pl.returMeta, pl.tanggal);
+                                pl.returUpgradeSynced = true;
+                                saveQueueState();
+                            }
                             if (typeof broadcastRealtimeUpdate === 'function') {
                                 broadcastRealtimeUpdate(pl);
                             }
@@ -9929,6 +10024,11 @@
                                 pl.pakanSynced = true;
                                 saveQueueState();
                                 await cekUpdateStatusPOLinked([pl]);
+                                if (pl.returMeta && pl.returMeta.gugurGrosir && !pl.returUpgradeSynced) {
+                                    await terapkanGugurGrosirDOAsal(pl.returMeta, pl.tanggal);
+                                    pl.returUpgradeSynced = true;
+                                    saveQueueState();
+                                }
                             } else {
                                 let jamDup = ver.existingRow && ver.existingRow.waktu_input
                                     ? new Date(ver.existingRow.waktu_input).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
@@ -10339,6 +10439,9 @@
                         } catch (ePing) { }
 
                         aturAksesMenu(user.role);
+                        if (typeof updateLivePricingDisplay === 'function') {
+                            updateLivePricingDisplay();
+                        }
                         if (typeof prefetchTransaksiHarian === 'function') {
                             prefetchTransaksiHarian(new Date().toISOString().split('T')[0]);
                         }
@@ -10804,6 +10907,9 @@
                         el.style.borderColor = "#DBE4C9";
                         el.style.backgroundColor = "#fff";
                     }
+
+                    if (typeof updateLivePricingDisplay === 'function') updateLivePricingDisplay();
+                    if (typeof renderPreviewReturDO === 'function') renderPreviewReturDO();
                 }
 
                 function hapusPendingData(timestamp) {
@@ -14708,8 +14814,7 @@
                         itemInvoiceTerpilih.forEach(it => {
                             // FIX: Pakai tglText yang formatnya dd/MM/yyyy (4 digit tahun)
                             if (!it.isSisa && it.tgl === tglText) {
-                                let pakanLower = String(it.pakan).trim().toLowerCase();
-                                if (pakanLower.includes("mako") || pakanLower.includes("meal mix") || pakanLower.includes("kopra")) {
+                                if (typeof isPakanDiskonCash === 'function' ? isPakanDiskonCash(it.pakan) : (String(it.pakan).toLowerCase().includes("mako") || String(it.pakan).toLowerCase().includes("meal mix") || String(it.pakan).toLowerCase().includes("kopra"))) {
                                     totalQtyDiskon += (parseFloat(it.qty) || 0);
                                 }
                             }
@@ -14743,10 +14848,13 @@
                         itemInvoiceTerpilih.forEach(it => {
                             if (!it.isPotongan && !it.isSisa) {
                                 let qty = parseFloat(it.qty) || 1;
-                                if (!it.hargaSatuan && window.currentItems && window.currentItems.length > 0) {
-                                    let matchPakan = window.currentItems.find(x => x.nama.toLowerCase() === it.pakan.toLowerCase());
+                                if (!it.hargaSatuan) {
+                                    let matchPakan = typeof getMasterPakanInfo === 'function'
+                                        ? getMasterPakanInfo(it.pakan)
+                                        : ((window.currentItems || []).find(x => x.nama.toLowerCase() === it.pakan.toLowerCase()));
                                     if (matchPakan && matchPakan.harga > 0) {
-                                        feedSubtotal += matchPakan.harga * qty;
+                                        let fallbackHarga = (Number(matchPakan.harga_grosir) > 0 && qty >= (window.GROSIR_MIN_KG || 500)) ? matchPakan.harga_grosir : matchPakan.harga;
+                                        feedSubtotal += fallbackHarga * qty;
                                     } else {
                                         feedSubtotal += it.nominal;
                                     }
@@ -14788,13 +14896,16 @@
                             groupedItems[it.tgl].pakanItems.push(it);
 
                             let dynamicNominal = it.nominal;
-                            if (!it.hargaSatuan && window.currentItems && window.currentItems.length > 0) {
-                                let matchPakan = window.currentItems.find(x => x.nama.toLowerCase() === it.pakan.toLowerCase());
+                            if (!it.hargaSatuan) {
+                                let matchPakan = typeof getMasterPakanInfo === 'function'
+                                    ? getMasterPakanInfo(it.pakan)
+                                    : ((window.currentItems || []).find(x => x.nama.toLowerCase() === it.pakan.toLowerCase()));
                                 if (matchPakan && matchPakan.harga > 0) {
                                     let qty = parseFloat(it.qty) || 1;
-                                    dynamicNominal = matchPakan.harga * qty;
+                                    let fallbackHarga = (Number(matchPakan.harga_grosir) > 0 && qty >= (window.GROSIR_MIN_KG || 500)) ? matchPakan.harga_grosir : matchPakan.harga;
+                                    dynamicNominal = fallbackHarga * qty;
                                     it.nominal = dynamicNominal;
-                                    it.hargaSatuan = matchPakan.harga;
+                                    it.hargaSatuan = fallbackHarga;
                                 }
                             }
                             groupedItems[it.tgl].totalAsli += dynamicNominal;
@@ -14806,9 +14917,25 @@
                     let uniqueTgls = [...new Set(itemInvoiceTerpilih.map(it => it.tgl))];
 
                     let allTrs = [];
+                    const formatNamaPakanInvoice = (namaPakan, hargaSatuanVal, tglIso) => {
+                        const baseNama = String(namaPakan || '');
+                        if (!tglIso || tglIso < '2026-12-05' || baseNama.toLowerCase().includes('ongkir')) {
+                            return baseNama;
+                        }
+                        const info = typeof getMasterPakanInfo === 'function' ? getMasterPakanInfo(baseNama) : null;
+                        if (!info || Number(info.harga_grosir || 0) <= 0) return baseNama;
+                        const hBulat = Math.round(Number(hargaSatuanVal || 0));
+                        if (hBulat === Math.round(Number(info.harga_grosir))) return `${baseNama} (Grosir)`;
+                        if (hBulat === Math.round(Number(info.harga || 0))) return `${baseNama} (Reguler)`;
+                        return baseNama;
+                    };
+
                     uniqueTgls.forEach(tgl => {
                         let group = groupedItems[tgl];
                         if (group.pakanItems.length === 0 && group.potonganItems.length === 0) return;
+
+                        let pTgl = String(tgl || '').split('/');
+                        let tglIso = pTgl.length === 3 ? `${pTgl[2]}-${pTgl[1]}-${pTgl[0]}` : '';
 
                         let sisaBersih = group.totalAsli - group.totalPotongan;
                         subtotal += sisaBersih;
@@ -14820,7 +14947,8 @@
                                 if (it.pakan.toLowerCase().includes('ongkir')) {
                                     return `(${it.pakan} Rp ${nf.format(harga)})`;
                                 }
-                                return `(${it.pakan} ${it.qty}${safeSatuan} x @${nf.format(harga)})`;
+                                let namaTampil = formatNamaPakanInvoice(it.pakan, harga, tglIso);
+                                return `(${namaTampil} ${it.qty}${safeSatuan} x @${nf.format(harga)})`;
                             });
                             let deskripsi = rincianArr.join(" + ");
 
@@ -14849,10 +14977,11 @@
                             group.pakanItems.forEach(it => {
                                 let harga = it.hargaSatuan > 0 ? it.hargaSatuan : (it.nominal / (it.qty || 1));
                                 let safeSatuan = it.satuan || (it.pakan.toLowerCase().includes('ongkir') ? 'Rit' : 'Kg');
+                                let namaTampil = formatNamaPakanInvoice(it.pakan, harga, tglIso);
                                 allTrs.push(`<tr style="page-break-inside: avoid; break-inside: avoid; font-size:${fSize}; line-height:${lHeight}; color:#000000; font-weight:500;">
                                 <td style="padding:${pad}; border:0.5px solid #000; text-align:center;">${barisIndex++}</td>
                                 <td style="padding:${pad}; border:0.5px solid #000; text-align:center;">${tgl}</td>
-                                <td style="padding:${pad}; border:0.5px solid #000; text-align:left;">${it.pakan}</td>
+                                <td style="padding:${pad}; border:0.5px solid #000; text-align:left;">${namaTampil}</td>
                                 <td style="padding:${pad}; border:0.5px solid #000; text-align:right;">${nf.format(it.qty)}</td>
                                 <td style="padding:${pad}; border:0.5px solid #000; text-align:center;">${safeSatuan}</td>
                                 <td style="padding:${pad}; border:0.5px solid #000; text-align:right;">${nf.format(harga)}</td>
@@ -15104,6 +15233,235 @@
                     gantiLokasi();
                 }
 
+                // ==========================================
+                // MESIN KLASIFIKASI HARGA PAKAN (GROSIR >= 500 KG vs REGULER)
+                // ==========================================
+                window.GROSIR_MIN_KG = 500;
+                window.allMasterPakan = window.allMasterPakan || [];
+
+                (function initCachedAllMasterPakan() {
+                    try {
+                        let cachedAll = localStorage.getItem('master_pakan_all_v2');
+                        if (cachedAll) {
+                            let parsed = JSON.parse(cachedAll);
+                            if (Array.isArray(parsed)) window.allMasterPakan = parsed;
+                        }
+                    } catch (e) { }
+                })();
+
+                function normalizeMasterPakanRow(p) {
+                    if (!p) return null;
+                    return {
+                        id: p.id,
+                        nama: p.jenis_pakan || p.nama || '',
+                        alias: p.alias || '',
+                        harga: Number(p.harga_jual !== undefined ? p.harga_jual : p.harga) || 0,
+                        harga_grosir: Number(p.harga_grosir) || 0,
+                        ikut_akumulasi_grosir: Boolean(p.ikut_akumulasi_grosir),
+                        dapat_diskon_cash: Boolean(p.dapat_diskon_cash),
+                        satuan: p.satuan || 'Kg',
+                        kemasan: Number(p.kemasan) || 0,
+                        singkatan: p.singkatan_pakan || p.singkatan || '',
+                        lokasi_aktif: p.lokasi_aktif || 'ALL'
+                    };
+                }
+
+                async function ensureAllMasterPakanLoaded(forceRefresh = false) {
+                    if (!forceRefresh && Array.isArray(window.allMasterPakan) && window.allMasterPakan.length > 0) {
+                        return window.allMasterPakan;
+                    }
+                    if (!navigator.onLine) return window.allMasterPakan || [];
+                    try {
+                        let res = await fetch(`${SUPA_URL}/rest/v1/master_pakan?select=*`, {
+                            headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+                        });
+                        if (res.ok) {
+                            let rows = await res.json();
+                            if (Array.isArray(rows)) {
+                                window.allMasterPakan = rows.map(normalizeMasterPakanRow).filter(Boolean);
+                                try { localStorage.setItem('master_pakan_all_v2', JSON.stringify(window.allMasterPakan)); } catch (e) { }
+                            }
+                        }
+                    } catch (e) {
+                        console.warn("Gagal muat allMasterPakan:", e);
+                    }
+                    return window.allMasterPakan || [];
+                }
+                window.ensureAllMasterPakanLoaded = ensureAllMasterPakanLoaded;
+
+                function getMasterPakanInfo(pakanName) {
+                    let key = String(pakanName || '').trim().toLowerCase();
+                    if (!key) return null;
+                    if (typeof currentItems !== 'undefined' && Array.isArray(currentItems)) {
+                        let mCur = currentItems.find(x => x && String(x.nama || '').trim().toLowerCase() === key);
+                        if (mCur) return mCur;
+                    }
+                    if (Array.isArray(window.allMasterPakan)) {
+                        let mAll = window.allMasterPakan.find(x => x && String(x.nama || '').trim().toLowerCase() === key);
+                        if (mAll) return mAll;
+                    }
+                    return null;
+                }
+                window.getMasterPakanInfo = getMasterPakanInfo;
+
+                function isPakanDiskonCash(pakanName) {
+                    let info = getMasterPakanInfo(pakanName);
+                    if (info && typeof info.dapat_diskon_cash === 'boolean') {
+                        return info.dapat_diskon_cash;
+                    }
+                    let low = String(pakanName || '').trim().toLowerCase();
+                    return low.includes('mako') || low.includes('mix feed') || low.includes('meal mix') ||
+                        low.includes('kopra') || low.includes('mix calf') || low.includes('kfzs') || low.includes('pellet s-22');
+                }
+                window.isPakanDiskonCash = isPakanDiskonCash;
+
+                function getKategoriRelasiMaster(relasiName) {
+                    let key = String(relasiName || '').trim().toLowerCase();
+                    if (!key || typeof globalRelasi === 'undefined' || !Array.isArray(globalRelasi)) return '';
+                    let match = globalRelasi.find(r => String(r.nama || '').trim().toLowerCase() === key);
+                    return match && match.kategori ? String(match.kategori).trim().toLowerCase() : '';
+                }
+
+                function isRelasiKonsumenKomersial(relasiName, lokasiOrCabang = '') {
+                    let val = String(relasiName || '').trim();
+                    let rLow = val.toLowerCase();
+                    if (!rLow) return false;
+                    let locLow = String(lokasiOrCabang || '').trim().toLowerCase();
+                    if (locLow === '/kandang' || locLow === '/spn_kandang' || locLow.includes('kandang')) return false;
+
+                    let kat = getKategoriRelasiMaster(val);
+                    if (kat === 'konsumen' || kat === 'peternak' || kat === 'mitra') return true;
+                    if (kat === 'supplier' || kat === 'mutasi') return false;
+
+                    let kelompokSapi = ['kapalang', 'dewasa', 'jantan', 'pedet', 'kerbau', 'bunting', 'bx', 'domba', 'kambing', 'sapi campur'];
+                    let internalNames = ['kandang', 'kandang pm', 'kandang spn', 'kandang rph', 'spn', 'pm', 'rph', 'pembibitan', 'cibulakan', 'gudang', 'gudang pm', 'gudang spn', 'gudang rph', 'mutasi', 'rd', 'rl', 'darbun', 'laktasi'];
+                    if (kelompokSapi.includes(rLow) || internalNames.includes(rLow)) return false;
+                    if (rLow.startsWith('koreksi') || rLow.includes('mutasi') || /\b(rl|rd)\b/i.test(val) || rLow.includes('giling')) return false;
+                    return kat === 'umum';
+                }
+                window.isRelasiKonsumenKomersial = isRelasiKonsumenKomersial;
+
+                function hitungSkemaHargaDO(itemsMap, options = {}) {
+                    let minKg = Number(options.minKg) || window.GROSIR_MIN_KG || 500;
+                    let forceGrosir = Boolean(options.forceGrosir);
+                    let isKomersial = options.isKomersial !== false;
+
+                    let totalAkumulasiKg = 0;
+                    let itemDetails = {};
+
+                    for (let pakanName in (itemsMap || {})) {
+                        if (String(pakanName || '').toLowerCase().includes('ongkir')) continue;
+                        let qty = parseFloat(itemsMap[pakanName]) || 0;
+                        if (qty <= 0) continue;
+
+                        let info = getMasterPakanInfo(pakanName);
+                        let ikutAkumulasi = Boolean(info && info.ikut_akumulasi_grosir);
+                        if (ikutAkumulasi) totalAkumulasiKg += qty;
+                    }
+
+                    let isGrosirAktif = isKomersial && (forceGrosir || totalAkumulasiKg >= minKg);
+                    let totalTagihanPakan = 0;
+
+                    for (let pakanName in (itemsMap || {})) {
+                        if (String(pakanName || '').toLowerCase().includes('ongkir')) continue;
+                        let qty = parseFloat(itemsMap[pakanName]) || 0;
+                        if (qty <= 0) continue;
+
+                        let info = getMasterPakanInfo(pakanName);
+                        let hargaReguler = info ? (Number(info.harga) || 0) : 0;
+                        let hargaGrosir = info ? (Number(info.harga_grosir) || 0) : 0;
+                        let hasTier = hargaGrosir > 0;
+                        let ikutAkumulasi = Boolean(info && info.ikut_akumulasi_grosir);
+                        let satuan = info ? (info.satuan || 'Kg') : 'Kg';
+                        let kemasan = info ? (Number(info.kemasan) || 0) : 0;
+
+                        let harga = 0;
+                        let tier = 'NON_JUAL';
+                        if (isKomersial) {
+                            if (hasTier) {
+                                harga = isGrosirAktif ? hargaGrosir : hargaReguler;
+                                tier = isGrosirAktif ? 'GROSIR' : 'REGULER';
+                            } else {
+                                harga = hargaReguler;
+                                tier = 'TUNGGAL';
+                            }
+                        }
+
+                        let subtotal = qty * harga;
+                        totalTagihanPakan += subtotal;
+                        itemDetails[pakanName] = {
+                            qty,
+                            harga,
+                            hargaReguler,
+                            hargaGrosir,
+                            hasTier,
+                            ikutAkumulasi,
+                            tier,
+                            satuan,
+                            kemasan,
+                            subtotal
+                        };
+                    }
+
+                    return {
+                        minKg,
+                        totalAkumulasiKg,
+                        kurangKg: Math.max(0, minKg - totalAkumulasiKg),
+                        isGrosirAktif,
+                        forceGrosir,
+                        isKomersial,
+                        totalTagihanPakan,
+                        itemDetails
+                    };
+                }
+                window.hitungSkemaHargaDO = hitungSkemaHargaDO;
+
+                function formatHargaKemasanText(item, activeTier = null) {
+                    if (!item) return '';
+                    let nf = new Intl.NumberFormat('id-ID');
+                    let kemasan = Number(item.kemasan) || 0;
+                    let satuan = String(item.satuan || 'Kg');
+                    let namaLow = String(item.nama || '').toLowerCase();
+                    let unitLabel = kemasan > 0
+                        ? ((satuan.toLowerCase() === 'ltr' || namaLow.includes('bio smart')) ? 'Jirigen' : 'Karung')
+                        : satuan;
+                    let mult = kemasan > 0 ? kemasan : 1;
+
+                    let regUnit = (Number(item.harga) || 0) * mult;
+                    let groUnit = (Number(item.harga_grosir) || 0) * mult;
+
+                    let formatRingkas = (nominal) => {
+                        if (nominal >= 1000 && nominal % 1000 === 0) {
+                            return nf.format(nominal / 1000) + 'rb';
+                        }
+                        return 'Rp ' + nf.format(nominal);
+                    };
+
+                    if (groUnit > 0) {
+                        let regStyle = activeTier === 'REGULER'
+                            ? 'background:#d97706; color:#ffffff; font-weight:800; box-shadow:0 1px 2px rgba(217,119,6,0.28);'
+                            : (activeTier === 'GROSIR'
+                                ? 'color:#94a3b8; font-weight:600; text-decoration:line-through;'
+                                : 'color:#64748b; font-weight:600;');
+                        let groStyle = activeTier === 'GROSIR'
+                            ? 'background:#16a34a; color:#ffffff; font-weight:800; box-shadow:0 1px 2px rgba(22,163,74,0.28);'
+                            : 'color:#64748b; font-weight:600;';
+                        return `<div style="display:inline-flex; flex-wrap:wrap; align-items:center; gap:5px; margin-bottom:2px;">
+                            <div style="display:inline-flex; align-items:center; background:#f1f5f9; border:1px solid #cbd5e1; border-radius:999px; padding:2px; gap:2px; line-height:1.15;">
+                                <span style="font-size:10.5px; padding:2px 7px; border-radius:999px; ${regStyle}">Reg ${formatRingkas(regUnit)}</span>
+                                <span style="font-size:10.5px; padding:2px 7px; border-radius:999px; ${groStyle}">Gro ${formatRingkas(groUnit)}</span>
+                            </div>
+                            <span style="font-size:10.5px; color:#64748b; font-weight:700;">/${unitLabel}</span>
+                        </div>`;
+                    }
+
+                    if (regUnit <= 0) return '';
+                    let badgePenggenap = item.ikut_akumulasi_grosir
+                        ? ` <span style="font-size:10px; color:#2563eb; font-weight:700;">• Hitung 500Kg</span>`
+                        : '';
+                    return `<div style="width:100%; margin-bottom:2px;">Rp ${nf.format(regUnit)} / ${unitLabel}${badgePenggenap}</div>`;
+                }
+
                 function gantiLokasi() {
                     let lokasi = getLokasiAktif();
                     let inputRelasi = document.getElementById('wrapper-relasi');
@@ -15127,7 +15485,8 @@
 
                     cekStatusSJ();
 
-                    let cachedData = localStorage.getItem('pakan_data_' + lokasi);
+                    let cacheKeyV2 = 'pakan_data_v2_' + lokasi;
+                    let cachedData = localStorage.getItem(cacheKeyV2);
                     if (cachedData) {
                         try {
                             let parsed = JSON.parse(cachedData);
@@ -15139,10 +15498,11 @@
                             } else { throw new Error("Invalid format"); }
                         } catch (e) {
                             console.log("Cache pakan korup, menghapus cache...");
-                            localStorage.removeItem('pakan_data_' + lokasi);
+                            localStorage.removeItem(cacheKeyV2);
                             document.getElementById('product-list').innerHTML = '<div class="loader">Membutuhkan koneksi internet...</div>';
                         }
                     } else {
+                        localStorage.removeItem('pakan_data_' + lokasi);
                         document.getElementById('product-list').innerHTML = '<div class="loader">Membutuhkan koneksi internet...</div>';
                     }
 
@@ -15159,13 +15519,20 @@
                         })
                             .then(res => res.json())
                             .then(data => {
-                                // FILTER: Sembunyikan pakan jika lokasi_aktif-nya diisi tulisan 'HIDDEN'
-                                let pakanTersedia = data.filter(p =>
-                                    p.lokasi_aktif !== 'HIDDEN' &&
-                                    (!p.lokasi_aktif ||
-                                        p.lokasi_aktif === 'ALL' ||
-                                        p.lokasi_aktif.includes(cabangSaatIni))
-                                );
+                                if (!Array.isArray(data)) throw new Error("Format master_pakan tidak valid");
+
+                                window.allMasterPakan = data.map(normalizeMasterPakanRow).filter(Boolean);
+                                try { localStorage.setItem('master_pakan_all_v2', JSON.stringify(window.allMasterPakan)); } catch (e) { }
+
+                                // FILTER: Sembunyikan pakan jika lokasi_aktif-nya diisi tulisan 'HIDDEN' (case-insensitive)
+                                let pakanTersedia = data.filter(p => {
+                                    let lokAktif = String(p.lokasi_aktif || '').trim();
+                                    let lokUpper = lokAktif.toUpperCase();
+                                    return lokUpper !== 'HIDDEN' &&
+                                        (!lokAktif ||
+                                            lokUpper === 'ALL' ||
+                                            lokUpper.includes(cabangSaatIni.toUpperCase()));
+                                });
 
                                 if (typeof syncMasterPakanSingkatanMap === 'function') {
                                     syncMasterPakanSingkatanMap(data);
@@ -15173,25 +15540,20 @@
 
                                 let formattedData = {
                                     status: 'success',
-                                    data: pakanTersedia.map(p => ({
-                                        id: p.id, // Ambil ID-nya dari Supabase
-                                        nama: p.jenis_pakan,
-                                        harga: p.harga_jual || 0,
-                                        satuan: p.satuan || 'Kg',
-                                        kemasan: p.kemasan || 0,
-                                        singkatan: p.singkatan_pakan || ''
-                                    }))
+                                    data: pakanTersedia.map(normalizeMasterPakanRow).filter(Boolean)
                                 };
 
-                                // URUTKAN BERDASARKAN ID (Dari terkecil ke terbesar), bukan Abjad lagi!
+                                // URUTKAN BERDASARKAN ID (Dari terkecil ke terbesar)
                                 formattedData.data.sort((a, b) => a.id - b.id);
 
-                                localStorage.setItem('pakan_data_' + lokasi, JSON.stringify(formattedData));
+                                localStorage.setItem(cacheKeyV2, JSON.stringify(formattedData));
                                 renderPakan(formattedData);
                             })
                             .catch(e => {
                                 console.log("Gagal fetch master pakan Supabase:", e);
-                                document.getElementById('product-list').innerHTML = '<div class="loader">Gagal mengambil data dari server</div>';
+                                if (!cachedData) {
+                                    document.getElementById('product-list').innerHTML = '<div class="loader">Gagal mengambil data dari server</div>';
+                                }
                             });
                     }
 
@@ -15358,9 +15720,17 @@
                             <span class="material-symbols-outlined" style="font-size:12px;">history</span> Sisa: ${new Intl.NumberFormat('id-ID').format(sisaStok)} Kg
                         </span>`;
 
-                            // 2. Trik Menyusun Elemen Alert & Harga
-                            let textHarga = item.harga > 0 ? `Rp ${formatHarga} / Kg` : ``;
-                            let divHargaStok = `<div class="item-price" style="display:flex; align-items:center; flex-wrap:wrap; margin-top:5px;">${textHarga} ${infoStok}</div>`;
+                            // 2. Trik Menyusun Elemen Alert & Harga (Format Per Karung + Grosir/Reguler)
+                            let textHargaHtml = typeof formatHargaKemasanText === 'function'
+                                ? formatHargaKemasanText(item, null)
+                                : (item.harga > 0 ? `Rp ${formatHarga} / Kg` : ``);
+                            let divHargaStok = `<div class="item-price" style="display:flex; align-items:center; flex-wrap:wrap; margin-top:5px; gap:4px;">
+                                <div id="harga-info-${index}" style="width:100%;">${textHargaHtml}</div>
+                                <div style="display:flex; align-items:center; flex-wrap:wrap; gap:5px; width:100%;">
+                                    ${infoStok}
+                                    <span id="live-subtotal-${index}" style="display:none; font-size:10px; font-weight:800; padding:2px 7px; border-radius:10px;"></span>
+                                </div>
+                            </div>`;
                             let divWarning = `<div id="warn-stok-${index}" style="font-size:9px; color:#c62828; font-weight:bold; display:none; margin-top:5px; padding:4px 8px; background:#ffebee; border-radius:6px; border:1px dashed #ef9a9a; width:fit-content;">⚠️ Melebihi batas sisa stok!</div>`;
                             let autoBlockText = 'Auto FIFO';
                             if (globalDetailStok[item.nama] && globalDetailStok[item.nama].length > 0) {
@@ -15408,8 +15778,437 @@
                             }
                         });
                     }
-                    document.getElementById('product-list').innerHTML = html; setTimeout(cekStatusSJ, 100);
+                    document.getElementById('product-list').innerHTML = html;
+                    if (typeof updateLivePricingDisplay === 'function') updateLivePricingDisplay();
+                    setTimeout(() => { cekStatusSJ(); }, 100);
                 }
+
+                // ==========================================
+                // LIVE BANNER AKUMULASI GROSIR & PANEL RETUR KONSUMEN
+                // ==========================================
+                window._returDOListCache = [];
+                window._returDORelasiLast = '';
+                window._returDOSelected = null;
+
+                function getFormItemsMap() {
+                    let map = {};
+                    if (typeof currentItems !== 'undefined' && Array.isArray(currentItems)) {
+                        currentItems.forEach((item, index) => {
+                            let el = document.getElementById('qty-' + index);
+                            let q = el ? (parseFloat(el.getAttribute('data-total')) || 0) : 0;
+                            if (q > 0) map[item.nama] = q;
+                        });
+                    }
+                    return map;
+                }
+
+                function isFormCommercialSaleMode() {
+                    let statusEl = document.getElementById('status');
+                    let statusVal = statusEl ? statusEl.value : 'Keluar';
+                    if (statusVal !== 'Keluar') return false;
+                    let lokasi = typeof getLokasiAktif === 'function' ? getLokasiAktif() : '/pm';
+                    if (lokasi === '/kandang' || lokasi === '/spn_kandang') return false;
+                    let relEl = document.getElementById('relasi');
+                    let relVal = relEl ? relEl.value.trim() : '';
+                    if (!relVal) return true; // default tampilkan info harga saat belum pilih relasi
+                    let rLow = relVal.toLowerCase();
+                    let isKons = isRelasiKonsumenKomersial(relVal, lokasi);
+                    if (isKons) return true;
+                    let kat = getKategoriRelasiMaster(relVal);
+                    if (kat === 'mutasi') return false;
+                    let nonJualList = ['kandang', 'kandang pm', 'kandang spn', 'kandang rph', 'spn', 'pm', 'rph', 'pembibitan', 'cibulakan', 'gudang', 'gudang pm', 'gudang spn', 'gudang rph', 'mutasi', 'rd', 'rl', 'darbun', 'laktasi', 'kapalang', 'dewasa', 'jantan', 'pedet', 'kerbau', 'bunting', 'bx', 'domba', 'kambing'];
+                    if (nonJualList.includes(rLow) || rLow.includes('mutasi') || /\b(rl|rd)\b/i.test(relVal) || rLow.includes('giling')) return false;
+                    return true;
+                }
+
+                function updateLivePricingDisplay() {
+                    let banner = document.getElementById('banner-akumulasi-grosir');
+                    let itemsMap = getFormItemsMap();
+                    let isKomersial = isFormCommercialSaleMode();
+                    let chkOverride = document.getElementById('chk-override-grosir');
+                    let wrapOverride = document.getElementById('wrap-override-grosir');
+                    let isAdmin = (typeof currentLoggedPin !== 'undefined' && currentLoggedPin === '1234');
+                    let forceGrosir = Boolean(isAdmin && chkOverride && chkOverride.checked);
+
+                    let calc = hitungSkemaHargaDO(itemsMap, { forceGrosir, isKomersial });
+                    let nf = new Intl.NumberFormat('id-ID');
+
+                    if (banner) {
+                        if (!isKomersial) {
+                            banner.classList.add('hidden');
+                        } else {
+                            banner.classList.remove('hidden');
+                            let txtEl = document.getElementById('banner-akumulasi-text');
+                            let bdgEl = document.getElementById('banner-akumulasi-badge');
+                            let barEl = document.getElementById('banner-akumulasi-bar');
+                            let pct = Math.min(100, Math.round((calc.totalAkumulasiKg / calc.minKg) * 100));
+
+                            if (calc.isGrosirAktif) {
+                                banner.style.background = '#f0fdf4';
+                                banner.style.borderColor = '#86efac';
+                                if (txtEl) {
+                                    txtEl.style.color = '#15803d';
+                                    txtEl.innerText = calc.forceGrosir && calc.totalAkumulasiKg < calc.minKg
+                                        ? `Override Grosir Admin Aktif (${nf.format(calc.totalAkumulasiKg)} Kg)`
+                                        : `Syarat Grosir Terpenuhi: ${nf.format(calc.totalAkumulasiKg)} Kg`;
+                                }
+                                if (bdgEl) {
+                                    bdgEl.innerText = 'HARGA GROSIR';
+                                    bdgEl.style.background = '#16a34a';
+                                    bdgEl.style.color = '#ffffff';
+                                }
+                                if (barEl) { barEl.style.width = '100%'; barEl.style.background = '#16a34a'; }
+                            } else {
+                                banner.style.background = '#fffbeb';
+                                banner.style.borderColor = '#fcd34d';
+                                if (txtEl) {
+                                    txtEl.style.color = '#92400e';
+                                    txtEl.innerText = `Syarat Grosir: ${nf.format(calc.totalAkumulasiKg)} / ${nf.format(calc.minKg)} Kg (Kurang ${nf.format(calc.kurangKg)} Kg)`;
+                                }
+                                if (bdgEl) {
+                                    bdgEl.innerText = 'REGULER';
+                                    bdgEl.style.background = '#fef3c7';
+                                    bdgEl.style.color = '#b45309';
+                                }
+                                if (barEl) { barEl.style.width = pct + '%'; barEl.style.background = '#f59e0b'; }
+                            }
+
+                            if (wrapOverride) {
+                                if (isAdmin) wrapOverride.classList.remove('hidden');
+                                else wrapOverride.classList.add('hidden');
+                            }
+                        }
+                    }
+
+                    if (typeof currentItems !== 'undefined' && Array.isArray(currentItems)) {
+                        currentItems.forEach((item, index) => {
+                            let hargaInfoEl = document.getElementById('harga-info-' + index);
+                            let subEl = document.getElementById('live-subtotal-' + index);
+                            let det = calc.itemDetails[item.nama];
+                            let hasTier = Number(item.harga_grosir || 0) > 0;
+                            let activeTier = (hasTier && isKomersial)
+                                ? (calc.isGrosirAktif ? 'GROSIR' : 'REGULER')
+                                : null;
+
+                            if (hargaInfoEl) {
+                                hargaInfoEl.innerHTML = formatHargaKemasanText(item, activeTier);
+                            }
+                            if (subEl) {
+                                if (det && det.qty > 0 && isKomersial && det.harga > 0) {
+                                    subEl.style.display = 'inline-flex';
+                                    if (det.tier === 'GROSIR') {
+                                        subEl.style.background = '#dcfce7';
+                                        subEl.style.color = '#15803d';
+                                        subEl.innerText = `Grosir: Rp ${nf.format(det.subtotal)}`;
+                                    } else if (det.tier === 'REGULER') {
+                                        subEl.style.background = '#fef3c7';
+                                        subEl.style.color = '#b45309';
+                                        subEl.innerText = `Reguler: Rp ${nf.format(det.subtotal)}`;
+                                    } else {
+                                        subEl.style.background = '#e0f2fe';
+                                        subEl.style.color = '#0369a1';
+                                        subEl.innerText = `Rp ${nf.format(det.subtotal)}`;
+                                    }
+                                } else {
+                                    subEl.style.display = 'none';
+                                    subEl.innerText = '';
+                                }
+                            }
+                        });
+                    }
+                }
+                window.updateLivePricingDisplay = updateLivePricingDisplay;
+
+                function cekPanelReturKonsumen() {
+                    let container = document.getElementById('container-retur-do');
+                    if (!container) return;
+                    let statusVal = document.getElementById('status')?.value || 'Keluar';
+                    let lokasi = typeof getLokasiAktif === 'function' ? getLokasiAktif() : '/pm';
+                    let relVal = document.getElementById('relasi')?.value?.trim() || '';
+
+                    if (statusVal !== 'Masuk' || lokasi === '/kandang' || lokasi === '/spn_kandang' || !relVal) {
+                        container.classList.add('hidden');
+                        window._returDOSelected = null;
+                        return;
+                    }
+
+                    let isKons = isRelasiKonsumenKomersial(relVal, lokasi);
+                    if (!isKons) {
+                        container.classList.add('hidden');
+                        window._returDOSelected = null;
+                        return;
+                    }
+
+                    container.classList.remove('hidden');
+                    if (window._returDORelasiLast.toLowerCase() !== relVal.toLowerCase()) {
+                        muatDaftarReturDOKonsumen(false);
+                    }
+                }
+                window.cekPanelReturKonsumen = cekPanelReturKonsumen;
+
+                async function muatDaftarReturDOKonsumen(force = false) {
+                    let relVal = document.getElementById('relasi')?.value?.trim() || '';
+                    let sel = document.getElementById('retur-do-select');
+                    let prevEl = document.getElementById('retur-do-preview');
+                    if (!relVal || !sel) return;
+                    if (!navigator.onLine) {
+                        sel.innerHTML = '<option value="__MANUAL__">Offline - Input Retur Manual</option>';
+                        if (prevEl) prevEl.innerHTML = '<span style="color:#b45309;">Offline: daftar DO tidak bisa ditarik.</span>';
+                        return;
+                    }
+                    if (!force && window._returDORelasiLast.toLowerCase() === relVal.toLowerCase() && window._returDOListCache.length > 0) {
+                        return;
+                    }
+
+                    window._returDORelasiLast = relVal;
+                    sel.innerHTML = '<option value="">Memuat daftar DO konsumen...</option>';
+                    if (prevEl) prevEl.innerHTML = '';
+                    window._returDOSelected = null;
+
+                    try {
+                        await ensureAllMasterPakanLoaded();
+                        let dCut = new Date();
+                        dCut.setDate(dCut.getDate() - 90);
+                        let startStr = dCut.toISOString().split('T')[0];
+
+                        let [resOut, resRet] = await Promise.all([
+                            fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?relasi=eq.${encodeURIComponent(relVal)}&status=ilike.*keluar*&tanggal=gte.${startStr}&order=tanggal.desc,id.desc&limit=300`, {
+                                headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+                            }),
+                            fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?relasi=eq.${encodeURIComponent(relVal)}&status=ilike.*masuk*&kode_do_asal=not.is.null&order=tanggal.desc,id.desc&limit=200`, {
+                                headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+                            })
+                        ]);
+
+                        let outRows = resOut.ok ? await resOut.json() : [];
+                        let retRows = resRet.ok ? await resRet.json() : [];
+
+                        let returPerDO = {};
+                        (Array.isArray(retRows) ? retRows : []).forEach(r => {
+                            if (!r || !r.kode_do_asal) return;
+                            let catLow = String(r.catatan || '').toLowerCase();
+                            if (catLow.includes('tukar barang')) return;
+                            let key = r.kode_do_asal;
+                            if (!returPerDO[key]) returPerDO[key] = { totalAkumulasi: 0, perPakan: {} };
+                            let q = parseFloat(r.qty) || 0;
+                            let pName = r.pakan || '';
+                            returPerDO[key].perPakan[pName] = (returPerDO[key].perPakan[pName] || 0) + q;
+                            let info = getMasterPakanInfo(pName);
+                            if (info && info.ikut_akumulasi_grosir) {
+                                returPerDO[key].totalAkumulasi += q;
+                            }
+                        });
+
+                        let doGroups = {};
+                        (Array.isArray(outRows) ? outRows : []).forEach(r => {
+                            if (!r) return;
+                            let pLow = String(r.pakan || '').toLowerCase();
+                            if (pLow.includes('ongkir')) return;
+                            if ((parseFloat(r.qty) || 0) <= 0) return;
+
+                            let doKey = r.kode_do || ('LEGACY_' + r.tanggal + '_' + String(r.waktu_input || r.id).slice(0, 16));
+                            if (!doGroups[doKey]) {
+                                doGroups[doKey] = {
+                                    kode_do_key: doKey,
+                                    hasKodeDO: Boolean(r.kode_do),
+                                    tanggal: r.tanggal,
+                                    cabang: r.cabang || 'PM',
+                                    items: [],
+                                    totalAkumulasiAwal: 0,
+                                    isGrosirAwal: false
+                                };
+                            }
+                            doGroups[doKey].items.push(r);
+                            let q = parseFloat(r.qty) || 0;
+                            let info = getMasterPakanInfo(r.pakan);
+                            if (info && info.ikut_akumulasi_grosir) {
+                                doGroups[doKey].totalAkumulasiAwal += q;
+                            }
+                            if (r.tier_harga === 'GROSIR' || (info && info.harga_grosir > 0 && Number(r.harga_satuan) === info.harga_grosir)) {
+                                doGroups[doKey].isGrosirAwal = true;
+                            }
+                        });
+
+                        let doList = Object.values(doGroups).map(g => {
+                            let prevRet = returPerDO[g.kode_do_key] || { totalAkumulasi: 0, perPakan: {} };
+                            g.totalSudahDireturAkumulasi = prevRet.totalAkumulasi || 0;
+                            g.sudahDireturPerPakan = prevRet.perPakan || {};
+                            return g;
+                        }).sort((a, b) => {
+                            if (a.tanggal !== b.tanggal) return b.tanggal.localeCompare(a.tanggal);
+                            return (b.items[0]?.id || 0) - (a.items[0]?.id || 0);
+                        });
+
+                        window._returDOListCache = doList;
+                        let nf = new Intl.NumberFormat('id-ID');
+                        let optHtml = '<option value="">-- Pilih Pengambilan (DO) yang Diretur --</option>';
+                        doList.forEach(g => {
+                            let parts = String(g.tanggal || '').split('-');
+                            let tglIndo = parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : g.tanggal;
+                            let sumItems = g.items.map(it => `${it.pakan} ${nf.format(it.qty)}kg`).join(' + ');
+                            let tierTag = g.isGrosirAwal ? 'GROSIR' : 'REGULER/TETAP';
+                            optHtml += `<option value="${g.kode_do_key}">${tglIndo} [${g.cabang}] • ${sumItems} [${tierTag}]</option>`;
+                        });
+                        optHtml += '<option value="__MANUAL__">Tanpa Tautan DO Spesifik (Manual)</option>';
+                        sel.innerHTML = optHtml;
+                        if (prevEl) prevEl.innerHTML = doList.length === 0
+                            ? '<i>Belum ada riwayat DO keluar 90 hari terakhir untuk konsumen ini.</i>'
+                            : '<i>Pilih DO asal di atas agar harga retur & status grosir terhitung otomatis.</i>';
+                    } catch (e) {
+                        console.error("Gagal muat daftar DO retur:", e);
+                        sel.innerHTML = '<option value="__MANUAL__">Gagal muat DO - Pilih Manual</option>';
+                    }
+                }
+                window.muatDaftarReturDOKonsumen = muatDaftarReturDOKonsumen;
+
+                function onPilihReturDOChange() {
+                    let sel = document.getElementById('retur-do-select');
+                    let val = sel ? sel.value : '';
+                    if (!val || val === '__MANUAL__') {
+                        window._returDOSelected = null;
+                    } else {
+                        window._returDOSelected = (window._returDOListCache || []).find(d => d.kode_do_key === val) || null;
+                    }
+                    renderPreviewReturDO();
+                }
+                window.onPilihReturDOChange = onPilihReturDOChange;
+
+                function hitungDampakReturDO(doObj, returItemsMap, sifatRetur = 'kurangi') {
+                    if (!doObj) return null;
+                    let totalAkumulasiReturIni = 0;
+                    for (let pName in (returItemsMap || {})) {
+                        let q = parseFloat(returItemsMap[pName]) || 0;
+                        if (q <= 0) continue;
+                        let info = getMasterPakanInfo(pName);
+                        if (info && info.ikut_akumulasi_grosir) totalAkumulasiReturIni += q;
+                    }
+
+                    let sisaAkumulasi = Math.max(0, (doObj.totalAkumulasiAwal || 0) - (doObj.totalSudahDireturAkumulasi || 0) - totalAkumulasiReturIni);
+                    let gugurGrosir = (sifatRetur === 'kurangi') && Boolean(doObj.isGrosirAwal) && (sisaAkumulasi < (window.GROSIR_MIN_KG || 500));
+
+                    let itemPrices = {};
+                    let totalNominalRetur = 0;
+                    for (let pName in (returItemsMap || {})) {
+                        let q = parseFloat(returItemsMap[pName]) || 0;
+                        if (q <= 0) continue;
+                        let info = getMasterPakanInfo(pName);
+                        let doItem = doObj.items.find(it => String(it.pakan || '').trim().toLowerCase() === String(pName).trim().toLowerCase());
+                        let hargaDO = doItem ? (Number(doItem.harga_satuan) || 0) : (info ? (Number(info.harga) || 0) : 0);
+                        let hargaReg = info ? (Number(info.harga) || 0) : hargaDO;
+                        let hasTier = Boolean(info && Number(info.harga_grosir) > 0);
+
+                        let hargaRetur = hargaDO;
+                        let tierRetur = 'RETUR_TUNGGAL';
+                        if (hasTier) {
+                            if (gugurGrosir) {
+                                hargaRetur = hargaReg;
+                                tierRetur = 'RETUR_REGULER';
+                            } else {
+                                hargaRetur = hargaDO > 0 ? hargaDO : (doObj.isGrosirAwal ? info.harga_grosir : hargaReg);
+                                tierRetur = (hargaRetur === Number(info.harga_grosir)) ? 'RETUR_GROSIR' : 'RETUR_REGULER';
+                            }
+                        }
+                        totalNominalRetur += q * hargaRetur;
+                        itemPrices[pName] = { qty: q, harga: hargaRetur, tier: tierRetur, subtotal: q * hargaRetur };
+                    }
+
+                    let upgradeItems = [];
+                    if (gugurGrosir) {
+                        doObj.items.forEach(it => {
+                            let info = getMasterPakanInfo(it.pakan);
+                            if (info && Number(info.harga_grosir) > 0 && Number(it.harga_satuan) < Number(info.harga)) {
+                                upgradeItems.push({
+                                    id: it.id,
+                                    pakan: it.pakan,
+                                    qty: Number(it.qty) || 0,
+                                    hargaLama: Number(it.harga_satuan) || 0,
+                                    hargaBaru: Number(info.harga),
+                                    catatanLama: it.catatan || ''
+                                });
+                            }
+                        });
+                    }
+
+                    return {
+                        kode_do_asal: doObj.kode_do_key,
+                        tanggal_do: doObj.tanggal,
+                        sifat: sifatRetur,
+                        totalAkumulasiAwal: doObj.totalAkumulasiAwal || 0,
+                        totalSudahDireturSebelumnya: doObj.totalSudahDireturAkumulasi || 0,
+                        totalAkumulasiReturIni,
+                        sisaAkumulasi,
+                        gugurGrosir,
+                        itemPrices,
+                        totalNominalRetur,
+                        upgradeItems
+                    };
+                }
+                window.hitungDampakReturDO = hitungDampakReturDO;
+
+                function renderPreviewReturDO() {
+                    let prevEl = document.getElementById('retur-do-preview');
+                    let container = document.getElementById('container-retur-do');
+                    if (!prevEl || !container || container.classList.contains('hidden')) return;
+
+                    let doObj = window._returDOSelected;
+                    if (!doObj) {
+                        let selVal = document.getElementById('retur-do-select')?.value;
+                        prevEl.innerHTML = selVal === '__MANUAL__'
+                            ? '<span style="color:#92400e;">Mode Manual: harga retur akan tercatat 0 dulu (diisi Admin di Data Mentah).</span>'
+                            : '<i>Pilih DO asal di atas untuk melihat kalkulasi harga retur otomatis.</i>';
+                        return;
+                    }
+
+                    let sifatRetur = document.getElementById('retur-sifat-tukar')?.checked ? 'tukar' : 'kurangi';
+                    let returMap = getFormItemsMap();
+                    let dampak = hitungDampakReturDO(doObj, returMap, sifatRetur);
+                    let nf = new Intl.NumberFormat('id-ID');
+                    let parts = String(doObj.tanggal || '').split('-');
+                    let tglIndo = parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : doObj.tanggal;
+
+                    let rincianDO = doObj.items.map(it => `• ${it.pakan}: ${nf.format(it.qty)} Kg @Rp ${nf.format(it.harga_satuan)}`).join('<br>');
+                    let statusHtml = '';
+                    if (sifatRetur === 'tukar') {
+                        statusHtml = `<div style="margin-top:6px; padding:6px 8px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:6px; color:#1e40af; font-weight:700;">Tukar Barang: Hak harga DO asal dipertahankan.</div>`;
+                    } else if (dampak.gugurGrosir) {
+                        let selisihUpgrade = dampak.upgradeItems.reduce((s, u) => s + ((u.hargaBaru - u.hargaLama) * u.qty), 0);
+                        statusHtml = `<div style="margin-top:6px; padding:6px 8px; background:#fef2f2; border:1px solid #fecaca; border-radius:6px; color:#b91c1c;">
+                            <b>⚠️ Grosir Gugur!</b> Sisa akumulasi DO tinggal <b>${nf.format(dampak.sisaAkumulasi)} Kg</b> (&lt; 500 Kg).<br>
+                            DO asal otomatis naik ke Reguler (+Rp ${nf.format(selisihUpgrade)}) dan retur dihitung pakai Harga Reguler.
+                        </div>`;
+                    } else if (doObj.isGrosirAwal) {
+                        statusHtml = `<div style="margin-top:6px; padding:6px 8px; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:6px; color:#15803d; font-weight:700;">✓ Sisa DO ${nf.format(dampak.sisaAkumulasi)} Kg (&ge; 500 Kg): Tetap Harga Grosir.</div>`;
+                    }
+
+                    let estPotong = dampak.totalNominalRetur > 0
+                        ? `<div style="margin-top:5px; font-weight:800; color:#92400e;">Nilai Retur (Potong Piutang): Rp ${nf.format(dampak.totalNominalRetur)}</div>`
+                        : '';
+
+                    prevEl.innerHTML = `<div style="background:#fff; padding:8px; border-radius:8px; border:1px solid #fde68a;">
+                        <div style="font-weight:700; color:#78350f; margin-bottom:3px;">Detail DO Asal (${tglIndo}):</div>
+                        <div style="font-size:10.5px; color:#555;">${rincianDO}</div>
+                        ${estPotong}
+                        ${statusHtml}
+                    </div>`;
+                }
+                window.renderPreviewReturDO = renderPreviewReturDO;
+
+                function resetFormPricingDanRetur() {
+                    let chk = document.getElementById('chk-override-grosir');
+                    if (chk) chk.checked = false;
+                    window._returDOSelected = null;
+                    window._returDORelasiLast = '';
+                    window._returDOListCache = [];
+                    let sel = document.getElementById('retur-do-select');
+                    if (sel) sel.innerHTML = '<option value="">-- Pilih DO yang Diretur --</option>';
+                    let prev = document.getElementById('retur-do-preview');
+                    if (prev) prev.innerHTML = '';
+                    let radKurangi = document.getElementById('retur-sifat-kurangi');
+                    if (radKurangi) radKurangi.checked = true;
+                    document.getElementById('container-retur-do')?.classList.add('hidden');
+                    updateLivePricingDisplay();
+                }
+                window.resetFormPricingDanRetur = resetFormPricingDanRetur;
 
                 function fetchMasterRelasi() {
                     // PAKSA HAPUS CACHE LAMA AGAR SELALU AMBIL FRESH DARI SUPABASE
@@ -15443,7 +16242,7 @@
                     }
                 }
 
-                function tampilkanSaran(inputElement, listId, isGudang) { let val = inputElement.value; let listContainer = document.getElementById(listId); listContainer.innerHTML = ""; listContainer.classList.add('hidden'); if (!val) return; let matches = globalRelasi.filter(r => r.nama.toLowerCase().includes(val.toLowerCase())); if (matches.length > 0) { listContainer.classList.remove('hidden'); matches.forEach(match => { let div = document.createElement("div"); div.className = "autocomplete-item"; let regex = new RegExp(`(${escapeRegExp(val)})`, "gi"); div.innerHTML = match.nama.replace(regex, "<strong>$1</strong>"); if (match.alamat) div.innerHTML += `<span class="alamat-hint">${match.alamat}</span>`; div.addEventListener("click", function () { inputElement.value = match.nama; listContainer.innerHTML = ""; listContainer.classList.add('hidden'); if (isGudang && match.alamat && getLokasiAktif() !== '/kandang') { document.getElementById('ekor').value = match.alamat; } }); listContainer.appendChild(div); }); } }
+                function tampilkanSaran(inputElement, listId, isGudang) { let val = inputElement.value; let listContainer = document.getElementById(listId); listContainer.innerHTML = ""; listContainer.classList.add('hidden'); if (!val) return; let matches = globalRelasi.filter(r => r.nama.toLowerCase().includes(val.toLowerCase())); if (matches.length > 0) { listContainer.classList.remove('hidden'); matches.forEach(match => { let div = document.createElement("div"); div.className = "autocomplete-item"; let regex = new RegExp(`(${escapeRegExp(val)})`, "gi"); div.innerHTML = match.nama.replace(regex, "<strong>$1</strong>"); if (match.alamat) div.innerHTML += `<span class="alamat-hint">${match.alamat}</span>`; div.addEventListener("click", function () { inputElement.value = match.nama; listContainer.innerHTML = ""; listContainer.classList.add('hidden'); if (isGudang && match.alamat && getLokasiAktif() !== '/kandang') { document.getElementById('ekor').value = match.alamat; } if (isGudang) { if (typeof cekPanelReturKonsumen === 'function') cekPanelReturKonsumen(); if (typeof updateLivePricingDisplay === 'function') updateLivePricingDisplay(); } }); listContainer.appendChild(div); }); } }
                 document.addEventListener("click", function (e) { if (e.target.id !== "relasi") document.getElementById("saran-relasi-gudang")?.classList.add("hidden"); if (e.target.id !== "cf_relasi") document.getElementById("saran-relasi-cf")?.classList.add("hidden"); if (e.target.id !== "analytics_relasi") document.getElementById("saran-relasi-analytics")?.classList.add("hidden"); if (e.target.id !== "jurnal-relasi") document.getElementById("saran-relasi-jurnal")?.classList.add("hidden"); if (e.target.id !== "kp-filter-konsumen") document.getElementById("saran-relasi-kp")?.classList.add("hidden"); if (e.target.id !== "filter-pakan") document.getElementById("saran-pakan-stok")?.classList.add("hidden"); });
 
                 function cekStatusSJ() {
@@ -15478,6 +16277,8 @@
                         else document.querySelectorAll('.target-keluar-badge').forEach(el => el.classList.add('hidden'));
                         hapusSJ();
                     }
+                    if (typeof cekPanelReturKonsumen === 'function') cekPanelReturKonsumen();
+                    if (typeof updateLivePricingDisplay === 'function') updateLivePricingDisplay();
                 }
 
                 async function pasteImageFromClipboard(type) { try { const items = await navigator.clipboard.read(); let found = false; for (let item of items) { for (let t of item.types) { if (t.startsWith('image/')) { let blob = await item.getType(t); if (type === 'SJ') prosesFileGambarSJ(blob); else prosesFileGambarCF(blob); found = true; break; } } if (found) break; } if (!found) alert("⚠️ Copy gambar terlebih dahulu!"); } catch (e) { alert("⚠️ Browser menolak paste otomatis atau tidak ada gambar. Gunakan tombol 'Pilih File' di atas."); } }
@@ -17001,7 +17802,7 @@
                         if (qty > 0) {
                             payload.items[item.nama] = qty;
                             let tbi = (globalTargetKeluar[item.nama] && globalTargetKeluar[item.nama].batch_id) ? globalTargetKeluar[item.nama].batch_id : null;
-                            payload.detail_items[item.nama] = { harga: item.harga, satuan: item.satuan, target_batch_id: tbi };
+                            payload.detail_items[item.nama] = { harga: item.harga, satuan: item.satuan, target_batch_id: tbi, tier: 'TUNGGAL' };
                             totalItem++;
                             grandTotalKg += qty;
                         }
@@ -17011,6 +17812,59 @@
                     if (totalItem === 0 && cekOngkir === 0 && !payload.uangBongkar) {
                         alert("⚠️ Pilih minimal satu pakan, atau isi nominal Ongkir!");
                         return;
+                    }
+
+                    // --- HITUNG SKEMA HARGA (KELUAR KOMERSIAL) ATAU RETUR KONSUMEN (MASUK) ---
+                    let isPenjualanKomersial = (!isKandang && statusPilihan === 'Keluar' && !isGilinganRelasi && !isPemakaianKandang && !isMutasiInternal);
+                    let pricingSummary = null;
+                    let returDampak = null;
+
+                    if (isPenjualanKomersial && totalItem > 0) {
+                        let isAdminPin = (typeof currentLoggedPin !== 'undefined' && currentLoggedPin === '1234');
+                        let forceGrosir = Boolean(isAdminPin && document.getElementById('chk-override-grosir')?.checked);
+                        pricingSummary = hitungSkemaHargaDO(payload.items, { forceGrosir, isKomersial: true });
+                        payload.kode_do = 'DO-' + finalTglFix.replace(/-/g, '') + '-' + String(Date.now()).slice(-6) + String(Math.floor(Math.random() * 90 + 10));
+                        payload.forceGrosir = forceGrosir;
+
+                        for (let pName in pricingSummary.itemDetails) {
+                            if (payload.detail_items[pName]) {
+                                payload.detail_items[pName].harga = pricingSummary.itemDetails[pName].harga;
+                                payload.detail_items[pName].tier = pricingSummary.itemDetails[pName].tier;
+                            }
+                        }
+                        if (forceGrosir && pricingSummary.totalAkumulasiKg < pricingSummary.minKg && !payload.catatan.includes('[OVERRIDE GROSIR ADMIN]')) {
+                            payload.catatan = ('[OVERRIDE GROSIR ADMIN] ' + payload.catatan).trim();
+                        }
+                    } else if (!isKandang && statusPilihan === 'Masuk' && !isMutasiKandang && isRelasiKonsumenKomersial(valRelasi, lokasiTerpilih) && totalItem > 0) {
+                        let selRetVal = document.getElementById('retur-do-select')?.value || '';
+                        if (!selRetVal && (window._returDOListCache || []).length > 0) {
+                            if (!confirm("Anda belum memilih DO Asal yang diretur.\n\nKlik OK jika ingin lanjut sebagai retur manual (harga 0 dulu, diisi Admin di Data Mentah), atau Cancel untuk memilih DO asal.")) {
+                                return;
+                            }
+                        }
+                        if (window._returDOSelected) {
+                            let sifatRetur = document.getElementById('retur-sifat-tukar')?.checked ? 'tukar' : 'kurangi';
+                            returDampak = hitungDampakReturDO(window._returDOSelected, payload.items, sifatRetur);
+                            payload.kode_do_asal = returDampak.kode_do_asal;
+                            payload.returMeta = returDampak;
+                            for (let pName in returDampak.itemPrices) {
+                                if (payload.detail_items[pName]) {
+                                    payload.detail_items[pName].harga = returDampak.itemPrices[pName].harga;
+                                    payload.detail_items[pName].tier = returDampak.itemPrices[pName].tier;
+                                }
+                            }
+                            let doParts = String(returDampak.tanggal_do || '').split('-');
+                            let tglDoIndo = doParts.length === 3 ? `${doParts[2]}/${doParts[1]}/${doParts[0]}` : returDampak.tanggal_do;
+                            let sifatTxt = sifatRetur === 'tukar' ? 'Tukar Barang (Grosir Tetap)' : (returDampak.gugurGrosir ? 'Kurangi Order - Grosir Gugur ke Reguler' : 'Kurangi Order');
+                            let ringkasDoAsal = window._returDOSelected.items.map(it => `${it.pakan} ${Number(it.qty).toLocaleString('id-ID')}kg`).join(', ');
+                            let tagRetur = `[RETUR DO ${tglDoIndo} • ${sifatTxt} | Asal: ${ringkasDoAsal}]`;
+                            payload.catatan = (tagRetur + (payload.catatan ? ' ' + payload.catatan : '')).trim();
+                        }
+                    } else if (isMutasiKandang || isGilinganRelasi || isPemakaianKandang) {
+                        for (let pName in payload.detail_items) {
+                            payload.detail_items[pName].harga = 0;
+                            payload.detail_items[pName].tier = 'NON_JUAL';
+                        }
                     }
 
                     let dObj = payload.tanggal ? new Date(payload.tanggal) : new Date();
@@ -17059,25 +17913,52 @@
                     if (!isKandang) {
                         rincianHTML += `<div style="display:flex; justify-content:space-between; margin-bottom:5px;"><span>Relasi:</span> <b style="color:#8AA624; font-size:14px;">${payload.relasi}</b></div>`;
 
-                        let grandTotal = 0; let ringkasanItem = "";
+                        let grandTotal = 0; let ringkasanItem = ""; let totalNilaiPakanModal = 0;
+                        let nfModal = new Intl.NumberFormat('id-ID');
                         for (let key in payload.items) {
                             let qtyKg = payload.items[key]; grandTotal += qtyKg;
                             let itemIndex = currentItems.findIndex(i => i.nama === key);
                             let elTarget = document.getElementById('qty-' + itemIndex);
                             let jmlKarung = parseFloat(elTarget.getAttribute('data-karung')) || 0;
                             let itemObj = currentItems[itemIndex]; let satuan = itemObj.satuan || "Kg"; let namaKemasan = (satuan.toLowerCase() === 'ltr' || key.toLowerCase().includes('bio smart')) ? "Jirigen" : "Karung";
+                            let detItem = payload.detail_items[key] || {};
+                            let hargaSatItem = Number(detItem.harga) || 0;
+                            let tierItem = detItem.tier || '';
+                            let subRpItem = qtyKg * hargaSatItem;
+                            if ((isPenjualanKomersial || returDampak) && hargaSatItem > 0) totalNilaiPakanModal += subRpItem;
+
+                            let badgeTierHtml = '';
+                            let tagTierWA = '';
+                            if (isPenjualanKomersial && hargaSatItem > 0) {
+                                let tColor = tierItem === 'GROSIR' ? '#15803d' : (tierItem === 'REGULER' ? '#b45309' : '#0369a1');
+                                let tBg = tierItem === 'GROSIR' ? '#dcfce7' : (tierItem === 'REGULER' ? '#fef3c7' : '#e0f2fe');
+                                badgeTierHtml = `<div style="font-size:10px; color:${tColor};"><span style="background:${tBg}; padding:1px 5px; border-radius:4px; font-weight:800;">${tierItem}</span> @Rp ${nfModal.format(hargaSatItem)}/Kg = <b>Rp ${nfModal.format(subRpItem)}</b></div>`;
+                                tagTierWA = ` [${tierItem} @${nfModal.format(hargaSatItem)}]`;
+                            } else if (returDampak && hargaSatItem > 0) {
+                                badgeTierHtml = `<div style="font-size:10px; color:#b45309;">Retur @Rp ${nfModal.format(hargaSatItem)}/Kg = <b>-Rp ${nfModal.format(subRpItem)}</b></div>`;
+                                tagTierWA = ` [Retur @${nfModal.format(hargaSatItem)}]`;
+                            }
 
                             if (jmlKarung > 0) {
                                 let formatKr = Number.isInteger(jmlKarung) ? jmlKarung : jmlKarung.toFixed(2);
-                                rincianHTML += `<div style="display:flex; justify-content:space-between; margin-bottom:3px;"><span>${key}</span> <b>${Number(qtyKg).toLocaleString('id-ID')} Kg <span style="font-weight:normal; font-size:10px; color:#888;">(${formatKr} ${namaKemasan})</span></b></div>`;
-                                ringkasanItem += `• ${key}: ${Number(qtyKg).toLocaleString('id-ID')} Kg | ${formatKr} ${namaKemasan}\n`;
+                                rincianHTML += `<div style="margin-bottom:5px;"><div style="display:flex; justify-content:space-between;"><span>${key}</span> <b>${Number(qtyKg).toLocaleString('id-ID')} Kg <span style="font-weight:normal; font-size:10px; color:#888;">(${formatKr} ${namaKemasan})</span></b></div>${badgeTierHtml}</div>`;
+                                ringkasanItem += `• ${key}: ${Number(qtyKg).toLocaleString('id-ID')} Kg | ${formatKr} ${namaKemasan}${tagTierWA}\n`;
                             } else {
-                                rincianHTML += `<div style="display:flex; justify-content:space-between; margin-bottom:3px;"><span>${key}</span> <b>${Number(qtyKg).toLocaleString('id-ID')} Kg</b></div>`;
-                                ringkasanItem += `• ${key}: ${Number(qtyKg).toLocaleString('id-ID')} Kg\n`;
+                                rincianHTML += `<div style="margin-bottom:5px;"><div style="display:flex; justify-content:space-between;"><span>${key}</span> <b>${Number(qtyKg).toLocaleString('id-ID')} Kg</b></div>${badgeTierHtml}</div>`;
+                                ringkasanItem += `• ${key}: ${Number(qtyKg).toLocaleString('id-ID')} Kg${tagTierWA}\n`;
                             }
                         }
 
                         rincianHTML += `<hr style="border:0; border-top:1px dashed #ccc; margin:10px 0;"><div style="display:flex; justify-content:space-between; font-size:15px; color:#8AA624;"><span><b>TOTAL:</b></span> <b>${Number(grandTotal).toLocaleString('id-ID')} Kg</b></div>`;
+                        if (isPenjualanKomersial && totalNilaiPakanModal > 0) {
+                            let skemaTxt = pricingSummary && pricingSummary.isGrosirAktif ? 'GROSIR' : 'REGULER';
+                            rincianHTML += `<div style="display:flex; justify-content:space-between; margin-top:4px; font-size:12px; color:#1e3a8a; font-weight:800;"><span>Subtotal Pakan (${skemaTxt}):</span> <b>Rp ${nfModal.format(totalNilaiPakanModal)}</b></div>`;
+                        } else if (returDampak && totalNilaiPakanModal > 0) {
+                            rincianHTML += `<div style="display:flex; justify-content:space-between; margin-top:4px; font-size:12px; color:#b45309; font-weight:800;"><span>Nilai Retur Piutang:</span> <b>- Rp ${nfModal.format(totalNilaiPakanModal)}</b></div>`;
+                            if (returDampak.gugurGrosir) {
+                                rincianHTML += `<div style="margin-top:6px; padding:7px; background:#fef2f2; border:1px solid #fecaca; border-radius:6px; font-size:10.5px; color:#b91c1c; font-weight:700;">⚠️ Sisa akumulasi DO asal tinggal ${nfModal.format(returDampak.sisaAkumulasi)} Kg (&lt;500 Kg). DO asal otomatis dinaikkan ke Harga Reguler.</div>`;
+                            }
+                        }
 
                         let infoArmadaWA = formatLabelArmadaWA(payload.armada, payload.isAmbilMandiri, payload.multiArmadaPlan);
 
@@ -17318,6 +18199,7 @@
                             if (document.getElementById('lbl-karung-' + index)) document.getElementById('lbl-karung-' + index).innerText = "";
                         });
                         hapusSJ();
+                        if (typeof resetFormPricingDanRetur === 'function') resetFormPricingDanRetur();
 
                         // Mainkan suara sukses masuk keranjang
                         try {
@@ -17801,6 +18683,7 @@
                             if (document.getElementById('lbl-karung-' + index)) document.getElementById('lbl-karung-' + index).innerText = "";
                         });
                         hapusSJ();
+                        if (typeof resetFormPricingDanRetur === 'function') resetFormPricingDanRetur();
 
                         if (btn) {
                             btn.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px;">send</span> Kirim 1 Laporan`;
@@ -20499,6 +21382,116 @@
                     }
                 }
 
+                async function sinkronHargaUlangDO(editedRow, options = {}) {
+                    if (!editedRow) return { updatedCount: 0 };
+                    let statusLow = String(editedRow.status || editedRow.status_raw || '').toLowerCase();
+                    if (!statusLow.includes('keluar')) return { updatedCount: 0 };
+                    if (String(editedRow.pakan || '').toLowerCase().includes('ongkir')) return { updatedCount: 0 };
+
+                    let isInternal = isInternalMutasiAtauGilingPayload(editedRow.cabang, {
+                        relasi: editedRow.relasi,
+                        catatan: editedRow.catatan,
+                        hashStr: editedRow.hash_str
+                    });
+                    if (isInternal) return { updatedCount: 0 };
+
+                    await ensureAllMasterPakanLoaded();
+                    let pinHeader = options.pinHeader || (typeof currentLoggedPin !== 'undefined' && currentLoggedPin ? currentLoggedPin : '1234');
+                    let headersGet = { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` };
+
+                    let siblings = [];
+                    try {
+                        if (editedRow.kode_do) {
+                            let resSib = await fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?kode_do=eq.${encodeURIComponent(editedRow.kode_do)}&status=ilike.*keluar*`, { headers: headersGet });
+                            if (resSib.ok) siblings = await resSib.json();
+                        } else if (editedRow.hash_str && editedRow.pakan && String(editedRow.hash_str).endsWith('_' + editedRow.pakan)) {
+                            let baseHash = String(editedRow.hash_str).slice(0, -(String(editedRow.pakan).length + 1));
+                            let resSib = await fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?tanggal=eq.${encodeURIComponent(editedRow.tanggal)}&relasi=eq.${encodeURIComponent(editedRow.relasi)}&cabang=eq.${encodeURIComponent(editedRow.cabang)}&status=ilike.*keluar*&hash_str=like.${encodeURIComponent(baseHash + '_*')}`, { headers: headersGet });
+                            if (resSib.ok) siblings = await resSib.json();
+                        }
+                    } catch (eSib) {
+                        console.warn("Gagal fetch sibling DO:", eSib);
+                    }
+
+                    if (!Array.isArray(siblings) || siblings.length === 0) {
+                        siblings = [Object.assign({}, editedRow)];
+                    }
+                    siblings = siblings.filter(s => s && !String(s.pakan || '').toLowerCase().includes('ongkir'));
+
+                    let idxEd = siblings.findIndex(s => s.id == editedRow.id);
+                    if (idxEd !== -1) {
+                        siblings[idxEd] = Object.assign({}, siblings[idxEd], editedRow);
+                    } else {
+                        siblings.push(Object.assign({}, editedRow));
+                    }
+
+                    // Kurangi qty yang sudah diretur (jika ada retur kurangi order yang tertaut ke kode_do ini)
+                    let returnedTotalAkumulasi = 0;
+                    if (editedRow.kode_do) {
+                        try {
+                            let resRet = await fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?kode_do_asal=eq.${encodeURIComponent(editedRow.kode_do)}&status=ilike.*masuk*&select=pakan,qty,catatan`, { headers: headersGet });
+                            if (resRet.ok) {
+                                let retRows = await resRet.json();
+                                (Array.isArray(retRows) ? retRows : []).forEach(r => {
+                                    if (String(r.catatan || '').toLowerCase().includes('tukar barang')) return;
+                                    let infoR = getMasterPakanInfo(r.pakan);
+                                    if (infoR && infoR.ikut_akumulasi_grosir) returnedTotalAkumulasi += (parseFloat(r.qty) || 0);
+                                });
+                            }
+                        } catch (eRet) { }
+                    }
+
+                    let forceGrosir = siblings.some(s => String(s.catatan || '').includes('[OVERRIDE GROSIR ADMIN]'));
+                    let netAkumulasi = 0;
+                    siblings.forEach(s => {
+                        let info = getMasterPakanInfo(s.pakan);
+                        if (info && info.ikut_akumulasi_grosir) {
+                            netAkumulasi += (parseFloat(s.qty) || 0);
+                        }
+                    });
+                    netAkumulasi = Math.max(0, netAkumulasi - returnedTotalAkumulasi);
+                    let isGrosirTarget = forceGrosir || (netAkumulasi >= (window.GROSIR_MIN_KG || 500));
+
+                    let updatedRows = [];
+                    for (let s of siblings) {
+                        if (options.skipRowPriceUpdateForId && s.id == options.skipRowPriceUpdateForId) continue;
+                        let info = getMasterPakanInfo(s.pakan);
+                        if (!info) continue;
+
+                        let targetHarga = (Number(info.harga_grosir) > 0)
+                            ? (isGrosirTarget ? Number(info.harga_grosir) : Number(info.harga))
+                            : Number(info.harga);
+                        let targetTier = (Number(info.harga_grosir) > 0)
+                            ? (isGrosirTarget ? 'GROSIR' : 'REGULER')
+                            : 'TUNGGAL';
+
+                        if (Number(s.harga_satuan) !== targetHarga || (s.tier_harga || '') !== targetTier) {
+                            let patchHeaders = {
+                                'apikey': SUPA_ANON_KEY,
+                                'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                                'Content-Type': 'application/json',
+                                'Prefer': 'return=minimal',
+                                'x-pin-karyawan': pinHeader
+                            };
+                            let rPatch = await fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?id=eq.${s.id}`, {
+                                method: 'PATCH',
+                                headers: patchHeaders,
+                                body: JSON.stringify({ harga_satuan: targetHarga, tier_harga: targetTier })
+                            });
+                            if (rPatch.ok) {
+                                updatedRows.push({ id: s.id, pakan: s.pakan, harga_satuan: targetHarga, tier_harga: targetTier });
+                                if (Array.isArray(globalTransaksiHariIni)) {
+                                    let gt = globalTransaksiHariIni.find(x => x.id == s.id);
+                                    if (gt) { gt.harga_satuan = targetHarga; gt.tier_harga = targetTier; }
+                                }
+                            }
+                        }
+                    }
+
+                    return { updatedCount: updatedRows.length, isGrosirTarget, netAkumulasi, updatedRows };
+                }
+                window.sinkronHargaUlangDO = sinkronHargaUlangDO;
+
                 function simpanKoreksiTransaksi() {
                     let id = document.getElementById('edit_trx_id').value;
                     let lama = parseFloat(document.getElementById('edit_qty_lama').value) || 0;
@@ -20540,13 +21533,27 @@
                                 }
 
                                 let tIndex = globalTransaksiHariIni.findIndex(x => x.id == id);
+                                let editedObj = updatedRows[0] || (tIndex !== -1 ? globalTransaksiHariIni[tIndex] : null);
                                 if (tIndex !== -1) {
                                     globalTransaksiHariIni[tIndex].qty = baru;
                                     globalTransaksiHariIni[tIndex].catatan = catatanFinal;
                                 }
+
+                                let syncInfoMsg = '';
+                                if (editedObj) {
+                                    try {
+                                        let syncRes = await sinkronHargaUlangDO(Object.assign({}, editedObj, { qty: baru, catatan: catatanFinal }));
+                                        if (syncRes && syncRes.updatedCount > 0) {
+                                            syncInfoMsg = `\n\n💰 Harga DO otomatis disesuaikan ke skema ${syncRes.isGrosirTarget ? 'GROSIR' : 'REGULER'} (${syncRes.updatedCount} item).`;
+                                        }
+                                    } catch (eSync) {
+                                        console.warn("Gagal sinkron harga ulang DO:", eSync);
+                                    }
+                                }
+
                                 renderListReviewHarian();
                                 document.getElementById('modal-edit-transaksi').classList.add('hidden');
-                                alert("✅ Koreksi berhasil disimpan ke database!");
+                                alert("✅ Koreksi berhasil disimpan ke database!" + syncInfoMsg);
                             } else {
                                 alert("Gagal menyimpan koreksi!");
                             }
@@ -21585,10 +22592,16 @@
                         let cabClean = pl.cabang || (pl.lokasi ? pl.lokasi.replace('/', '').toUpperCase() : null) || record.cabang || 'PM';
                         let itemsList = pl.items || {};
                         let isInternalNonJual = isInternalMutasiAtauGilingPayload(cabClean, pl);
+                        let isReturKonsumen = (String(pl.status || '') === 'Masuk' && !isInternalNonJual && Boolean(pl.kode_do_asal || (pl.returMeta && pl.returMeta.kode_do_asal)));
                         for (let pakanName in itemsList) {
                             let detail = pl.detail_items ? pl.detail_items[pakanName] : null;
                             let rawHarga = detail ? (Number(detail.harga) || 0) : 0;
-                            let harga = (String(pl.status || 'Keluar') === 'Keluar' && !isInternalNonJual) ? rawHarga : 0;
+                            let harga = 0;
+                            if (String(pl.status || 'Keluar') === 'Keluar' && !isInternalNonJual) {
+                                harga = rawHarga;
+                            } else if (isReturKonsumen && rawHarga > 0) {
+                                harga = rawHarga;
+                            }
                             let sat = detail ? (detail.satuan || 'Kg') : 'Kg';
                             let rowIns = {
                                 tanggal: pl.tanggal || new Date().toISOString().split('T')[0],
@@ -21605,7 +22618,10 @@
                                 harga_satuan: harga,
                                 catatan: pl.catatan || '',
                                 armada: pl.armada || null,
-                                trip_id: pl.createdTripId || null
+                                trip_id: pl.createdTripId || null,
+                                kode_do: (String(pl.status || 'Keluar') === 'Keluar' && !isInternalNonJual) ? (pl.kode_do || null) : null,
+                                kode_do_asal: isReturKonsumen ? (pl.kode_do_asal || (pl.returMeta && pl.returMeta.kode_do_asal) || null) : null,
+                                tier_harga: detail && detail.tier ? detail.tier : null
                             };
                             if (String(pl.status || '') === 'Masuk' && detail && Number(detail.hpp_satuan) > 0) {
                                 rowIns.hpp_satuan = Number(detail.hpp_satuan);
@@ -21651,6 +22667,12 @@
                         });
 
                         if (!res.ok) throw new Error(await res.text());
+
+                        for (let pl of payloads) {
+                            if (pl.returMeta && pl.returMeta.gugurGrosir && typeof terapkanGugurGrosirDOAsal === 'function') {
+                                await terapkanGugurGrosirDOAsal(pl.returMeta, pl.tanggal);
+                            }
+                        }
 
                         // Update status di telemetri
                         await fetch(`${SUPA_URL}/rest/v1/telemetri_antrean?id=eq.${telemetriId}`, {
