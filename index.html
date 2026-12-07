@@ -9692,6 +9692,29 @@
                     return false;
                 }
 
+                function normalisasiBatchKeys(rows) {
+                    if (!Array.isArray(rows) || rows.length <= 1) return rows;
+                    let allKeys = [];
+                    let seen = new Set();
+                    rows.forEach(r => {
+                        if (!r || typeof r !== 'object') return;
+                        Object.keys(r).forEach(k => {
+                            if (!seen.has(k)) {
+                                seen.add(k);
+                                allKeys.push(k);
+                            }
+                        });
+                    });
+                    return rows.map(r => {
+                        if (!r || typeof r !== 'object') return r;
+                        let out = {};
+                        allKeys.forEach(k => {
+                            out[k] = Object.prototype.hasOwnProperty.call(r, k) && r[k] !== undefined ? r[k] : null;
+                        });
+                        return out;
+                    });
+                }
+
                 function bangunRowsPayload(pl, cabangStr, urlSJ, targetArmada, createdTripId, qtyOngkir) {
                     let supabaseRows = [];
                     let cashflowRows = [];
@@ -9789,7 +9812,10 @@
                                 po_id: pl.po_id || null,
                                 target_batch_id: null,
                                 armada: targetArmada || null,
-                                trip_id: createdTripId || null
+                                trip_id: createdTripId || null,
+                                kode_do: null,
+                                kode_do_asal: null,
+                                tier_harga: null
                             });
                         });
                     }
@@ -9828,7 +9854,10 @@
                             po_id: pl.po_id || null,
                             target_batch_id: null,
                             armada: targetArmada || null,
-                            trip_id: createdTripId || null
+                            trip_id: createdTripId || null,
+                            kode_do: (!isInternalNonJual ? (pl.kode_do || null) : null),
+                            kode_do_asal: null,
+                            tier_harga: null
                         });
 
                         let armCheck = (targetArmada || '').toLowerCase();
@@ -9896,6 +9925,8 @@
                         });
                     }
 
+                    supabaseRows = normalisasiBatchKeys(supabaseRows);
+                    cashflowRows = normalisasiBatchKeys(cashflowRows);
                     return { supabaseRows, cashflowRows, pendingDompetItems };
                 }
 
@@ -10121,8 +10152,149 @@
                 let uploadAbortController = null;
                 let backoffDelayPWA = 1000;
                 let backoffAttemptsPWA = 0;
+                window._isCleaningSyncedQueue = false;
+                window._lastCleanSyncedTs = 0;
+                async function bersihkanAntreanSudahMasukServer(force = false) {
+                    if (!navigator.onLine) return { cleaned: 0 };
+                    let nowTs = Date.now();
+                    if (!force && (window._isCleaningSyncedQueue || (nowTs - (window._lastCleanSyncedTs || 0) < 5000))) {
+                        return { cleaned: 0 };
+                    }
+
+                    let antrian = [];
+                    let errorLog = [];
+                    try { antrian = JSON.parse(localStorage.getItem('antrian_pakan') || '[]'); } catch (e) { antrian = []; }
+                    try { errorLog = JSON.parse(localStorage.getItem('antrian_error_log') || '[]'); } catch (e) { errorLog = []; }
+                    if (antrian.length === 0 && errorLog.length === 0) return { cleaned: 0 };
+
+                    window._isCleaningSyncedQueue = true;
+                    window._lastCleanSyncedTs = nowTs;
+                    try {
+                        let tripIds = new Set();
+                        let firstHashes = new Set();
+                        const collectFromPl = (pl) => {
+                            if (!pl || typeof pl !== 'object') return;
+                            let tid = Number(pl.createdTripId);
+                            if (tid > 0) tripIds.add(tid);
+                            if (pl.hashStr && pl.items && typeof pl.items === 'object') {
+                                let firstKey = Object.keys(pl.items)[0];
+                                if (firstKey) firstHashes.add(pl.hashStr + '_' + firstKey);
+                            }
+                        };
+
+                        errorLog.forEach(err => {
+                            if (err && err.payload && !Array.isArray(err.payload)) collectFromPl(err.payload);
+                        });
+                        antrian.forEach(dt => {
+                            if (!dt) return;
+                            if (dt.isBatch && Array.isArray(dt.items)) dt.items.forEach(collectFromPl);
+                            else collectFromPl(dt);
+                        });
+
+                        let foundTripIds = new Set();
+                        let foundHashes = new Set();
+                        let remoteClearMs = 0;
+                        let hdr = { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` };
+
+                        if (tripIds.size > 0) {
+                            try {
+                                let resT = await fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?trip_id=in.(${[...tripIds].join(',')})&select=trip_id`, { headers: hdr });
+                                if (resT.ok) {
+                                    let rowsT = await resT.json();
+                                    (Array.isArray(rowsT) ? rowsT : []).forEach(r => { if (Number(r.trip_id) > 0) foundTripIds.add(Number(r.trip_id)); });
+                                }
+                            } catch (eT) { }
+                        }
+
+                        if (firstHashes.size > 0) {
+                            try {
+                                let quoted = [...firstHashes].map(h => `"${String(h).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(',');
+                                let resH = await fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?hash_str=in.(${encodeURIComponent(quoted)})&select=hash_str`, { headers: hdr });
+                                if (resH.ok) {
+                                    let rowsH = await resH.json();
+                                    (Array.isArray(rowsH) ? rowsH : []).forEach(r => { if (r.hash_str) foundHashes.add(r.hash_str); });
+                                }
+                            } catch (eH) { }
+                        }
+
+                        if (typeof activeUser !== 'undefined' && activeUser) {
+                            try {
+                                let resTel = await fetch(`${SUPA_URL}/rest/v1/telemetri_antrean?petugas=eq.${encodeURIComponent(activeUser)}&select=last_error`, { headers: hdr });
+                                if (resTel.ok) {
+                                    let rowsTel = await resTel.json();
+                                    let lastErr = rowsTel && rowsTel[0] && rowsTel[0].last_error ? String(rowsTel[0].last_error) : '';
+                                    if (lastErr.startsWith('__REMOTE_CLEAR__')) {
+                                        let parsed = Date.parse(lastErr.replace('__REMOTE_CLEAR__', '').trim());
+                                        if (!isNaN(parsed)) remoteClearMs = parsed;
+                                    }
+                                }
+                            } catch (eR) { }
+                        }
+
+                        const isPlSudahBerhasil = (pl, itemWaktuIso) => {
+                            if (!pl || typeof pl !== 'object') return false;
+                            let tid = Number(pl.createdTripId);
+                            if (tid > 0 && foundTripIds.has(tid)) return true;
+                            if (pl.hashStr && pl.items && typeof pl.items === 'object') {
+                                let firstKey = Object.keys(pl.items)[0];
+                                if (firstKey && foundHashes.has(pl.hashStr + '_' + firstKey)) return true;
+                            }
+                            if (remoteClearMs > 0) {
+                                let tMs = itemWaktuIso ? Date.parse(itemWaktuIso) : (pl.tanggal ? Date.parse(pl.tanggal + 'T23:59:59+07:00') : 0);
+                                if (tMs > 0 && tMs <= remoteClearMs) return true;
+                            }
+                            return false;
+                        };
+
+                        let cleaned = 0;
+                        let newErrorLog = errorLog.filter(err => {
+                            if (err && err.payload && !Array.isArray(err.payload) && isPlSudahBerhasil(err.payload, err.waktu)) {
+                                cleaned++;
+                                return false;
+                            }
+                            return true;
+                        });
+
+                        let newAntrian = [];
+                        antrian.forEach(dt => {
+                            if (!dt) return;
+                            if (dt.isBatch && Array.isArray(dt.items)) {
+                                let kept = dt.items.filter(sub => {
+                                    if (isPlSudahBerhasil(sub, sub.waktu_input)) { cleaned++; return false; }
+                                    return true;
+                                });
+                                if (kept.length > 0) newAntrian.push(Object.assign({}, dt, { items: kept }));
+                            } else if (isPlSudahBerhasil(dt, dt.waktu_input)) {
+                                cleaned++;
+                            } else {
+                                newAntrian.push(dt);
+                            }
+                        });
+
+                        if (cleaned > 0) {
+                            localStorage.setItem('antrian_error_log', JSON.stringify(newErrorLog));
+                            localStorage.setItem('antrian_pakan', JSON.stringify(newAntrian));
+                            if (typeof updateErrorSyncBanner === 'function') updateErrorSyncBanner();
+                            if (typeof renderIsiPusatDarurat === 'function') {
+                                let modalPd = document.getElementById('modal-pusat-darurat');
+                                if (modalPd && !modalPd.classList.contains('hidden')) renderIsiPusatDarurat();
+                            }
+                            if (typeof kirimTelemetriStatusPerangkat === 'function') {
+                                kirimTelemetriStatusPerangkat(newAntrian.length, null, newAntrian);
+                            }
+                        }
+                        return { cleaned };
+                    } finally {
+                        window._isCleaningSyncedQueue = false;
+                    }
+                }
+                window.bersihkanAntreanSudahMasukServer = bersihkanAntreanSudahMasukServer;
+
                 async function prosesAntreanBackground() {
                     if (!navigator.onLine) { updateErrorSyncBanner(); return; }
+                    if (!isProsesUploadPWA) {
+                        await bersihkanAntreanSudahMasukServer(false);
+                    }
                     let antrian = [];
                     try { antrian = JSON.parse(localStorage.getItem('antrian_pakan')) || []; }
                     catch (e) { console.log("Antrean korup"); localStorage.removeItem('antrian_pakan'); }
@@ -10434,6 +10606,7 @@
                         document.getElementById('login-screen').style.setProperty('display', 'none', 'important');
                         document.getElementById('app-screen').classList.remove('hidden');
                         try {
+                            await bersihkanAntreanSudahMasukServer(true);
                             let curAntrian = JSON.parse(localStorage.getItem('antrian_pakan') || '[]');
                             kirimTelemetriStatusPerangkat(curAntrian.length, null, curAntrian);
                         } catch (ePing) { }
@@ -15237,6 +15410,9 @@
                 // MESIN KLASIFIKASI HARGA PAKAN (GROSIR >= 500 KG vs REGULER)
                 // ==========================================
                 window.GROSIR_MIN_KG = 500;
+                window.GROSIR_MIN_RIIL_KG = 490;
+                window.GROSIR_TOL_SUSUT_RATIO = 0.10;
+                window.GROSIR_TOL_SUSUT_MAX_KG = 10;
                 window.allMasterPakan = window.allMasterPakan || [];
 
                 (function initCachedAllMasterPakan() {
@@ -15341,13 +15517,30 @@
                 }
                 window.isRelasiKonsumenKomersial = isRelasiKonsumenKomersial;
 
-                function hitungSkemaHargaDO(itemsMap, options = {}) {
+                function hitungQtyEfektifAkumulasi(qty, kemasan) {
+                    let q = Number(qty) || 0;
+                    let kem = Number(kemasan) || 0;
+                    if (q <= 0) return 0;
+                    if (kem > 0) {
+                        let karungTarget = Math.ceil(q / kem);
+                        let kgTarget = karungTarget * kem;
+                        let selisihKurang = kgTarget - q;
+                        let maxSusut = Math.min(window.GROSIR_TOL_SUSUT_MAX_KG || 10, kgTarget * (window.GROSIR_TOL_SUSUT_RATIO || 0.10));
+                        if (selisihKurang > 0 && selisihKurang <= maxSusut) {
+                            return kgTarget;
+                        }
+                    }
+                    return q;
+                }
+
+                function evaluasiSyaratGrosirDO(itemsMap, options = {}) {
                     let minKg = Number(options.minKg) || window.GROSIR_MIN_KG || 500;
+                    let minRiilKg = Number(options.minRiilKg) || window.GROSIR_MIN_RIIL_KG || 490;
                     let forceGrosir = Boolean(options.forceGrosir);
                     let isKomersial = options.isKomersial !== false;
 
-                    let totalAkumulasiKg = 0;
-                    let itemDetails = {};
+                    let totalRiilKg = 0;
+                    let totalEfektifRawKg = 0;
 
                     for (let pakanName in (itemsMap || {})) {
                         if (String(pakanName || '').toLowerCase().includes('ongkir')) continue;
@@ -15355,12 +15548,39 @@
                         if (qty <= 0) continue;
 
                         let info = getMasterPakanInfo(pakanName);
-                        let ikutAkumulasi = Boolean(info && info.ikut_akumulasi_grosir);
-                        if (ikutAkumulasi) totalAkumulasiKg += qty;
+                        if (!info || !info.ikut_akumulasi_grosir) continue;
+
+                        totalRiilKg += qty;
+                        totalEfektifRawKg += hitungQtyEfektifAkumulasi(qty, info.kemasan);
                     }
 
-                    let isGrosirAktif = isKomersial && (forceGrosir || totalAkumulasiKg >= minKg);
+                    let lolosToleransiTimbang = (totalRiilKg < minKg) && (totalRiilKg >= minRiilKg) && (totalEfektifRawKg >= minKg);
+                    let totalAkumulasiKg = lolosToleransiTimbang ? totalEfektifRawKg : totalRiilKg;
+                    let isGrosirAktif = isKomersial && (forceGrosir || totalRiilKg >= minKg || lolosToleransiTimbang);
+
+                    return {
+                        minKg,
+                        minRiilKg,
+                        totalRiilKg,
+                        totalEfektifRawKg,
+                        totalAkumulasiKg,
+                        kurangKg: isGrosirAktif ? 0 : Math.max(0, minKg - totalAkumulasiKg),
+                        lolosToleransiTimbang,
+                        isGrosirAktif
+                    };
+                }
+                window.evaluasiSyaratGrosirDO = evaluasiSyaratGrosirDO;
+
+                function hitungSkemaHargaDO(itemsMap, options = {}) {
+                    let minKg = Number(options.minKg) || window.GROSIR_MIN_KG || 500;
+                    let forceGrosir = Boolean(options.forceGrosir);
+                    let isKomersial = options.isKomersial !== false;
+
+                    let evalSyarat = evaluasiSyaratGrosirDO(itemsMap, options);
+                    let totalAkumulasiKg = evalSyarat.totalAkumulasiKg;
+                    let isGrosirAktif = evalSyarat.isGrosirAktif;
                     let totalTagihanPakan = 0;
+                    let itemDetails = {};
 
                     for (let pakanName in (itemsMap || {})) {
                         if (String(pakanName || '').toLowerCase().includes('ongkir')) continue;
@@ -15405,8 +15625,11 @@
 
                     return {
                         minKg,
+                        minRiilKg: evalSyarat.minRiilKg,
+                        totalRiilKg: evalSyarat.totalRiilKg,
                         totalAkumulasiKg,
-                        kurangKg: Math.max(0, minKg - totalAkumulasiKg),
+                        kurangKg: evalSyarat.kurangKg,
+                        lolosToleransiTimbang: evalSyarat.lolosToleransiTimbang,
                         isGrosirAktif,
                         forceGrosir,
                         isKomersial,
@@ -15848,9 +16071,13 @@
                                 banner.style.borderColor = '#86efac';
                                 if (txtEl) {
                                     txtEl.style.color = '#15803d';
-                                    txtEl.innerText = calc.forceGrosir && calc.totalAkumulasiKg < calc.minKg
-                                        ? `Override Grosir Admin Aktif (${nf.format(calc.totalAkumulasiKg)} Kg)`
-                                        : `Syarat Grosir Terpenuhi: ${nf.format(calc.totalAkumulasiKg)} Kg`;
+                                    if (calc.forceGrosir && calc.totalAkumulasiKg < calc.minKg) {
+                                        txtEl.innerText = `Override Grosir Admin Aktif (${nf.format(calc.totalRiilKg)} Kg)`;
+                                    } else if (calc.lolosToleransiTimbang) {
+                                        txtEl.innerText = `Syarat Grosir Terpenuhi: ${nf.format(calc.totalRiilKg)} Kg (setara ${nf.format(calc.totalAkumulasiKg)} Kg tol. karung)`;
+                                    } else {
+                                        txtEl.innerText = `Syarat Grosir Terpenuhi: ${nf.format(calc.totalRiilKg)} Kg`;
+                                    }
                                 }
                                 if (bdgEl) {
                                     bdgEl.innerText = 'HARGA GROSIR';
@@ -16076,15 +16303,35 @@
                 function hitungDampakReturDO(doObj, returItemsMap, sifatRetur = 'kurangi') {
                     if (!doObj) return null;
                     let totalAkumulasiReturIni = 0;
+                    let sisaItemsMap = {};
+                    let canonicalNameByLow = {};
+
+                    (doObj.items || []).forEach(it => {
+                        let pName = String(it.pakan || '').trim();
+                        if (!pName) return;
+                        let pLow = pName.toLowerCase();
+                        canonicalNameByLow[pLow] = canonicalNameByLow[pLow] || pName;
+                        let canon = canonicalNameByLow[pLow];
+                        sisaItemsMap[canon] = (sisaItemsMap[canon] || 0) + (parseFloat(it.qty) || 0);
+                    });
+                    for (let pPrev in (doObj.sudahDireturPerPakan || {})) {
+                        let canon = canonicalNameByLow[String(pPrev || '').trim().toLowerCase()] || pPrev;
+                        sisaItemsMap[canon] = Math.max(0, (sisaItemsMap[canon] || 0) - (parseFloat(doObj.sudahDireturPerPakan[pPrev]) || 0));
+                    }
                     for (let pName in (returItemsMap || {})) {
                         let q = parseFloat(returItemsMap[pName]) || 0;
                         if (q <= 0) continue;
                         let info = getMasterPakanInfo(pName);
                         if (info && info.ikut_akumulasi_grosir) totalAkumulasiReturIni += q;
+                        if (sifatRetur === 'kurangi') {
+                            let canon = canonicalNameByLow[String(pName || '').trim().toLowerCase()] || pName;
+                            sisaItemsMap[canon] = Math.max(0, (sisaItemsMap[canon] || 0) - q);
+                        }
                     }
 
-                    let sisaAkumulasi = Math.max(0, (doObj.totalAkumulasiAwal || 0) - (doObj.totalSudahDireturAkumulasi || 0) - totalAkumulasiReturIni);
-                    let gugurGrosir = (sifatRetur === 'kurangi') && Boolean(doObj.isGrosirAwal) && (sisaAkumulasi < (window.GROSIR_MIN_KG || 500));
+                    let sisaEval = evaluasiSyaratGrosirDO(sisaItemsMap, { isKomersial: true });
+                    let sisaAkumulasi = sisaEval.totalAkumulasiKg;
+                    let gugurGrosir = (sifatRetur === 'kurangi') && Boolean(doObj.isGrosirAwal) && (!sisaEval.isGrosirAktif);
 
                     let itemPrices = {};
                     let totalNominalRetur = 0;
@@ -21425,8 +21672,8 @@
                         siblings.push(Object.assign({}, editedRow));
                     }
 
-                    // Kurangi qty yang sudah diretur (jika ada retur kurangi order yang tertaut ke kode_do ini)
-                    let returnedTotalAkumulasi = 0;
+                    // Kurangi qty yang sudah diretur per item (jika ada retur kurangi order yang tertaut ke kode_do ini)
+                    let returnedPerPakanLow = {};
                     if (editedRow.kode_do) {
                         try {
                             let resRet = await fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?kode_do_asal=eq.${encodeURIComponent(editedRow.kode_do)}&status=ilike.*masuk*&select=pakan,qty,catatan`, { headers: headersGet });
@@ -21434,23 +21681,33 @@
                                 let retRows = await resRet.json();
                                 (Array.isArray(retRows) ? retRows : []).forEach(r => {
                                     if (String(r.catatan || '').toLowerCase().includes('tukar barang')) return;
-                                    let infoR = getMasterPakanInfo(r.pakan);
-                                    if (infoR && infoR.ikut_akumulasi_grosir) returnedTotalAkumulasi += (parseFloat(r.qty) || 0);
+                                    let pLow = String(r.pakan || '').trim().toLowerCase();
+                                    if (pLow) returnedPerPakanLow[pLow] = (returnedPerPakanLow[pLow] || 0) + (parseFloat(r.qty) || 0);
                                 });
                             }
                         } catch (eRet) { }
                     }
 
                     let forceGrosir = siblings.some(s => String(s.catatan || '').includes('[OVERRIDE GROSIR ADMIN]'));
-                    let netAkumulasi = 0;
+                    let netItemsMap = {};
+                    let canonByLow = {};
                     siblings.forEach(s => {
-                        let info = getMasterPakanInfo(s.pakan);
-                        if (info && info.ikut_akumulasi_grosir) {
-                            netAkumulasi += (parseFloat(s.qty) || 0);
-                        }
+                        let pName = String(s.pakan || '').trim();
+                        if (!pName) return;
+                        let pLow = pName.toLowerCase();
+                        canonByLow[pLow] = canonByLow[pLow] || pName;
+                        let canon = canonByLow[pLow];
+                        netItemsMap[canon] = (netItemsMap[canon] || 0) + (parseFloat(s.qty) || 0);
                     });
-                    netAkumulasi = Math.max(0, netAkumulasi - returnedTotalAkumulasi);
-                    let isGrosirTarget = forceGrosir || (netAkumulasi >= (window.GROSIR_MIN_KG || 500));
+                    for (let pLow in returnedPerPakanLow) {
+                        let canon = canonByLow[pLow];
+                        if (canon) {
+                            netItemsMap[canon] = Math.max(0, (netItemsMap[canon] || 0) - returnedPerPakanLow[pLow]);
+                        }
+                    }
+                    let evalDO = evaluasiSyaratGrosirDO(netItemsMap, { forceGrosir, isKomersial: true });
+                    let netAkumulasi = evalDO.totalAkumulasiKg;
+                    let isGrosirTarget = evalDO.isGrosirAktif;
 
                     let updatedRows = [];
                     for (let s of siblings) {
@@ -22196,8 +22453,10 @@
 
                     renderIsiPusatDarurat();
                     try {
-                        let curAntrian = JSON.parse(localStorage.getItem('antrian_pakan') || '[]');
-                        kirimTelemetriStatusPerangkat(curAntrian.length, null, curAntrian);
+                        bersihkanAntreanSudahMasukServer(true).then(() => {
+                            let curAntrian = JSON.parse(localStorage.getItem('antrian_pakan') || '[]');
+                            kirimTelemetriStatusPerangkat(curAntrian.length, null, curAntrian);
+                        });
                     } catch (ePing) { }
                 }
 
@@ -22232,12 +22491,38 @@
                     if (!navigator.onLine) return;
                     try {
                         let petugasAktif = (typeof activeUser !== 'undefined' && activeUser) ? activeUser : 'Admin';
+                        let queueList = Array.isArray(payloads) ? payloads : [];
+                        let errorLog = [];
+                        try { errorLog = JSON.parse(localStorage.getItem('antrian_error_log') || '[]'); } catch (eErr) { errorLog = []; }
+
+                        let seenHash = new Set(queueList.map(q => q && q.hashStr).filter(Boolean));
+                        let karantinaAsPayloads = [];
+                        errorLog.forEach(err => {
+                            if (!err || !err.payload || Array.isArray(err.payload)) return;
+                            let h = err.payload.hashStr;
+                            if (h && seenHash.has(h)) return;
+                            if (h) seenHash.add(h);
+                            karantinaAsPayloads.push(Object.assign({}, err.payload, {
+                                _isKarantina: true,
+                                _errId: err.id,
+                                _errJenis: err.jenisError || 'ERROR',
+                                _errMsg: err.pesan || ''
+                            }));
+                        });
+
+                        let mergedPayloads = queueList.concat(karantinaAsPayloads);
+                        let baseQueueCount = Array.isArray(payloads) ? queueList.length : (Number(jumlahAntrean) || 0);
+                        let totalAntrean = baseQueueCount + karantinaAsPayloads.length;
+                        let effectiveError = lastError || (karantinaAsPayloads.length > 0
+                            ? `[Karantina ${karantinaAsPayloads.length}] ${karantinaAsPayloads[0]._errMsg || 'Gagal sinkron ke server'}`
+                            : null);
+
                         let telemetriPayload = {
                             petugas: petugasAktif,
                             cabang: (typeof getCabangAktif === 'function') ? getCabangAktif() : 'PM',
-                            jumlah_antrean: jumlahAntrean || 0,
-                            last_error: lastError || null,
-                            antrean_payload: payloads || [],
+                            jumlah_antrean: totalAntrean,
+                            last_error: effectiveError,
+                            antrean_payload: mergedPayloads,
                             updated_at: new Date().toISOString()
                         };
 
@@ -22302,6 +22587,10 @@
                     localStorage.setItem('antrian_error_log', JSON.stringify(errorLog));
                     updateErrorSyncBanner();
                     renderIsiPusatDarurat();
+                    try {
+                        let curAntrian = JSON.parse(localStorage.getItem('antrian_pakan') || '[]');
+                        kirimTelemetriStatusPerangkat(curAntrian.length, null, curAntrian);
+                    } catch (eTelDel) { }
                 }
                 window.hapusKarantinaError = hapusKarantinaError;
 
@@ -22534,6 +22823,8 @@
                     }
 
                     container.innerHTML = devices.map(d => {
+                        let errRaw = String(d.last_error || '');
+                        let isRemoteClearFlag = errRaw.startsWith('__REMOTE_CLEAR__');
                         let hasStuck = (d.jumlah_antrean > 0);
                         let waktuStr = d.updated_at ? new Date(d.updated_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '-';
 
@@ -22547,9 +22838,14 @@
                         let actionSolveBtn = '';
                         if (hasStuck && (typeof currentLoggedPin !== 'undefined' && currentLoggedPin === "1234")) {
                             actionSolveBtn = `
-                        <button onclick="selesaikanAntreanRemote(${d.id})" style="margin-top:8px; width:100%; background:#0284c7; color:#ffffff; border:none; padding:8px; border-radius:6px; font-weight:700; font-size:11px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:4px;">
-                            <span class="material-symbols-outlined" style="font-size:14px;">publish</span> Selesaikan & Masukkan ke Supabase
-                        </button>
+                        <div style="display:flex; gap:6px; margin-top:8px;">
+                            <button onclick="selesaikanAntreanRemote(${d.id})" style="flex:1; background:#0284c7; color:#ffffff; border:none; padding:8px; border-radius:6px; font-weight:700; font-size:11px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:4px;">
+                                <span class="material-symbols-outlined" style="font-size:14px;">publish</span> Selesaikan Remote
+                            </button>
+                            <button onclick="bersihkanKarantinaRemote(${d.id})" style="background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; padding:8px 10px; border-radius:6px; font-weight:700; font-size:11px; cursor:pointer; white-space:nowrap;">
+                                Bersihkan HP
+                            </button>
+                        </div>
                     `;
                         }
 
@@ -22560,12 +22856,40 @@
                             ${statusBadge}
                         </div>
                         <div style="color:#64748b; font-size:10px; margin-top:2px;">Terakhir sinkron: ${waktuStr}</div>
-                        ${d.last_error ? `<div style="margin-top:4px; color:#b91c1c; font-size:10px; background:#fef2f2; padding:4px 6px; border-radius:4px;"><b>Diagnosa:</b> ${d.last_error}</div>` : ''}
+                        ${(d.last_error && !isRemoteClearFlag) ? `<div style="margin-top:4px; color:#b91c1c; font-size:10px; background:#fef2f2; padding:4px 6px; border-radius:4px;"><b>Diagnosa:</b> ${d.last_error}</div>` : ''}
                         ${actionSolveBtn}
                     </div>
                 `;
                     }).join('');
                 }
+
+                async function bersihkanKarantinaRemote(telemetriId) {
+                    let record = (cacheRadarData || []).find(r => r.id === telemetriId);
+                    if (!record) return;
+                    if (!confirm(`Kirim perintah BERSIHKAN KARANTINA/ANTREAN ke perangkat "${record.petugas}"?\n\nGunakan ini jika datanya sudah Anda suntik manual atau selesaikan di Supabase agar HP petugas tidak mengirim ulang.`)) return;
+                    try {
+                        let res = await fetch(`${SUPA_URL}/rest/v1/telemetri_antrean?id=eq.${telemetriId}`, {
+                            method: 'PATCH',
+                            headers: {
+                                'apikey': SUPA_ANON_KEY,
+                                'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                                'Content-Type': 'application/json'
+                            },
+                            body: JSON.stringify({
+                                jumlah_antrean: 0,
+                                last_error: '__REMOTE_CLEAR__' + new Date().toISOString(),
+                                antrean_payload: [],
+                                updated_at: new Date().toISOString()
+                            })
+                        });
+                        if (!res.ok) throw new Error(await res.text());
+                        alert(`✅ Perintah bersihkan karantina untuk ${record.petugas} terkirim! Saat HP petugas refresh/membuka web, antrean/karantina lama otomatis bersih.`);
+                        loadRadarPetugas(true);
+                    } catch (e) {
+                        alert("Gagal kirim perintah bersihkan remote: " + e.message);
+                    }
+                }
+                window.bersihkanKarantinaRemote = bersihkanKarantinaRemote;
 
                 // ========================================================
                 // REMOTE SOLVE: ADMIN SELESAIKAN DATA MACET PETUGAS
@@ -22617,6 +22941,11 @@
                                 satuan: sat,
                                 harga_satuan: harga,
                                 catatan: pl.catatan || '',
+                                blok: pl.blok_penyimpanan || null,
+                                hash_str: pl.hashStr ? (pl.hashStr + '_' + pakanName) : null,
+                                device_id: pl.device_id || null,
+                                po_id: pl.po_id || null,
+                                target_batch_id: detail && detail.target_batch_id ? detail.target_batch_id : null,
                                 armada: pl.armada || null,
                                 trip_id: pl.createdTripId || null,
                                 kode_do: (String(pl.status || 'Keluar') === 'Keluar' && !isInternalNonJual) ? (pl.kode_do || null) : null,
@@ -22647,11 +22976,21 @@
                                 satuan: 'Rit',
                                 harga_satuan: (ritQty > 1) ? Math.round(ongkirVal / ritQty) : ongkirVal,
                                 catatan: ongkirCat,
+                                blok: null,
+                                hash_str: pl.hashStr ? (pl.hashStr + '_ONGKIR') : null,
+                                device_id: pl.device_id || null,
+                                po_id: pl.po_id || null,
+                                target_batch_id: null,
                                 armada: pl.armada || null,
-                                trip_id: pl.createdTripId || null
+                                trip_id: pl.createdTripId || null,
+                                kode_do: (!isInternalNonJual ? (pl.kode_do || null) : null),
+                                kode_do_asal: null,
+                                tier_harga: null
                             });
                         }
                     });
+
+                    rowsToInsert = normalisasiBatchKeys(rowsToInsert);
 
                     try {
                         let res = await fetch(`${SUPA_URL}/rest/v1/transaksi_pakan`, {
