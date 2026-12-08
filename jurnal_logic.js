@@ -3982,7 +3982,7 @@ async function muatLabaRugi() {
             let isBongkarMasuk = kat.includes('Bongkar') && (ket.includes('masuk') || ket.includes('bongkar pakan masuk') || ket.includes('pembelian') || ((ket.includes('[bm]') || ket.startsWith('bm ')) && !ket.includes('keluar')));
             let katLower = kat.toLowerCase();
             let isUpahGiling = katLower.includes('upah giling') || katLower.includes('opr giling') || katLower === 'giling' || (katLower.includes('giling') && !katLower.includes('ongkir'));
-            let isNonBeban = katLower.includes('hutang') || katLower.includes('pembelian pakan') || katLower === 'tarik deposit' || katLower === 'kasbon' || (ket.includes('kasbon') && katLower !== 'kasbon mitra') || katLower === 'bagi hasil' || katLower === 'saldo awal';
+            let isNonBeban = katLower.includes('hutang') || katLower.includes('pembelian pakan') || katLower === 'tarik deposit' || katLower === 'kasbon' || (ket.includes('kasbon') && katLower !== 'kasbon mitra') || katLower === 'bagi hasil' || katLower === 'saldo awal' || katLower === 'kembalian';
             
             if (isAmbilPakan || isBongkarMasuk || isUpahGiling || isNonBeban) return;
 

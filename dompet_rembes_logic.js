@@ -159,20 +159,26 @@ function renderDompetShell() {
                 <button type="button" class="dompet-chip" onclick="pilihKategoriDompet('Bongkar Muat', 'BM')">
                     <span class="material-symbols-outlined" style="font-size: 13px; vertical-align: middle;">forklift</span> Bongkar Muat
                 </button>
+                <button type="button" class="dompet-chip" onclick="pilihKategoriDompet('OPR Ekspedisi Pakan', 'OPR')">
+                    <span class="material-symbols-outlined" style="font-size: 13px; vertical-align: middle;">local_shipping</span> OPR Ekspedisi
+                </button>
                 <button type="button" class="dompet-chip" onclick="pilihKategoriDompet('Konsumsi & Dapur', 'UM')">
                     <span class="material-symbols-outlined" style="font-size: 13px; vertical-align: middle;">restaurant</span> Uang Makan
                 </button>
                 <button type="button" class="dompet-chip" onclick="pilihKategoriDompet('Servis Rutin / Ganti Oli', 'Servis')">
                     <span class="material-symbols-outlined" style="font-size: 13px; vertical-align: middle;">build</span> Servis/Ban
                 </button>
-                <button type="button" class="dompet-chip" onclick="pilihKategoriDompet('BBM / Solar', 'Bensin')">
-                    <span class="material-symbols-outlined" style="font-size: 13px; vertical-align: middle;">two_wheeler</span> Bensin Motor
+                <button type="button" class="dompet-chip" onclick="pilihKategoriDompet('Kembalian', 'Kembalian')">
+                    <span class="material-symbols-outlined" style="font-size: 13px; vertical-align: middle;">currency_exchange</span> Kembalian
                 </button>
                 <button type="button" class="dompet-chip" onclick="pilihKategoriDompet('Kasbon', 'Kasbon')">
                     <span class="material-symbols-outlined" style="font-size: 13px; vertical-align: middle;">request_quote</span> Kasbon
                 </button>
                 <button type="button" class="dompet-chip" onclick="pilihKategoriDompet('Listrik, Air & Internet', 'Wifi')">
                     <span class="material-symbols-outlined" style="font-size: 13px; vertical-align: middle;">wifi</span> Internet/Wifi
+                </button>
+                <button type="button" class="dompet-chip" onclick="pilihKategoriDompet('Konsumsi Rapat', '', 'BAPERA')" style="border-color:#bae6fd; background:#f0f9ff; color:#0369a1;">
+                    <span class="material-symbols-outlined" style="font-size: 13px; vertical-align: middle;">account_balance</span> Kas BAPERA
                 </button>
                 <button type="button" class="dompet-chip" onclick="pilihKategoriDompet('Lainnya', '')">
                     <span class="material-symbols-outlined" style="font-size: 13px; vertical-align: middle;">more_horiz</span> Lainnya
@@ -243,7 +249,12 @@ function renderDompetShell() {
                         <input type="checkbox" id="dompet-check-struk-menyusul" style="margin: 0;"> Struk Menyusul
                     </label>
                 </div>
-                <input type="file" id="dompet-input-file" accept="image/*" onchange="onDompetFileChange(this)" style="font-size: 11px; width: 100%; box-sizing: border-box; margin-bottom: 6px;">
+                <div style="display: flex; gap: 6px; align-items: center; margin-bottom: 6px; flex-wrap: wrap;">
+                    <input type="file" id="dompet-input-file" accept="image/*" onchange="onDompetFileChange(this)" style="font-size: 11px; flex: 1; min-width: 170px; box-sizing: border-box;">
+                    <button type="button" id="dompet-paste-zone" onclick="pasteGambarDompet()" style="background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; border-radius: 6px; padding: 6px 10px; font-size: 11px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;">
+                        <span class="material-symbols-outlined" style="font-size: 15px;">content_paste</span> Paste Gambar dari WA
+                    </button>
+                </div>
                 
                 <div id="dompet-preview-wrap" style="display: none; text-align: center; margin-top: 8px;">
                     <img id="dompet-preview-img" style="max-height: 120px; border-radius: 6px; border: 1px solid #cbd5e1; margin-bottom: 4px;">
@@ -369,19 +380,35 @@ function isiPilihanKategoriDompet() {
         "BBM / Solar", "Tambal Ban / Isi Angin", "Servis Rutin / Ganti Oli",
         "Perbaikan & Sparepart Kendaraan", "Cuci Armada", "Perawatan Kendaraan",
         "OPR Ekspedisi Pakan", "Bongkar Muat", "Upah Giling", "OPR Kandang", "Listrik, Air & Internet",
-        "Perlengkapan & Kebersihan", "Konsumsi & Dapur", "Bayar Hutang Pakan", "Tarik Deposit", "Kasbon", "Lainnya"
+        "Perlengkapan & Kebersihan", "Konsumsi & Dapur", "Bayar Hutang Pakan", "Tarik Deposit", "Kasbon", "Kembalian", "Lainnya"
     ];
 
+    let baperaCats = ["Konsumsi Rapat", "Kasbon Mitra", "Bagi Hasil", "Tarik Deposit", "Lain-lain"];
+
     formSel.innerHTML = "";
+    let grpUmum = document.createElement('optgroup');
+    grpUmum.label = "Operasional Pakan / Umum";
     kategoriList.forEach(k => {
         let opt = document.createElement('option');
         opt.value = k;
         opt.textContent = k;
-        formSel.appendChild(opt);
+        grpUmum.appendChild(opt);
     });
+    formSel.appendChild(grpUmum);
 
+    let grpBapera = document.createElement('optgroup');
+    grpBapera.label = "Kas BAPERA";
+    baperaCats.forEach(k => {
+        let opt = document.createElement('option');
+        opt.value = k;
+        opt.textContent = k;
+        grpBapera.appendChild(opt);
+    });
+    formSel.appendChild(grpBapera);
+
+    let filterCats = [...new Set([...kategoriList, ...baperaCats])];
     filterSel.innerHTML = `<option value="ALL">Semua Kategori</option>`;
-    kategoriList.forEach(k => {
+    filterCats.forEach(k => {
         let opt = document.createElement('option');
         opt.value = k;
         opt.textContent = k;
@@ -581,8 +608,10 @@ function renderDaftarTransaksi() {
         else if (kat.includes('Bongkar Muat')) iconName = 'forklift';
         else if (kat.includes('Ekspedisi')) iconName = 'local_shipping';
         else if (kat.includes('Konsumsi') || kat.includes('UM')) iconName = 'restaurant';
+        else if (kat.includes('Bagi Hasil')) iconName = 'payments';
         else if (kat.includes('Servis') || kat.includes('Ban') || kat.includes('Kendaraan')) iconName = 'build';
         else if (kat.includes('Kasbon')) iconName = 'request_quote';
+        else if (kat.includes('Kembalian')) iconName = 'currency_exchange';
         else if (kat.includes('Internet') || kat.includes('Listrik')) iconName = 'wifi';
         else if (isMasuk) iconName = 'account_balance';
 
@@ -870,11 +899,23 @@ function resetFormInputDompet() {
 /**
  * Memilih Chip Kategori Cepat
  */
-function pilihKategoriDompet(kat, prefix) {
+function pilihKategoriDompet(kat, prefix, defaultRelasi = '') {
     let sel = document.getElementById('dompet-select-kategori');
     if (sel) {
         sel.value = kat;
         onDompetKategoriSelectChange();
+    }
+    let relasiEl = document.getElementById('dompet-input-relasi');
+    if (relasiEl) {
+        if (defaultRelasi) {
+            relasiEl.value = defaultRelasi;
+        } else if (String(relasiEl.value || '').trim().toUpperCase() === 'BAPERA') {
+            relasiEl.value = '';
+        }
+    }
+    if (defaultRelasi === 'BAPERA') {
+        let chkCF = document.getElementById('dompet-check-cashflow');
+        if (chkCF) chkCF.checked = true;
     }
     let ketEl = document.getElementById('dompet-input-keterangan');
     if (ketEl && prefix) {
@@ -892,11 +933,33 @@ function onDompetKategoriSelectChange() {
     let boxArmada = document.getElementById('dompet-box-armada');
     if (!sel || !boxArmada) return;
 
-    let kat = sel.value;
-    let isArmada = (kat.includes('BBM') || kat.includes('Solar') || kat.includes('Servis') || kat.includes('Perawatan') || kat.includes('Ban'));
+    let kat = sel.value || '';
+    let isArmada = (
+        (typeof KATG_ARMADA_LIST !== 'undefined' && Array.isArray(KATG_ARMADA_LIST) && KATG_ARMADA_LIST.includes(kat)) ||
+        kat.includes('BBM') || kat.includes('Solar') || kat.includes('Servis') ||
+        kat.includes('Perawatan') || kat.includes('Ban') || kat.includes('OPR Ekspedisi') ||
+        kat.includes('Perbaikan') || kat.includes('Sparepart') || kat.includes('Cuci Armada')
+    );
 
     if (isArmada) boxArmada.classList.remove('hidden');
     else boxArmada.classList.add('hidden');
+
+    let ketEl = document.getElementById('dompet-input-keterangan');
+    if (ketEl) {
+        if (kat === 'OPR Ekspedisi Pakan') {
+            if (!ketEl.value.trim()) ketEl.value = '[OPR] ';
+        } else if (ketEl.value.trim() === '[OPR]') {
+            ketEl.value = '';
+        }
+    }
+
+    let baperaOnlyCats = ['Konsumsi Rapat', 'Kasbon Mitra', 'Bagi Hasil', 'Lain-lain'];
+    if (baperaOnlyCats.includes(kat)) {
+        let relEl = document.getElementById('dompet-input-relasi');
+        if (relEl && !relEl.value.trim()) relEl.value = 'BAPERA';
+        let chkCF = document.getElementById('dompet-check-cashflow');
+        if (chkCF) chkCF.checked = true;
+    }
 }
 
 function pilihArmadaDompet(armadaStr) {
@@ -905,18 +968,18 @@ function pilihArmadaDompet(armadaStr) {
 }
 
 /**
- * Handle File Foto Struk
+ * Handle File Foto Struk (File Input & Paste Clipboard / WA)
  */
-function onDompetFileChange(input) {
-    let file = input.files && input.files[0];
-    if (!file) return;
+function prosesFileGambarDompet(fileOrBlob) {
+    if (!fileOrBlob) return;
 
     let reader = new FileReader();
     reader.onload = function(e) {
         let dataUrl = e.target.result;
         let parts = dataUrl.split(',');
-        dompetFileMime = parts[0].match(/:(.*?);/)[1];
-        dompetFileBase64 = parts[1];
+        let mimeMatch = parts[0] ? parts[0].match(/:(.*?);/) : null;
+        dompetFileMime = (mimeMatch && mimeMatch[1]) ? mimeMatch[1] : (fileOrBlob.type || 'image/jpeg');
+        dompetFileBase64 = parts[1] || '';
 
         let prevWrap = document.getElementById('dompet-preview-wrap');
         let prevImg = document.getElementById('dompet-preview-img');
@@ -924,8 +987,66 @@ function onDompetFileChange(input) {
             prevImg.src = dataUrl;
             prevWrap.style.display = 'block';
         }
+
+        let pasteBtn = document.getElementById('dompet-paste-zone');
+        if (pasteBtn) {
+            pasteBtn.innerHTML = `<span class="material-symbols-outlined" style="font-size: 15px;">check_circle</span> Struk Siap!`;
+            pasteBtn.style.background = '#f0fdf4';
+            pasteBtn.style.color = '#15803d';
+            pasteBtn.style.borderColor = '#bbf7d0';
+        }
+
+        let chkMenyusul = document.getElementById('dompet-check-struk-menyusul');
+        if (chkMenyusul) chkMenyusul.checked = false;
     };
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(fileOrBlob);
+}
+
+function onDompetFileChange(input) {
+    let file = input.files && input.files[0];
+    if (!file) return;
+    prosesFileGambarDompet(file);
+}
+
+async function pasteGambarDompet() {
+    if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') {
+        return alert("⚠️ Browser tidak mendukung tombol paste otomatis. Silakan tekan Ctrl+V / Cmd+V langsung atau gunakan tombol Pilih File.");
+    }
+    try {
+        const items = await navigator.clipboard.read();
+        for (let item of items) {
+            for (let t of item.types) {
+                if (t.startsWith('image/')) {
+                    let blob = await item.getType(t);
+                    prosesFileGambarDompet(blob);
+                    return;
+                }
+            }
+        }
+        alert("⚠️ Copy gambar struk terlebih dahulu (misal klik kanan -> Copy Image dari WA).");
+    } catch (e) {
+        alert("⚠️ Akses clipboard diblokir browser. Coba tekan Ctrl+V / Cmd+V langsung saat form ini terbuka, atau gunakan Pilih File.");
+    }
+}
+
+if (typeof document !== 'undefined' && !window._dompetPasteListenerBound) {
+    window._dompetPasteListenerBound = true;
+    document.addEventListener('paste', function(e) {
+        let formBox = document.getElementById('dompet-form-box');
+        if (!formBox || formBox.classList.contains('hidden') || formBox.offsetParent === null) return;
+        let items = e.clipboardData && e.clipboardData.items ? e.clipboardData.items : null;
+        if (!items) return;
+        for (let i = 0; i < items.length; i++) {
+            if (items[i].type && items[i].type.startsWith('image/')) {
+                let blob = items[i].getAsFile();
+                if (blob) {
+                    e.preventDefault();
+                    prosesFileGambarDompet(blob);
+                    break;
+                }
+            }
+        }
+    });
 }
 
 function hapusPreviewDompet() {
@@ -935,6 +1056,13 @@ function hapusPreviewDompet() {
     if (fileInput) fileInput.value = "";
     let prevWrap = document.getElementById('dompet-preview-wrap');
     if (prevWrap) prevWrap.style.display = 'none';
+    let pasteBtn = document.getElementById('dompet-paste-zone');
+    if (pasteBtn) {
+        pasteBtn.innerHTML = `<span class="material-symbols-outlined" style="font-size: 15px;">content_paste</span> Paste Gambar dari WA`;
+        pasteBtn.style.background = '#eff6ff';
+        pasteBtn.style.color = '#1d4ed8';
+        pasteBtn.style.borderColor = '#bfdbfe';
+    }
 }
 
 /**
@@ -1920,6 +2048,71 @@ async function syncEkspedisiLuarKeDompet({ tanggal, nominal, keterangan, relasi,
         buktiUrl
     });
 }
+
+async function syncSolarTrukKeDompet({ tanggal, nominal, keterangan, relasi, petugas, cashflowId, updateIfExists = false }) {
+    try {
+        let sUrl = typeof SUPA_URL !== 'undefined' ? SUPA_URL : 'https://hwpbkdmaeqovhxttkrmj.supabase.co';
+        let sKey = typeof SUPA_ANON_KEY !== 'undefined' ? SUPA_ANON_KEY : '';
+
+        if (cashflowId && updateIfExists) {
+            let resCheck = await fetch(`${sUrl}/rest/v1/dompet_rembes?cashflow_id=eq.${cashflowId}&select=id,status_reimburse&limit=1`, {
+                headers: { 'apikey': sKey, 'Authorization': `Bearer ${sKey}` }
+            });
+            if (resCheck.ok) {
+                let existing = await resCheck.json().catch(() => []);
+                if (Array.isArray(existing) && existing.length > 0) {
+                    if (existing[0].status_reimburse !== 'SELESAI') {
+                        await fetch(`${sUrl}/rest/v1/dompet_rembes?id=eq.${existing[0].id}`, {
+                            method: 'PATCH',
+                            headers: { 'apikey': sKey, 'Authorization': `Bearer ${sKey}`, 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                tanggal: tanggal || new Date().toISOString().split('T')[0],
+                                nominal: nominal,
+                                keterangan: keterangan || '-',
+                                relasi: relasi || 'D 8749 UA (Truk - Pak Agus)'
+                            })
+                        });
+                        if (typeof muatDataDompet === 'function') muatDataDompet(true);
+                    }
+                    return { ok: true, updated: true, id: existing[0].id };
+                }
+            }
+        }
+
+        return syncTransaksiKeDompet({
+            tanggal,
+            nominal,
+            kategori: 'BBM / Solar',
+            relasi: relasi || 'D 8749 UA (Truk - Pak Agus)',
+            keterangan: keterangan || 'Uang Jalan Solar Truk',
+            cabangStr: 'PM',
+            petugas: petugas || (typeof activeUser !== 'undefined' && activeUser ? activeUser : 'Sistem Logistik'),
+            cashflowId
+        });
+    } catch (e) {
+        console.error('Gagal sync solar truk ke Dompet Rembes:', e);
+        return { ok: false, error: e.message || String(e) };
+    }
+}
+
+async function hapusSyncDompetByCashflowId(cashflowId) {
+    if (!cashflowId) return;
+    try {
+        let sUrl = typeof SUPA_URL !== 'undefined' ? SUPA_URL : 'https://hwpbkdmaeqovhxttkrmj.supabase.co';
+        let sKey = typeof SUPA_ANON_KEY !== 'undefined' ? SUPA_ANON_KEY : '';
+        await fetch(`${sUrl}/rest/v1/dompet_rembes?cashflow_id=eq.${cashflowId}&status_reimburse=eq.BELUM`, {
+            method: 'DELETE',
+            headers: { 'apikey': sKey, 'Authorization': `Bearer ${sKey}` }
+        });
+        if (typeof muatDataDompet === 'function') muatDataDompet(true);
+    } catch (e) {
+        console.error('Gagal hapus sync dompet by cashflow_id:', e);
+    }
+}
+
+window.syncTransaksiKeDompet = syncTransaksiKeDompet;
+window.syncSolarTrukKeDompet = syncSolarTrukKeDompet;
+window.hapusSyncDompetByCashflowId = hapusSyncDompetByCashflowId;
 
 /**
  * Switch Sub-Mode Cashflow: Input Cashflow Standar vs Dompet Reimburse

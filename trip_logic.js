@@ -3327,6 +3327,11 @@ async function syncSolarTrukToCashflow(tripId, armada, tanggal, jumlahTitik, rel
         if (!isTruk) {
             // Jika armada BUKAN truk (misal diubah jadi pick-up), hapus entri solar truk jika sebelumnya ada
             if (Array.isArray(existingRows) && existingRows.length > 0) {
+                for (let er of existingRows) {
+                    if (er && er.id && typeof window.hapusSyncDompetByCashflowId === 'function') {
+                        await window.hapusSyncDompetByCashflowId(er.id);
+                    }
+                }
                 await fetch(`${SUPA_URL}/rest/v1/cashflow?keterangan=like.*${encodeURIComponent(tag)}*`, {
                     method: 'DELETE',
                     headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
@@ -3339,10 +3344,11 @@ async function syncSolarTrukToCashflow(tripId, armada, tanggal, jumlahTitik, rel
         let tgl = tanggal || new Date().toISOString().split('T')[0];
         let relasi = 'D 8749 UA (Truk - Pak Agus)';
         let ket = `Uang Jalan Solar Truk (${titik} Titik Penurunan: ${relasiTujuan || '-'}) ${tag}`;
+        let petSync = (typeof activeUser !== 'undefined' && activeUser) ? activeUser : 'Sistem Logistik';
 
         if (Array.isArray(existingRows) && existingRows.length > 0) {
             let cfId = existingRows[0].id;
-            await fetch(`${SUPA_URL}/rest/v1/cashflow?id=eq.${cfId}`, {
+            let resPatch = await fetch(`${SUPA_URL}/rest/v1/cashflow?id=eq.${cfId}`, {
                 method: 'PATCH',
                 headers: {
                     'apikey': SUPA_ANON_KEY,
@@ -3357,6 +3363,17 @@ async function syncSolarTrukToCashflow(tripId, armada, tanggal, jumlahTitik, rel
                     relasi: relasi
                 })
             });
+            if (resPatch.ok && typeof window.syncSolarTrukKeDompet === 'function') {
+                await window.syncSolarTrukKeDompet({
+                    tanggal: tgl,
+                    nominal: nominalSolar,
+                    keterangan: ket,
+                    relasi: relasi,
+                    petugas: petSync,
+                    cashflowId: cfId,
+                    updateIfExists: true
+                });
+            }
         } else {
             let cfPayload = {
                 tanggal: tgl,
@@ -3381,7 +3398,20 @@ async function syncSolarTrukToCashflow(tripId, armada, tanggal, jumlahTitik, rel
                 },
                 body: JSON.stringify(cfPayload)
             });
-            if (!resPost.ok) {
+            if (resPost.ok) {
+                let insertedCf = await resPost.json().catch(() => []);
+                let newCfId = (Array.isArray(insertedCf) && insertedCf[0]?.id) ? insertedCf[0].id : null;
+                if (typeof window.syncSolarTrukKeDompet === 'function') {
+                    await window.syncSolarTrukKeDompet({
+                        tanggal: tgl,
+                        nominal: nominalSolar,
+                        keterangan: ket,
+                        relasi: relasi,
+                        petugas: petSync,
+                        cashflowId: newCfId
+                    });
+                }
+            } else {
                 console.error("Gagal insert solar truk ke cashflow:", await resPost.text());
             }
         }

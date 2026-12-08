@@ -8511,6 +8511,7 @@
                     "Bayar Hutang Pakan",
                     "Tarik Deposit",
                     "Kasbon",
+                    "Kembalian",
                     "Lainnya"
                 ];
                 const KATG_ARMADA_LIST = [
@@ -16639,6 +16640,15 @@
                     let relasiArmada = document.getElementById('cf_relasi_armada');
                     let colLiter = document.getElementById('cf_col_liter');
                     let inputRelasi = document.getElementById('cf_relasi');
+                    let inputDesk = document.getElementById('cf_deskripsi');
+
+                    if (inputDesk) {
+                        if (jenis === 'Keluar' && kat === 'OPR Ekspedisi Pakan') {
+                            if (!inputDesk.value.trim()) inputDesk.value = '[OPR] ';
+                        } else if (inputDesk.value.trim() === '[OPR]') {
+                            inputDesk.value = '';
+                        }
+                    }
 
                     if (isArmada) {
                         if (labelRelasi) labelRelasi.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px; color:#0f766e; vertical-align:middle;">local_shipping</span> Pilih Armada CBL <span style="color:#dc2626; font-size:11px;">*Wajib</span>:`;
@@ -17064,6 +17074,7 @@
                             if (document.getElementById('cf_spido_km')) document.getElementById('cf_spido_km').value = "";
                             if (document.getElementById('cf_liter')) document.getElementById('cf_liter').value = "";
                             hapusBukti(); // Bersihkan layar
+                            if (typeof onKategoriCashflowChange === 'function') onKategoriCashflowChange();
                             setTimeout(() => status.innerText = "", 3000);
                         } else {
                             const err = await res.json();
