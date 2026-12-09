@@ -9168,7 +9168,42 @@
                         try {
                             localStorage.setItem('antrian_pakan', JSON.stringify(antrian));
                         } catch (e2) {
-                            throw new Error("Sistem telah menguras memori, tapi ukuran foto masih terlalu besar. Coba tutup aplikasi dari layar (Recent Apps) lalu buka kembali.");
+                            // Pangkas cadangan lokal yang aman agar ruang bertambah
+                            try {
+                                let bbTrim = JSON.parse(localStorage.getItem('cbl_blackbox_transaksi') || '[]');
+                                if (Array.isArray(bbTrim) && bbTrim.length > 15) {
+                                    localStorage.setItem('cbl_blackbox_transaksi', JSON.stringify(bbTrim.slice(0, 15)));
+                                }
+                                let histTrim = JSON.parse(localStorage.getItem('history_input_v2') || '[]');
+                                if (Array.isArray(histTrim) && histTrim.length > 15) {
+                                    localStorage.setItem('history_input_v2', JSON.stringify(histTrim.slice(0, 15)));
+                                }
+                            } catch (eTrim) { }
+
+                            try {
+                                localStorage.setItem('antrian_pakan', JSON.stringify(antrian));
+                            } catch (e3) {
+                                if (navigator.onLine && typeof prosesSatuPayloadAntrean === 'function') {
+                                    console.warn("localStorage penuh, mengirim langsung via RAM (bypass penyimpanan foto lokal)...");
+                                    let badge = document.getElementById('koneksi-badge');
+                                    let ac = new AbortController();
+                                    let tOut = setTimeout(() => ac.abort(), 60000);
+                                    prosesSatuPayloadAntrean(payload, () => {}, badge, ac.signal)
+                                        .then(() => { clearTimeout(tOut); })
+                                        .catch(errRam => {
+                                            clearTimeout(tOut);
+                                            if (typeof karantinaPayloadGagal === 'function') {
+                                                let cloneNoBigImg = JSON.parse(JSON.stringify(payload));
+                                                if (cloneNoBigImg.fileSJ && String(cloneNoBigImg.fileSJ.base64 || '').length > 500000) {
+                                                    delete cloneNoBigImg.fileSJ;
+                                                }
+                                                karantinaPayloadGagal(cloneNoBigImg, 'RAM_SYNC_FAIL', errRam.message || String(errRam));
+                                            }
+                                        });
+                                    return;
+                                }
+                                throw new Error("Sistem telah menguras memori, tapi ukuran foto masih terlalu besar. Coba tutup aplikasi dari layar (Recent Apps) lalu buka kembali.");
+                            }
                         }
                     }
 
@@ -15022,7 +15057,11 @@
                         itemInvoiceTerpilih.forEach(it => {
                             if (!it.isPotongan && !it.isSisa) {
                                 let qty = parseFloat(it.qty) || 1;
-                                if (!it.hargaSatuan) {
+                                let hargaRec = Number(it.hargaSatuan || it.harga_satuan || 0);
+                                if (hargaRec <= 0 && Number(it.nominal) > 0 && qty > 0) {
+                                    hargaRec = Number(it.nominal) / qty;
+                                }
+                                if (hargaRec <= 0 && (!it.nominal || Number(it.nominal) === 0)) {
                                     let matchPakan = typeof getMasterPakanInfo === 'function'
                                         ? getMasterPakanInfo(it.pakan)
                                         : ((window.currentItems || []).find(x => x.nama.toLowerCase() === it.pakan.toLowerCase()));
@@ -15030,10 +15069,10 @@
                                         let fallbackHarga = (Number(matchPakan.harga_grosir) > 0 && qty >= (window.GROSIR_MIN_KG || 500)) ? matchPakan.harga_grosir : matchPakan.harga;
                                         feedSubtotal += fallbackHarga * qty;
                                     } else {
-                                        feedSubtotal += it.nominal;
+                                        feedSubtotal += Number(it.nominal) || 0;
                                     }
                                 } else {
-                                    feedSubtotal += it.nominal;
+                                    feedSubtotal += Number(it.nominal) > 0 ? Number(it.nominal) : (hargaRec * qty);
                                 }
                             }
                         });
@@ -15069,13 +15108,24 @@
                         } else {
                             groupedItems[it.tgl].pakanItems.push(it);
 
-                            let dynamicNominal = it.nominal;
-                            if (!it.hargaSatuan) {
+                            let dynamicNominal = Number(it.nominal) || 0;
+                            let qtyItem = parseFloat(it.qty) || 0;
+                            let hargaItem = Number(it.hargaSatuan || it.harga_satuan || 0);
+                            if (hargaItem <= 0 && dynamicNominal > 0 && qtyItem > 0) {
+                                hargaItem = dynamicNominal / qtyItem;
+                            }
+                            if (hargaItem > 0) {
+                                it.hargaSatuan = hargaItem;
+                                if (dynamicNominal <= 0 && qtyItem > 0) {
+                                    dynamicNominal = hargaItem * qtyItem;
+                                    it.nominal = dynamicNominal;
+                                }
+                            } else if (dynamicNominal <= 0) {
                                 let matchPakan = typeof getMasterPakanInfo === 'function'
                                     ? getMasterPakanInfo(it.pakan)
                                     : ((window.currentItems || []).find(x => x.nama.toLowerCase() === it.pakan.toLowerCase()));
                                 if (matchPakan && matchPakan.harga > 0) {
-                                    let qty = parseFloat(it.qty) || 1;
+                                    let qty = qtyItem || 1;
                                     let fallbackHarga = (Number(matchPakan.harga_grosir) > 0 && qty >= (window.GROSIR_MIN_KG || 500)) ? matchPakan.harga_grosir : matchPakan.harga;
                                     dynamicNominal = fallbackHarga * qty;
                                     it.nominal = dynamicNominal;
@@ -16552,6 +16602,43 @@
                 }
                 window.toggleScanSJ = toggleScanSJ;
 
+                async function kompresDataUrlAgarRamping(dataUrl, maxBase64Bytes = 380000) {
+                    if (!dataUrl || typeof dataUrl !== 'string') return { dataUrl: '', base64: '' };
+                    let b64Init = dataUrl.split(',')[1] || '';
+                    if (b64Init.length <= maxBase64Bytes) {
+                        return { dataUrl, base64: b64Init };
+                    }
+                    return new Promise((resolve) => {
+                        let img = new Image();
+                        img.onload = function () {
+                            let steps = [[1000, 0.65], [900, 0.55], [800, 0.48], [680, 0.42]];
+                            let bestUrl = dataUrl;
+                            let bestB64 = b64Init;
+                            for (let [maxDim, qual] of steps) {
+                                let w = img.naturalWidth || img.width || maxDim;
+                                let h = img.naturalHeight || img.height || maxDim;
+                                let scale = Math.min(1, maxDim / Math.max(w, h));
+                                let cw = Math.max(1, Math.round(w * scale));
+                                let ch = Math.max(1, Math.round(h * scale));
+                                let cv = document.createElement('canvas');
+                                cv.width = cw; cv.height = ch;
+                                let cx = cv.getContext('2d');
+                                cx.drawImage(img, 0, 0, cw, ch);
+                                let candUrl = cv.toDataURL('image/jpeg', qual);
+                                let candB64 = candUrl.split(',')[1] || '';
+                                if (candB64.length < bestB64.length) {
+                                    bestUrl = candUrl;
+                                    bestB64 = candB64;
+                                }
+                                if (bestB64.length <= maxBase64Bytes) break;
+                            }
+                            resolve({ dataUrl: bestUrl, base64: bestB64 });
+                        };
+                        img.onerror = function () { resolve({ dataUrl, base64: b64Init }); };
+                        img.src = dataUrl;
+                    });
+                }
+
                 function previewSJ(input) { let file = input.files[0]; if (file) { prosesFileGambarSJ(file); } else { hapusSJ(); } }
                 function prosesFileGambarSJ(file) {
                     let reader = new FileReader();
@@ -16573,16 +16660,18 @@
                             }
 
                             if (res && res.scannedDataUrl) {
+                                let compScan = await kompresDataUrlAgarRamping(res.scannedDataUrl);
+                                let compOri = await kompresDataUrlAgarRamping(res.originalDataUrl);
                                 window._scanCacheSJ = {
-                                    scannedDataUrl: res.scannedDataUrl,
-                                    originalDataUrl: res.originalDataUrl,
-                                    base64Scanned: res.base64Scanned,
-                                    base64Original: res.base64Original,
+                                    scannedDataUrl: compScan.dataUrl,
+                                    originalDataUrl: compOri.dataUrl,
+                                    base64Scanned: compScan.base64,
+                                    base64Original: compOri.base64,
                                     corners: res.corners,
                                     currentMode: 'scan'
                                 };
-                                if (preview) preview.src = res.scannedDataUrl;
-                                fileBase64_SJ = res.base64Scanned;
+                                if (preview) preview.src = compScan.dataUrl;
+                                fileBase64_SJ = compScan.base64;
                                 fileMime_SJ = 'image/jpeg';
                                 if (text) text.innerText = res.didCrop ? '✨ Auto-Scan: Tepi Dirapikan & Kontras' : '✨ Auto-Scan: Kontras & Background Bersih';
                                 if (btn) { btn.style.display = 'inline-block'; btn.innerText = 'Lihat Asli'; }
@@ -16595,8 +16684,9 @@
                                 canvas.width = w; canvas.height = h;
                                 let ctx = canvas.getContext('2d');
                                 ctx.drawImage(img, 0, 0, w, h);
-                                let dataUrl = canvas.toDataURL('image/jpeg', 0.70);
-                                fileBase64_SJ = dataUrl.split(',')[1];
+                                let rawUrl = canvas.toDataURL('image/jpeg', 0.70);
+                                let comp = await kompresDataUrlAgarRamping(rawUrl);
+                                fileBase64_SJ = comp.base64;
                                 fileMime_SJ = 'image/jpeg';
                                 if (text) text.innerText = 'Foto Kamera Tersimpan';
                             }
