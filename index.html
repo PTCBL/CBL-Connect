@@ -15549,6 +15549,14 @@
                     return match && match.kategori ? String(match.kategori).trim().toLowerCase() : '';
                 }
 
+                function isRelasiSelaluGrosir(relasiName) {
+                    let key = String(relasiName || '').trim().toLowerCase();
+                    if (!key || typeof globalRelasi === 'undefined' || !Array.isArray(globalRelasi)) return false;
+                    let match = globalRelasi.find(r => String(r.nama || '').trim().toLowerCase() === key);
+                    return Boolean(match && match.selalu_grosir);
+                }
+                window.isRelasiSelaluGrosir = isRelasiSelaluGrosir;
+
                 function isRelasiKonsumenKomersial(relasiName, lokasiOrCabang = '') {
                     let val = String(relasiName || '').trim();
                     let rLow = val.toLowerCase();
@@ -15589,6 +15597,7 @@
                     let minRiilKg = Number(options.minRiilKg) || window.GROSIR_MIN_RIIL_KG || 490;
                     let forceGrosir = Boolean(options.forceGrosir);
                     let isKomersial = options.isKomersial !== false;
+                    let relasiKhususGrosir = Boolean(options.isRelasiKhususGrosir) || (options.relasi ? isRelasiSelaluGrosir(options.relasi) : false);
 
                     let totalRiilKg = 0;
                     let totalEfektifRawKg = 0;
@@ -15607,7 +15616,7 @@
 
                     let lolosToleransiTimbang = (totalRiilKg < minKg) && (totalRiilKg >= minRiilKg) && (totalEfektifRawKg >= minKg);
                     let totalAkumulasiKg = lolosToleransiTimbang ? totalEfektifRawKg : totalRiilKg;
-                    let isGrosirAktif = isKomersial && (forceGrosir || totalRiilKg >= minKg || lolosToleransiTimbang);
+                    let isGrosirAktif = isKomersial && (forceGrosir || relasiKhususGrosir || totalRiilKg >= minKg || lolosToleransiTimbang);
 
                     return {
                         minKg,
@@ -15617,6 +15626,7 @@
                         totalAkumulasiKg,
                         kurangKg: isGrosirAktif ? 0 : Math.max(0, minKg - totalAkumulasiKg),
                         lolosToleransiTimbang,
+                        relasiKhususGrosir,
                         isGrosirAktif
                     };
                 }
@@ -15681,6 +15691,7 @@
                         totalAkumulasiKg,
                         kurangKg: evalSyarat.kurangKg,
                         lolosToleransiTimbang: evalSyarat.lolosToleransiTimbang,
+                        relasiKhususGrosir: evalSyarat.relasiKhususGrosir,
                         isGrosirAktif,
                         forceGrosir,
                         isKomersial,
@@ -16103,8 +16114,9 @@
                     let wrapOverride = document.getElementById('wrap-override-grosir');
                     let isAdmin = (typeof currentLoggedPin !== 'undefined' && currentLoggedPin === '1234');
                     let forceGrosir = Boolean(isAdmin && chkOverride && chkOverride.checked);
+                    let relVal = document.getElementById('relasi')?.value?.trim() || '';
 
-                    let calc = hitungSkemaHargaDO(itemsMap, { forceGrosir, isKomersial });
+                    let calc = hitungSkemaHargaDO(itemsMap, { forceGrosir, isKomersial, relasi: relVal });
                     let nf = new Intl.NumberFormat('id-ID');
 
                     if (banner) {
@@ -16122,7 +16134,9 @@
                                 banner.style.borderColor = '#86efac';
                                 if (txtEl) {
                                     txtEl.style.color = '#15803d';
-                                    if (calc.forceGrosir && calc.totalAkumulasiKg < calc.minKg) {
+                                    if (calc.relasiKhususGrosir && calc.totalRiilKg < calc.minKg && !calc.lolosToleransiTimbang) {
+                                        txtEl.innerText = `Relasi Prioritas Grosir: ${relVal} (${nf.format(calc.totalRiilKg)} Kg • Tanpa Min. 500 Kg)`;
+                                    } else if (calc.forceGrosir && calc.totalAkumulasiKg < calc.minKg) {
                                         txtEl.innerText = `Override Grosir Admin Aktif (${nf.format(calc.totalRiilKg)} Kg)`;
                                     } else if (calc.lolosToleransiTimbang) {
                                         txtEl.innerText = `Syarat Grosir Terpenuhi: ${nf.format(calc.totalRiilKg)} Kg (setara ${nf.format(calc.totalAkumulasiKg)} Kg tol. karung)`;
@@ -16291,6 +16305,7 @@
                                     hasKodeDO: Boolean(r.kode_do),
                                     tanggal: r.tanggal,
                                     cabang: r.cabang || 'PM',
+                                    relasi: r.relasi || relVal,
                                     items: [],
                                     totalAkumulasiAwal: 0,
                                     isGrosirAwal: false
@@ -16380,7 +16395,8 @@
                         }
                     }
 
-                    let sisaEval = evaluasiSyaratGrosirDO(sisaItemsMap, { isKomersial: true });
+                    let relasiDO = doObj.relasi || (doObj.items && doObj.items[0] ? doObj.items[0].relasi : '');
+                    let sisaEval = evaluasiSyaratGrosirDO(sisaItemsMap, { isKomersial: true, relasi: relasiDO });
                     let sisaAkumulasi = sisaEval.totalAkumulasiKg;
                     let gugurGrosir = (sifatRetur === 'kurangi') && Boolean(doObj.isGrosirAwal) && (!sisaEval.isGrosirAktif);
 
@@ -16509,22 +16525,31 @@
                 window.resetFormPricingDanRetur = resetFormPricingDanRetur;
 
                 function fetchMasterRelasi() {
-                    // PAKSA HAPUS CACHE LAMA AGAR SELALU AMBIL FRESH DARI SUPABASE
-                    localStorage.removeItem('data_relasi_cbl');
+                    if ((!Array.isArray(globalRelasi) || globalRelasi.length === 0)) {
+                        try {
+                            let cachedRel = JSON.parse(localStorage.getItem('data_relasi_cbl') || '[]');
+                            if (Array.isArray(cachedRel) && cachedRel.length > 0) globalRelasi = cachedRel;
+                        } catch (eCache) { }
+                    }
 
                     if (navigator.onLine) {
-                        // 🚀 TEMBAK LANGSUNG KE MASTER RELASI SUPABASE (Hanya ambil kolom aman)
-                        fetch(`${SUPA_URL}/rest/v1/master_relasi?select=nama,kategori,alamat`, {
+                        // 🚀 TEMBAK LANGSUNG KE MASTER RELASI SUPABASE (Hanya ambil kolom aman + selalu_grosir)
+                        fetch(`${SUPA_URL}/rest/v1/master_relasi?select=nama,kategori,alamat,selalu_grosir`, {
                             headers: {
                                 'apikey': SUPA_ANON_KEY,
                                 'Authorization': `Bearer ${SUPA_ANON_KEY}`
                             }
                         })
-                            .then(res => res.json())
+                            .then(res => {
+                                if (!res.ok) throw new Error('HTTP ' + res.status);
+                                return res.json();
+                            })
                             .then(data => {
+                                if (!Array.isArray(data)) return;
                                 globalRelasi = data.map(r => ({
                                     nama: r.nama,
                                     kategori: r.kategori || 'Umum',
+                                    selalu_grosir: Boolean(r.selalu_grosir),
                                     wa: '',     // 🔴 Dikosongkan demi privasi
                                     alamat: r.alamat || '',
                                     lat: 0,     // 🔴 Dikosongkan demi privasi
@@ -16535,6 +16560,7 @@
 
                                 // Simpan cache yang baru (versi Supabase)
                                 localStorage.setItem('data_relasi_cbl', JSON.stringify(globalRelasi));
+                                if (typeof updateLivePricingDisplay === 'function') updateLivePricingDisplay();
                             })
                             .catch(e => console.log("Gagal muat master relasi dari Supabase", e));
                     }
@@ -18170,7 +18196,7 @@
                     if (isPenjualanKomersial && totalItem > 0) {
                         let isAdminPin = (typeof currentLoggedPin !== 'undefined' && currentLoggedPin === '1234');
                         let forceGrosir = Boolean(isAdminPin && document.getElementById('chk-override-grosir')?.checked);
-                        pricingSummary = hitungSkemaHargaDO(payload.items, { forceGrosir, isKomersial: true });
+                        pricingSummary = hitungSkemaHargaDO(payload.items, { forceGrosir, isKomersial: true, relasi: payload.relasi });
                         payload.kode_do = 'DO-' + finalTglFix.replace(/-/g, '') + '-' + String(Date.now()).slice(-6) + String(Math.floor(Math.random() * 90 + 10));
                         payload.forceGrosir = forceGrosir;
 
@@ -21806,7 +21832,18 @@
                             netItemsMap[canon] = Math.max(0, (netItemsMap[canon] || 0) - returnedPerPakanLow[pLow]);
                         }
                     }
-                    let evalDO = evaluasiSyaratGrosirDO(netItemsMap, { forceGrosir, isKomersial: true });
+                    let isRelKhususGrosir = isRelasiSelaluGrosir(editedRow.relasi);
+                    if (!isRelKhususGrosir && editedRow.relasi && (!Array.isArray(globalRelasi) || globalRelasi.length === 0)) {
+                        try {
+                            let resMr = await fetch(`${SUPA_URL}/rest/v1/master_relasi?nama=ilike.${encodeURIComponent(String(editedRow.relasi).trim())}&select=nama,selalu_grosir&limit=5`, { headers: headersGet });
+                            if (resMr.ok) {
+                                let mrRows = await resMr.json();
+                                let mrMatch = (Array.isArray(mrRows) ? mrRows : []).find(x => String(x.nama || '').trim().toLowerCase() === String(editedRow.relasi || '').trim().toLowerCase());
+                                if (mrMatch && mrMatch.selalu_grosir) isRelKhususGrosir = true;
+                            }
+                        } catch (eMr) { }
+                    }
+                    let evalDO = evaluasiSyaratGrosirDO(netItemsMap, { forceGrosir, isKomersial: true, relasi: editedRow.relasi, isRelasiKhususGrosir: isRelKhususGrosir });
                     let netAkumulasi = evalDO.totalAkumulasiKg;
                     let isGrosirTarget = evalDO.isGrosirAktif;
 
