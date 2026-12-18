@@ -195,17 +195,17 @@ function renderDompetShell() {
             <div id="dompet-box-armada" class="hidden" style="margin-bottom: 12px; background: #f8fafc; padding: 10px; border-radius: 8px; border: 1px solid #cbd5e1;">
                 <label style="font-size: 11px; font-weight: 700; color: #1e293b; display: block; margin-bottom: 6px;">Pilih Armada:</label>
                 <div style="display: flex; gap: 6px;">
-                    <button type="button" onclick="pilihArmadaDompet('D 8707 UE (Hilman)')" style="flex: 1; padding: 8px 4px; border: 1.5px solid #cbd5e1; border-radius: 8px; background: #fff; font-size: 11px; font-weight: 700; cursor: pointer;">
+                    <button type="button" onclick="pilihArmadaDompet('D 8707 UE (Carry)')" style="flex: 1; padding: 8px 4px; border: 1.5px solid #cbd5e1; border-radius: 8px; background: #fff; font-size: 11px; font-weight: 700; cursor: pointer;">
                         <span class="material-symbols-outlined" style="font-size: 14px; vertical-align: middle; color: #2563eb;">local_shipping</span> D 8707 UE
-                        <div style="font-size: 9px; color: #2563eb; margin-top: 2px;">Hilman</div>
+                        <div style="font-size: 9px; color: #2563eb; margin-top: 2px;">Carry</div>
                     </button>
-                    <button type="button" onclick="pilihArmadaDompet('D 8142 UK (Adi)')" style="flex: 1; padding: 8px 4px; border: 1.5px solid #cbd5e1; border-radius: 8px; background: #fff; font-size: 11px; font-weight: 700; cursor: pointer;">
+                    <button type="button" onclick="pilihArmadaDompet('D 8142 UK (Grand Max)')" style="flex: 1; padding: 8px 4px; border: 1.5px solid #cbd5e1; border-radius: 8px; background: #fff; font-size: 11px; font-weight: 700; cursor: pointer;">
                         <span class="material-symbols-outlined" style="font-size: 14px; vertical-align: middle; color: #ea580c;">local_shipping</span> D 8142 UK
-                        <div style="font-size: 9px; color: #ea580c; margin-top: 2px;">Adi</div>
+                        <div style="font-size: 9px; color: #ea580c; margin-top: 2px;">Grand Max</div>
                     </button>
-                    <button type="button" onclick="pilihArmadaDompet('D 8749 UA (Agus)')" style="flex: 1; padding: 8px 4px; border: 1.5px solid #cbd5e1; border-radius: 8px; background: #fff; font-size: 11px; font-weight: 700; cursor: pointer;">
+                    <button type="button" onclick="pilihArmadaDompet('D 8749 UA (Truk)')" style="flex: 1; padding: 8px 4px; border: 1.5px solid #cbd5e1; border-radius: 8px; background: #fff; font-size: 11px; font-weight: 700; cursor: pointer;">
                         <span class="material-symbols-outlined" style="font-size: 14px; vertical-align: middle; color: #0f766e;">local_shipping</span> D 8749 UA
-                        <div style="font-size: 9px; color: #0f766e; margin-top: 2px;">Truk Agus</div>
+                        <div style="font-size: 9px; color: #0f766e; margin-top: 2px;">Truk</div>
                     </button>
                 </div>
             </div>
@@ -2069,7 +2069,7 @@ async function syncSolarTrukKeDompet({ tanggal, nominal, keterangan, relasi, pet
                                 tanggal: tanggal || new Date().toISOString().split('T')[0],
                                 nominal: nominal,
                                 keterangan: keterangan || '-',
-                                relasi: relasi || 'D 8749 UA (Truk - Pak Agus)'
+                                relasi: relasi || 'D 8749 UA (Truk)'
                             })
                         });
                         if (typeof muatDataDompet === 'function') muatDataDompet(true);
@@ -2083,7 +2083,7 @@ async function syncSolarTrukKeDompet({ tanggal, nominal, keterangan, relasi, pet
             tanggal,
             nominal,
             kategori: 'BBM / Solar',
-            relasi: relasi || 'D 8749 UA (Truk - Pak Agus)',
+            relasi: relasi || 'D 8749 UA (Truk)',
             keterangan: keterangan || 'Uang Jalan Solar Truk',
             cabangStr: 'PM',
             petugas: petugas || (typeof activeUser !== 'undefined' && activeUser ? activeUser : 'Sistem Logistik'),
