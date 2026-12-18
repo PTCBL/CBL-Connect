@@ -2316,7 +2316,7 @@
                 </div>
 
                 <div class="form-row">
-                    <div><label>Tgl (Kosong = Hari ini)</label><input type="date" id="tanggal" onchange="if (typeof prefetchTransaksiHarian === 'function') prefetchTransaksiHarian(this.value)"></div>
+                    <div><label>Tgl (Kosong = Hari ini)</label><input type="date" id="tanggal" onchange="if (typeof prefetchTransaksiHarian === 'function') prefetchTransaksiHarian(this.value); if (typeof updateEstimasiBongkar === 'function') updateEstimasiBongkar();"></div>
                     <div><label>Status</label>
                         <div class="radio-group">
                             <input type="radio" id="stat-keluar" name="status_radio" value="Keluar" checked
@@ -2672,18 +2672,18 @@
                         <div style="display:flex; gap:8px;">
                             <button type="button" class="btn-cf-armada" data-armada="D 8707 UE" onclick="pilihArmadaCF('D 8707 UE')"
                                 style="flex:1; padding:10px 4px; border:2px solid #cbd5e1; border-radius:10px; background:#fff; font-size:12px; font-weight:800; color:#1e293b; cursor:pointer; text-align:center; transition:all 0.2s;">
-                                <div style="font-size:13px;">🚚 D 8707 UE</div>
-                                <div style="font-size:10px; font-weight:700; color:#2563eb; margin-top:2px;">Pick-up (Hilman)</div>
+                                <div style="font-size:13px; display:flex; align-items:center; justify-content:center; gap:4px;"><span class="material-symbols-outlined" style="font-size:15px; color:#2563eb;">local_shipping</span> D 8707 UE</div>
+                                <div style="font-size:10px; font-weight:700; color:#2563eb; margin-top:2px;">Pick-up Carry</div>
                             </button>
                             <button type="button" class="btn-cf-armada" data-armada="D 8142 UK" onclick="pilihArmadaCF('D 8142 UK')"
                                 style="flex:1; padding:10px 4px; border:2px solid #cbd5e1; border-radius:10px; background:#fff; font-size:12px; font-weight:800; color:#1e293b; cursor:pointer; text-align:center; transition:all 0.2s;">
-                                <div style="font-size:13px;">🚚 D 8142 UK</div>
-                                <div style="font-size:10px; font-weight:700; color:#ea580c; margin-top:2px;">Pick-up (Adi)</div>
+                                <div style="font-size:13px; display:flex; align-items:center; justify-content:center; gap:4px;"><span class="material-symbols-outlined" style="font-size:15px; color:#ea580c;">local_shipping</span> D 8142 UK</div>
+                                <div style="font-size:10px; font-weight:700; color:#ea580c; margin-top:2px;">Pick-up Grand Max</div>
                             </button>
                             <button type="button" class="btn-cf-armada" data-armada="D 8749 UA" onclick="pilihArmadaCF('D 8749 UA')"
                                 style="flex:1; padding:10px 4px; border:2px solid #cbd5e1; border-radius:10px; background:#fff; font-size:12px; font-weight:800; color:#1e293b; cursor:pointer; text-align:center; transition:all 0.2s;">
-                                <div style="font-size:13px;">🚛 D 8749 UA</div>
-                                <div style="font-size:10px; font-weight:700; color:#0f766e; margin-top:2px;">Truk (Pak Agus)</div>
+                                <div style="font-size:13px; display:flex; align-items:center; justify-content:center; gap:4px;"><span class="material-symbols-outlined" style="font-size:15px; color:#0f766e;">rv_hookup</span> D 8749 UA</div>
+                                <div style="font-size:10px; font-weight:700; color:#0f766e; margin-top:2px;">Truk</div>
                             </button>
                         </div>
                         <!-- Kolom Tambahan Opsional: Spidometer & Liter -->
@@ -4521,8 +4521,8 @@
                         <span id="driver-stat-kg" style="display:none;"></span>
                     </div>
 
-                    <!-- Pilihan Kernek / Sopir Pasangan -->
-                    <div id="driver-partner-selection-area">
+                    <!-- Pilihan Kernek / Sopir Pasangan (Disembunyikan di Alur Baru karena Kru Dipilih Langsung per DO) -->
+                    <div id="driver-partner-selection-area" style="display:none;">
                         <span id="label-pilih-partner"
                             style="font-size: 11px; font-weight: 700; color: #475569; display: block; margin-bottom: 6px;">Pilih
                             Kernek Pendamping:</span>
@@ -4531,9 +4531,9 @@
                         </div>
                     </div>
 
-                    <!-- Tombol Cepat Catat Bensin & Log Armada di Tab Order -->
-                    <div style="display:flex; gap:6px; margin-top:10px;">
-                        <button type="button" onclick="bukaModalCatatBBM()"
+                    <!-- Tombol Cepat Catat Bensin & Log Armada di Tab Order (Khusus Sopir) -->
+                    <div id="driver-quick-ops-row" style="display:flex; gap:6px; margin-top:10px;">
+                        <button type="button" id="btn-driver-bensin-top" onclick="bukaModalCatatBBM()"
                             style="flex:1; background: #f8fafc; border: 1px dashed #cbd5e1; color: #334155; padding: 8px 10px; border-radius: 8px; font-size: 11px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 4px;">
                             <span class="material-symbols-outlined"
                                 style="font-size: 16px; color: #d97706;">local_gas_station</span> Laporan Bensin
@@ -4546,12 +4546,15 @@
                     </div>
                 </div>
 
-                <!-- Box Trip Sedang Berjalan (Tampil saat sedang jalan antar pakan) -->
-                <div id="driver-active-trip-box" class="hidden"></div>
+                <!-- Box Trip Sedang Berjalan (Stacked Active Cards - Anti Tumpang Tindih) -->
+                <div id="driver-active-trip-box" class="hidden" style="margin-bottom: 14px;"></div>
+
+                <!-- Auto-Suggest Gabung Multi-Drop (1 Rit) -->
+                <div id="driver-multidrop-suggest-box" class="hidden" style="margin-bottom: 12px;"></div>
 
                 <!-- Antrean Kartu DO per-Konsumen -->
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 10px;">
-                    <h4 style="margin: 0; font-size: 13px; font-weight: 800; color: #1e293b;">Daftar DO Menunggu Diantar
+                    <h4 style="margin: 0; font-size: 13px; font-weight: 800; color: #1e293b;">Antrean DO & Pembagian Kru
                     </h4>
                     <button type="button" onclick="refreshAntreanDriver()"
                         style="background: none; border: none; color: #2563eb; font-size: 11px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 2px;">
@@ -4559,6 +4562,9 @@
                     </button>
                 </div>
                 <div id="driver-order-cards-list"></div>
+
+                <!-- Riwayat DO Selesai Hari Ini (Transparansi Pembagian Kru) -->
+                <div id="driver-completed-today-box" style="margin-top: 16px;"></div>
             </div>
 
             <!-- TAB 2: DOMPET SAYA (driver-view-dompet) -->
@@ -4570,7 +4576,7 @@
                         <div
                             style="display:inline-flex; align-items:center; gap:5px; background:rgba(255,255,255,0.18); backdrop-filter:blur(4px); padding:4px 12px; border-radius:20px; font-size:11px; text-transform:uppercase; letter-spacing:0.8px; font-weight:700; margin-bottom:8px; border:1px solid rgba(255,255,255,0.25);">
                             <span class="material-symbols-outlined"
-                                style="font-size: 15px;">account_balance_wallet</span> Total Saldo Belum Dicairkan
+                                style="font-size: 15px;">account_balance_wallet</span> Saldo Tabungan Aktif (Belum Cair)
                         </div>
                         <h2 id="dompet-total-upah"
                             style="margin: 0; font-size: 34px; font-weight: 900; letter-spacing: -0.5px; color: #ffffff;">
@@ -4580,8 +4586,25 @@
                             style="margin-top:6px; font-size:11px; opacity:0.9; display:flex; align-items:center; justify-content:center; gap:4px;">
                             <span
                                 style="display:inline-block; width:7px; height:7px; border-radius:50%; background:#86efac;"></span>
-                            <span>Saldo Berjalan (Akumulasi Sebelum Dicairkan)</span>
+                            <span>Akumulasi Sejak 01 Des 2026 − Total Sudah Dicairkan</span>
                         </div>
+                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px; text-align:center;">
+                            <div style="background:rgba(255,255,255,0.14); border:1px solid rgba(255,255,255,0.22); border-radius:10px; padding:7px 6px;">
+                                <div style="font-size:9.5px; opacity:0.85; font-weight:700; text-transform:uppercase;">Total Hak Masuk</div>
+                                <div id="dompet-total-hak-all" style="font-size:13px; font-weight:900; margin-top:2px;">Rp 0</div>
+                            </div>
+                            <div style="background:rgba(255,255,255,0.14); border:1px solid rgba(255,255,255,0.22); border-radius:10px; padding:7px 6px;">
+                                <div style="font-size:9.5px; opacity:0.85; font-weight:700; text-transform:uppercase;">Sudah Dicairkan</div>
+                                <div id="dompet-total-sudah-cair" style="font-size:13px; font-weight:900; margin-top:2px;">Rp 0</div>
+                            </div>
+                        </div>
+                        <div id="dompet-pending-claim-banner" class="hidden"
+                            style="margin-top:10px; background:rgba(254,243,199,0.95); color:#92400e; border-radius:10px; padding:8px 10px; font-size:11px; font-weight:700;">
+                        </div>
+                        <button type="button" onclick="bukaModalAjukanPencairanKru()"
+                            style="width:100%; margin-top:12px; background:#ffffff; color:#15803d; border:none; padding:11px 14px; border-radius:10px; font-size:12.5px; font-weight:900; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; box-shadow:0 3px 8px rgba(0,0,0,0.15);">
+                            <span class="material-symbols-outlined" style="font-size:18px;">payments</span> Ajukan Pencairan Saldo
+                        </button>
                     </div>
 
                     <!-- Hidden legacy IDs for fallback -->
@@ -4602,9 +4625,8 @@
                                 style="color: #16a34a; font-size: 18px;">receipt_long</span> Rincian Upah Belum
                             Dicairkan
                         </span>
-                        <span
-                            style="font-size: 10px; font-weight: 700; background: #dcfce7; color: #15803d; padding: 2px 8px; border-radius: 12px;">Flat
-                            Rp 15 / Kg</span>
+                        <span id="dompet-tarif-badge"
+                            style="font-size: 10px; font-weight: 700; background: #dcfce7; color: #15803d; padding: 2px 8px; border-radius: 12px;">Des '26: Rp 10/Kg • Jan '27: Rp 15/Kg</span>
                     </div>
 
                     <!-- Rincian Upah Muat & Kirim Pakan Flat -->
@@ -4628,8 +4650,8 @@
                             <strong id="dompet-rincian-kg-otot" style="color: #1e293b;">0 Kg</strong>
                         </div>
                         <div style="display:flex; justify-content:space-between; margin-bottom: 4px;">
-                            <span>Tarif Upah Muat:</span>
-                            <span style="color: #16a34a; font-weight:700;">Rp 15 / Kg (dibagi rata kru)</span>
+                            <span>Tarif Sharing Kru:</span>
+                            <span id="dompet-tarif-value-label" style="color: #16a34a; font-weight:700;">Des '26 Rp 10/Kg • Mulai Jan '27 Rp 15/Kg</span>
                         </div>
                         <div style="display:flex; justify-content:space-between; margin-bottom: 4px;">
                             <span>Total Jarak Rute Jalan:</span>
@@ -4649,13 +4671,12 @@
                     <span id="dompet-estimasi-jarak" style="display:none;"></span>
 
                     <small style="color: #64748b; font-size: 10px; display: block; line-height: 1.4;">
-                        *Insentif pakan dihitung flat Rp 15/kg dan langsung dibagi rata antar kru yang bertugas di trip
-                        tersebut setiap pengantaran selesai. Saldo ini terus bertambah sampai dicairkan kantor.
+                        *Sharing tonase penjualan pakan dihitung mulai 01 Desember 2026 (Des 2026: Rp 10/kg, mulai 01 Jan 2027: Rp 15/kg) dan dibagi rata ke seluruh kru yang terlibat di DO tersebut. Bebas ditabung atau diajukan pencairan kapan saja secara mandiri.
                     </small>
                 </div>
 
-                <!-- Tombol Catat Bensin di Tab Dompet -->
-                <button type="button" onclick="bukaModalCatatBBM()"
+                <!-- Tombol Catat Bensin di Tab Dompet (Khusus Sopir) -->
+                <button type="button" id="btn-driver-bensin-dompet" onclick="bukaModalCatatBBM()"
                     style="width: 100%; margin-bottom: 12px; background: #eff6ff; border: 1px solid #bfdbfe; color: #1d4ed8; padding: 11px; border-radius: 10px; font-size: 12px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; box-shadow: 0 1px 3px rgba(37,99,235,0.08);">
                     <span class="material-symbols-outlined"
                         style="font-size: 18px; color: #2563eb;">local_gas_station</span> Laporan Isi Bensin
@@ -4780,6 +4801,16 @@
                         </div>
                         <div
                             style="display:flex; justify-content:space-between; padding:7px 0; border-bottom:1px solid #f1f5f9;">
+                            <span style="color:#64748b;">Jam Berangkat → Selesai</span>
+                            <strong id="mutasi-modal-durasi" style="text-align:right; color:#0f766e;">-</strong>
+                        </div>
+                        <div
+                            style="display:flex; justify-content:space-between; padding:7px 0; border-bottom:1px solid #f1f5f9;">
+                            <span style="color:#64748b;">Asal Cabang Gudang</span>
+                            <strong id="mutasi-modal-cabang" style="color:#1d4ed8;">Gudang PM</strong>
+                        </div>
+                        <div
+                            style="display:flex; justify-content:space-between; padding:7px 0; border-bottom:1px solid #f1f5f9;">
                             <span style="color:#64748b;">Aktivitas</span>
                             <span id="mutasi-modal-aktivitas" style="font-weight:700;">-</span>
                         </div>
@@ -4795,8 +4826,13 @@
                         </div>
                         <div
                             style="display:flex; justify-content:space-between; padding:7px 0; border-bottom:1px solid #f1f5f9;">
-                            <span style="color:#64748b;">Kru Bertugas</span>
-                            <strong id="mutasi-modal-kru" style="color:#1e3a8a; text-align:right;">-</strong>
+                            <span style="color:#64748b;">Kru Terlibat</span>
+                            <strong id="mutasi-modal-kru" style="color:#1e3a8a; text-align:right; max-width:220px;">-</strong>
+                        </div>
+                        <div
+                            style="display:flex; justify-content:space-between; padding:7px 0; border-bottom:1px solid #f1f5f9;">
+                            <span style="color:#64748b;">Kru Ditetapkan Oleh</span>
+                            <strong id="mutasi-modal-penentu" style="color:#475569; text-align:right;">-</strong>
                         </div>
                         <div
                             style="display:flex; justify-content:space-between; padding:7px 0; border-bottom:1px solid #f1f5f9;">
@@ -4806,7 +4842,7 @@
                         <div
                             style="display:flex; justify-content:space-between; padding:7px 0; border-bottom:1px solid #f1f5f9;">
                             <span style="color:#64748b;">Tarif Insentif</span>
-                            <strong style="color:#15803d;">Rp 15 / Kg (Bagi Rata)</strong>
+                            <strong id="mutasi-modal-tarif" style="color:#15803d;">Rp 15 / Kg (Bagi Rata)</strong>
                         </div>
                         <div
                             style="display:flex; justify-content:space-between; padding:7px 0; border-bottom:1px solid #f1f5f9;">
@@ -4993,9 +5029,9 @@
                                 style="color:#0f766e; font-size:20px; margin-right:8px;">directions_car</span>
                             <select id="bbm-input-armada"
                                 style="flex:1; padding:9px 0; border:none; background:transparent; font-size:12px; font-weight:700; color:#1e293b; outline:none; cursor:pointer;">
-                                <option value="D 8707 UE">D 8707 UE (Suzuki Carry - Hilman)</option>
-                                <option value="D 8142 UK">D 8142 UK (Daihatsu Grand Max - Adi)</option>
-                                <option value="D 8749 UA">D 8749 UA (Truk - Pak Agus)</option>
+                                <option value="D 8707 UE">D 8707 UE (Carry)</option>
+                                <option value="D 8142 UK">D 8142 UK (Grand Max)</option>
+                                <option value="D 8749 UA">D 8749 UA (Truk)</option>
                             </select>
                         </div>
                     </div>
@@ -5094,11 +5130,128 @@
             <div class="sub-header" style="margin-bottom:15px;">Tracking Rute Pengiriman, Beban Muatan Armada & Biaya
                 Operasional</div>
 
-            <!-- DUMMY COMPATIBILITY HOOKS (HIDDEN) -->
+            <!-- TAB SWITCHER ADMIN: TABUNGAN INSENTIF KRU vs LOG & PERAWATAN ARMADA -->
+            <div style="display:flex; gap:8px; margin-bottom:15px; flex-wrap:wrap; background:#f1f5f9; padding:5px; border-radius:12px;">
+                <button type="button" id="tab-adm-payroll" onclick="switchAdminTripTab('payroll')"
+                    style="flex:1; min-width:210px; padding:10px 14px; font-size:12.5px; font-weight:800; border-radius:9px; border:none; background:#15803d; color:#ffffff; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px;">
+                    <span class="material-symbols-outlined" style="font-size:18px;">savings</span> Sharing Tonase & Tabungan Kru
+                </button>
+                <button type="button" id="tab-adm-bbm" onclick="switchAdminTripTab('bbm')"
+                    style="flex:1; min-width:210px; padding:10px 14px; font-size:12.5px; font-weight:800; border-radius:9px; border:none; background:transparent; color:#475569; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px;">
+                    <span class="material-symbols-outlined" style="font-size:18px;">local_shipping</span> Log & Perawatan Armada
+                </button>
+            </div>
             <div id="tab-adm-monitor" style="display:none;"></div>
-            <div id="tab-adm-bbm" style="display:none;"></div>
             <div id="view-adm-monitor" class="hidden">
                 <div id="admin-monitoring-cards"></div>
+            </div>
+
+            <!-- VIEW 1: SHARING TONASE PENJUALAN & TABUNGAN INSENTIF KRU -->
+            <div id="view-adm-payroll" class="view-adm-content hidden">
+                <div style="background:#ffffff; padding:16px; border-radius:12px; border:1px solid #e2e8f0; margin-bottom:14px; box-shadow:0 2px 4px rgba(0,0,0,0.03);">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                        <div>
+                            <h4 style="margin:0; font-size:14px; font-weight:800; color:#1e293b; display:flex; align-items:center; gap:6px;">
+                                <span class="material-symbols-outlined" style="color:#16a34a;">savings</span> Manajemen Sharing Tonase & Tabungan Insentif Kru
+                            </h4>
+                            <p style="margin:3px 0 0 0; font-size:11px; color:#64748b;">
+                                Cutoff mulai <b>01 Des 2026</b> • Tarif Transisi Des 2026: <b>Rp 10/Kg</b> • Mulai 01 Jan 2027: <b>Rp 15/Kg</b> (Khusus Penjualan, non-Mutasi, dibagi rata kru terlibat).
+                            </p>
+                        </div>
+                        <button type="button" onclick="renderRekapPayrollAdmin()"
+                            style="background:#f1f5f9; color:#334155; border:1px solid #cbd5e1; padding:8px 12px; border-radius:8px; font-size:11px; font-weight:700; cursor:pointer; display:flex; align-items:center; gap:4px;">
+                            <span class="material-symbols-outlined" style="font-size:15px;">refresh</span> Segarkan Data
+                        </button>
+                    </div>
+
+                    <!-- KPI Cards Tabungan Kru -->
+                    <div id="admin-kru-kpi-cards" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin-top:14px;"></div>
+                </div>
+
+                <!-- PANEL 1: ANTREAN PENGAJUAN PENCAIRAN KRU -->
+                <div id="admin-klaim-pending-wrapper" style="background:#ffffff; padding:16px; border-radius:12px; border:1px solid #fde68a; margin-bottom:14px; box-shadow:0 2px 4px rgba(0,0,0,0.03);">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+                        <div style="font-size:13px; font-weight:800; color:#92400e; display:flex; align-items:center; gap:6px;">
+                            <span class="material-symbols-outlined" style="font-size:18px; color:#d97706;">notifications_active</span>
+                            Pengajuan Pencairan Mandiri dari Kru (<span id="admin-klaim-pending-count">0</span>)
+                        </div>
+                        <label style="display:flex; align-items:center; gap:6px; font-size:11px; font-weight:700; color:#334155; cursor:pointer; margin:0;">
+                            <input type="checkbox" id="chk-klaim-auto-cashflow" checked style="width:15px; height:15px; margin:0; accent-color:#15803d;">
+                            <span>Catat otomatis ke Cashflow Kantor saat dicairkan</span>
+                        </label>
+                    </div>
+                    <div id="admin-klaim-pending-box"></div>
+                </div>
+
+                <!-- PANEL 2: BUKU TABUNGAN & SALDO PER-KRU -->
+                <div style="background:#ffffff; border-radius:12px; border:1px solid #e2e8f0; overflow:hidden; margin-bottom:14px; box-shadow:0 2px 4px rgba(0,0,0,0.03);">
+                    <div style="padding:12px 16px; background:#f8fafc; border-bottom:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                        <div>
+                            <div style="font-size:13px; font-weight:800; color:#0f172a;">Buku Tabungan & Saldo Aktif Seluruh Kru</div>
+                            <div style="font-size:11px; color:#64748b;">Akumulasi sejak cutoff 01 Des 2026 dikurangi pencairan masing-masing kru</div>
+                        </div>
+                    </div>
+                    <div style="overflow-x:auto;">
+                        <table style="width:100%; border-collapse:collapse; font-size:11.5px; min-width:760px;">
+                            <thead style="background:#0f172a; color:#ffffff;">
+                                <tr>
+                                    <th style="padding:10px 8px; text-align:left;">Nama Kru</th>
+                                    <th style="padding:10px 8px; text-align:left;">Role</th>
+                                    <th style="padding:10px 8px; text-align:right;">Total DO/Trip</th>
+                                    <th style="padding:10px 8px; text-align:right;">Porsi Fisik (Kg)</th>
+                                    <th style="padding:10px 8px; text-align:right;">Total Hak (Rp)</th>
+                                    <th style="padding:10px 8px; text-align:right;">Sudah Cair (Rp)</th>
+                                    <th style="padding:10px 8px; text-align:right;">Sisa Tabungan (Rp)</th>
+                                    <th style="padding:10px 8px; text-align:center;">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody id="admin-payroll-tbody"></tbody>
+                            <tfoot>
+                                <tr style="background:#f0fdf4; font-weight:800; font-size:12px; border-top:2px solid #16a34a;">
+                                    <td colspan="6" style="padding:10px 8px; color:#166534;">TOTAL SALDO TABUNGAN KRU MENGENDAP (BELUM CAIR)</td>
+                                    <td id="admin-payroll-tfoot" style="padding:10px 8px; text-align:right; color:#15803d;">Rp 0</td>
+                                    <td></td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- PANEL 3: AUDIT & KOREKSI PEMBAGIAN KRU PER TRIP/DO -->
+                <div style="background:#ffffff; border-radius:12px; border:1px solid #e2e8f0; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.03);">
+                    <div style="padding:12px 16px; background:#f8fafc; border-bottom:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                        <div>
+                            <div style="font-size:13px; font-weight:800; color:#0f172a;">Audit Pembagian Kru, Jam Tempuh & Titik GPS per Pengiriman</div>
+                            <div style="font-size:11px; color:#64748b;">Periode: <b id="admin-payroll-badge-periode" style="color:#15803d;">Bulan Ini</b> • Klik Edit Kru untuk koreksi siapa yang terlibat</div>
+                        </div>
+                        <div style="display:inline-flex; background:#e2e8f0; padding:3px; border-radius:8px; gap:4px;">
+                            <button type="button" id="btn-adm-pay-mingguan" onclick="setAdminPayrollFilter('mingguan')"
+                                style="padding:5px 10px; font-size:11px; font-weight:700; border:none; border-radius:6px; cursor:pointer; background:transparent; color:#64748b;">7 Hari</button>
+                            <button type="button" id="btn-adm-pay-bulanan" onclick="setAdminPayrollFilter('bulanan')"
+                                style="padding:5px 10px; font-size:11px; font-weight:700; border:none; border-radius:6px; cursor:pointer; background:#2563eb; color:#ffffff;">Bulan Ini</button>
+                            <button type="button" id="btn-adm-pay-tahunan" onclick="setAdminPayrollFilter('tahunan')"
+                                style="padding:5px 10px; font-size:11px; font-weight:700; border:none; border-radius:6px; cursor:pointer; background:transparent; color:#64748b;">Semua (Sejak Des '26)</button>
+                        </div>
+                    </div>
+                    <div style="overflow-x:auto; max-height:480px; overflow-y:auto;">
+                        <table style="width:100%; border-collapse:collapse; font-size:11px; min-width:860px;">
+                            <thead style="background:#1e293b; color:#ffffff; position:sticky; top:0; z-index:2;">
+                                <tr>
+                                    <th style="padding:9px 8px; text-align:left;">Tgl & Jam</th>
+                                    <th style="padding:9px 8px; text-align:left;">Gudang</th>
+                                    <th style="padding:9px 8px; text-align:left;">Armada</th>
+                                    <th style="padding:9px 8px; text-align:left;">Konsumen</th>
+                                    <th style="padding:9px 8px; text-align:right;">Tonase</th>
+                                    <th style="padding:9px 8px; text-align:right;">Pool Komisi</th>
+                                    <th style="padding:9px 8px; text-align:left;">Kru Terlibat & Penentu</th>
+                                    <th style="padding:9px 8px; text-align:center;">Status & GPS</th>
+                                    <th style="padding:9px 8px; text-align:center;">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody id="admin-audit-kru-trip-tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
             </div>
 
             <!-- UNIFIED VIEW: LOG & PERAWATAN ARMADA -->
@@ -5135,12 +5288,12 @@
                         <button type="button" class="btn-filter-armada" data-armada="D 8707 UE"
                             onclick="filterLogArmada('D 8707 UE')"
                             style="padding:6px 14px; font-size:11px; font-weight:700; border-radius:20px; border:1px solid #cbd5e1; background:#ffffff; color:#475569; cursor:pointer;">
-                            D 8707 UE
+                            D 8707 UE (Carry)
                         </button>
                         <button type="button" class="btn-filter-armada" data-armada="D 8142 UK"
                             onclick="filterLogArmada('D 8142 UK')"
                             style="padding:6px 14px; font-size:11px; font-weight:700; border-radius:20px; border:1px solid #cbd5e1; background:#ffffff; color:#475569; cursor:pointer;">
-                            D 8142 UK
+                            D 8142 UK (Grand Max)
                         </button>
                         <button type="button" class="btn-filter-armada" data-armada="D 8749 UA"
                             onclick="filterLogArmada('D 8749 UA')"
@@ -5351,15 +5504,15 @@
                         <div style="display:flex; gap:6px;">
                             <button type="button" id="btn-kelola-arm-8707" class="btn-kelola-armada" onclick="pindahArmadaTripAdmin('D 8707 UE')"
                                 style="flex:1; padding:8px 4px; border:1.5px solid #cbd5e1; border-radius:8px; background:#fff; font-size:11px; font-weight:800; color:#1e293b; cursor:pointer; text-align:center;">
-                                D 8707 UE<br><span style="font-size:9.5px; font-weight:600; color:#2563eb;">(Hilman)</span>
+                                D 8707 UE<br><span style="font-size:9.5px; font-weight:600; color:#2563eb;">(Carry)</span>
                             </button>
                             <button type="button" id="btn-kelola-arm-8142" class="btn-kelola-armada" onclick="pindahArmadaTripAdmin('D 8142 UK')"
                                 style="flex:1; padding:8px 4px; border:1.5px solid #cbd5e1; border-radius:8px; background:#fff; font-size:11px; font-weight:800; color:#1e293b; cursor:pointer; text-align:center;">
-                                D 8142 UK<br><span style="font-size:9.5px; font-weight:600; color:#ea580c;">(Adi)</span>
+                                D 8142 UK<br><span style="font-size:9.5px; font-weight:600; color:#ea580c;">(Grand Max)</span>
                             </button>
                             <button type="button" id="btn-kelola-arm-8749" class="btn-kelola-armada" onclick="pindahArmadaTripAdmin('D 8749 UA')"
                                 style="flex:1; padding:8px 4px; border:1.5px solid #cbd5e1; border-radius:8px; background:#fff; font-size:11px; font-weight:800; color:#1e293b; cursor:pointer; text-align:center;">
-                                D 8749 UA<br><span style="font-size:9.5px; font-weight:600; color:#0f766e;">(Truk Agus)</span>
+                                D 8749 UA<br><span style="font-size:9.5px; font-weight:600; color:#0f766e;">(Truk)</span>
                             </button>
                         </div>
                     </div>
@@ -5422,9 +5575,9 @@
                             <label style="font-size:10px; font-weight:700; color:#92400e; display:block; margin-bottom:2px;">Pilih Armada Penerima Muatan:</label>
                             <select id="kelola-trip-select-split-armada"
                                 style="width:100%; padding:7px; border-radius:6px; border:1px solid #fcd34d; font-size:11px; font-weight:700; color:#1e293b; background:#fff;">
-                                <option value="D 8707 UE">D 8707 UE (Suzuki Carry - Hilman)</option>
-                                <option value="D 8142 UK">D 8142 UK (Daihatsu Grand Max - Adi)</option>
-                                <option value="D 8749 UA">D 8749 UA (Truk Pak Agus)</option>
+                                <option value="D 8707 UE">D 8707 UE (Carry)</option>
+                                <option value="D 8142 UK">D 8142 UK (Grand Max)</option>
+                                <option value="D 8749 UA">D 8749 UA (Truk)</option>
                             </select>
                         </div>
                         <button type="button" id="btn-pecah-trip-admin" onclick="eksekusiPecahTripAdmin()"
@@ -5452,6 +5605,21 @@
                         <button type="button" id="btn-gabung-trip-admin" onclick="eksekusiGabungTripAdmin()"
                             style="width:100%; background:#2563eb; color:white; border:none; padding:8px; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:4px;">
                             <span class="material-symbols-outlined" style="font-size:15px;">merge</span> Gabung Menjadi 1 Rit
+                        </button>
+                    </div>
+
+                    <!-- BAGIAN 3B: EDIT KRU TERLIBAT DI TRIP INI -->
+                    <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:10px; padding:12px; margin-bottom:16px;">
+                        <label style="font-size:11px; font-weight:800; color:#166534; display:flex; align-items:center; gap:4px; margin-bottom:4px;">
+                            <span class="material-symbols-outlined" style="font-size:15px; color:#16a34a;">groups</span>
+                            Pembagian Kru Sharing Tonase di Trip Ini:
+                        </label>
+                        <div style="font-size:10px; color:#64748b; line-height:1.4; margin-bottom:8px;">
+                            Atur atau koreksi siapa saja kru (supir, kernek, anak kandang) yang terlibat pada pengiriman ini:
+                        </div>
+                        <button type="button" onclick="bukaEditKruDariModalKelola()"
+                            style="width:100%; background:#16a34a; color:white; border:none; padding:8px; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:4px;">
+                            <span class="material-symbols-outlined" style="font-size:15px;">group</span> Edit Kru Terlibat
                         </button>
                     </div>
 
@@ -5517,7 +5685,7 @@
                                     <span class="material-symbols-outlined" style="font-size:16px; color:#2563eb;">local_shipping</span>
                                     D 8707 UE
                                 </div>
-                                <div style="font-size:10px; font-weight:600; color:#2563eb; margin-top:2px;">Suzuki Carry (Hilman)</div>
+                                <div style="font-size:10px; font-weight:600; color:#2563eb; margin-top:2px;">Suzuki Carry</div>
                             </div>
                             <span class="material-symbols-outlined" style="font-size:18px; color:#2563eb;">arrow_forward</span>
                         </button>
@@ -5528,7 +5696,7 @@
                                     <span class="material-symbols-outlined" style="font-size:16px; color:#ea580c;">local_shipping</span>
                                     D 8142 UK
                                 </div>
-                                <div style="font-size:10px; font-weight:600; color:#ea580c; margin-top:2px;">Daihatsu Grand Max (Adi)</div>
+                                <div style="font-size:10px; font-weight:600; color:#ea580c; margin-top:2px;">Daihatsu Grand Max</div>
                             </div>
                             <span class="material-symbols-outlined" style="font-size:18px; color:#ea580c;">arrow_forward</span>
                         </button>
@@ -5539,7 +5707,7 @@
                                     <span class="material-symbols-outlined" style="font-size:16px; color:#0f766e;">rv_hookup</span>
                                     D 8749 UA
                                 </div>
-                                <div style="font-size:10px; font-weight:600; color:#0f766e; margin-top:2px;">Truk Colt Diesel (Pak Agus)</div>
+                                <div style="font-size:10px; font-weight:600; color:#0f766e; margin-top:2px;">Truk Colt Diesel</div>
                             </div>
                             <span class="material-symbols-outlined" style="font-size:18px; color:#0f766e;">arrow_forward</span>
                         </button>
@@ -7236,15 +7404,15 @@
                     style="padding:15px; display:flex; flex-direction:column; gap:8px; background:#fff; border-top:1px solid #eee;">
                     <button class="btn-submit" onclick="prosesOngkirArmada('D 8707 UE')"
                         style="margin:0; background:#2563eb; padding:12px; font-size: 15px; display:flex; align-items:center; justify-content:center; gap:8px;">
-                        <span class="material-symbols-outlined">local_shipping</span> D 8707 UE (Pak Hilman)
+                        <span class="material-symbols-outlined">local_shipping</span> D 8707 UE (Carry)
                     </button>
                     <button class="btn-submit" onclick="prosesOngkirArmada('D 8142 UK')"
                         style="margin:0; background:#ea580c; padding:12px; font-size: 15px; display:flex; align-items:center; justify-content:center; gap:8px;">
-                        <span class="material-symbols-outlined">local_shipping</span> D 8142 UK (Pak Adi)
+                        <span class="material-symbols-outlined">local_shipping</span> D 8142 UK (Grand Max)
                     </button>
                     <button class="btn-submit" onclick="prosesOngkirArmada('D 8749 UA')"
                         style="margin:0; background:#0f766e; padding:12px; font-size: 15px; display:flex; align-items:center; justify-content:center; gap:8px;">
-                        <span class="material-symbols-outlined">local_shipping</span> D 8749 UA (Truk - Pak Agus)
+                        <span class="material-symbols-outlined">local_shipping</span> D 8749 UA (Truk)
                     </button>
                     <button type="button" class="btn-submit" onclick="bukaModalMultiArmada()"
                         style="margin:0; background:#7c3aed; padding:12px; font-size: 15px; display:flex; align-items:center; justify-content:center; gap:8px;">
@@ -7347,7 +7515,7 @@
 
                 <!-- LANGKAH 1: JATAH TRUK UTAMA -->
                 <div style="font-size:11px; font-weight:800; color:#0f766e; text-transform:uppercase; letter-spacing:0.5px; margin-bottom:6px; display:flex; align-items:center; gap:5px;">
-                    <span class="material-symbols-outlined" style="font-size:15px;">local_shipping</span> 1. Jatah Truk Utama (Pak Agus)
+                    <span class="material-symbols-outlined" style="font-size:15px;">local_shipping</span> 1. Jatah Truk Utama (D 8749 UA)
                 </div>
                 <div style="border:1.5px solid #0f766e; border-radius:10px; padding:10px 12px; margin-bottom:12px; background:#f0fdfa;" id="box-armada-8749">
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
@@ -7375,7 +7543,7 @@
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
                         <label style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:800; color:#ea580c; cursor:pointer;">
                             <input type="checkbox" id="chk-armada-8142" onchange="onMultiArmadaToggle('8142')" checked style="width:16px; height:16px; accent-color:#ea580c;">
-                            D 8142 UK (GranMax - Pak Adi)
+                            D 8142 UK (Grand Max)
                         </label>
                         <span style="font-size:10px; font-weight:700; background:#ffedd5; color:#c2410c; padding:2px 6px; border-radius:6px;">Rit 1 (Max 1.500 Kg)</span>
                     </div>
@@ -7392,7 +7560,7 @@
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
                         <label style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:800; color:#2563eb; cursor:pointer;">
                             <input type="checkbox" id="chk-armada-8707" onchange="onMultiArmadaToggle('8707')" checked style="width:16px; height:16px; accent-color:#2563eb;">
-                            D 8707 UE (Carry - Pak Hilman)
+                            D 8707 UE (Carry)
                         </label>
                         <span style="font-size:10px; font-weight:700; background:#dbeafe; color:#1d4ed8; padding:2px 6px; border-radius:6px;">Rit 1 (Max 1.500 Kg)</span>
                     </div>
@@ -7600,7 +7768,7 @@
                     style="padding: 12px 16px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center;">
                     <div style="font-size: 12px; font-weight: 800; color: #0f172a;">Tabel Rekapitulasi Penjualan Pakan &
                         Arus Kas</div>
-                    <div style="font-size: 11px; color: #64748b;">Mako & Pongkol @ Rp 20/kg | Silase @ Rp 10/kg</div>
+                    <div id="bapera-tarif-info-label" style="font-size: 11px; color: #64748b;">Mako & Pongkol @ Rp 20/kg (s/d Nov '26) → @ Rp 10/kg (per 1 Des '26) | Silase @ Rp 10/kg</div>
                 </div>
                 <div style="overflow-x: auto;">
                     <table style="width: 100%; border-collapse: collapse; min-width: 850px;">
@@ -7785,6 +7953,94 @@
                     style="margin-top:12px; background:#ffffff; color:#0f172a; border:none; padding:6px 16px; border-radius:6px; font-size:12px; font-weight:700; cursor:pointer;">
                     Tutup
                 </button>
+            </div>
+        </div>
+
+        <!-- MODAL PILIH / EDIT KRU TERLIBAT PER DO / MULTI-DROP -->
+        <div id="modal-pilih-kru-do" class="hidden"
+            style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(15,23,42,0.65); backdrop-filter:blur(3px); z-index:99999; display:flex; align-items:flex-end; justify-content:center;">
+            <div style="background:#ffffff; width:100%; max-width:500px; border-radius:20px 20px 0 0; padding:18px 16px max(22px, env(safe-area-inset-bottom)) 16px; box-shadow:0 -8px 30px rgba(0,0,0,0.2); max-height:88vh; overflow-y:auto;">
+                <div style="width:40px; height:4px; background:#cbd5e1; border-radius:2px; margin:0 auto 12px auto;"></div>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                    <div>
+                        <h3 id="modal-kru-do-title" style="margin:0; font-size:15px; font-weight:800; color:#0f172a;">Pilih Kru yang Terlibat</h3>
+                        <div id="modal-kru-do-subtitle" style="font-size:11px; color:#64748b; margin-top:2px;">Centang semua kru yang ikut muat / antar di orderan ini</div>
+                    </div>
+                    <button type="button" onclick="tutupModalPilihKruDO()"
+                        style="background:#f1f5f9; border:none; width:30px; height:30px; border-radius:50%; display:flex; align-items:center; justify-content:center; cursor:pointer; color:#64748b;">
+                        <span class="material-symbols-outlined" style="font-size:18px;">close</span>
+                    </button>
+                </div>
+
+                <!-- Ringkasan DO -->
+                <div id="modal-kru-do-summary" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:10px 12px; margin-bottom:12px; font-size:11.5px;"></div>
+
+                <!-- Daftar Chip Kru dari users_app -->
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                    <span style="font-size:11.5px; font-weight:800; color:#334155;">Tap Nama Kru yang Terlibat:</span>
+                    <button type="button" onclick="resetPilihanKruModalDO()"
+                        style="background:none; border:none; color:#ef4444; font-size:10.5px; font-weight:700; cursor:pointer; text-decoration:underline;">Reset Pilihan</button>
+                </div>
+                <div id="modal-kru-do-chips" style="display:flex; flex-wrap:wrap; gap:6px; padding:10px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px; margin-bottom:12px; max-height:220px; overflow-y:auto;"></div>
+
+                <!-- Kalkulator Live Pembagian -->
+                <div id="modal-kru-do-calc-box" style="background:#f0fdf4; border:1.5px solid #86efac; border-radius:12px; padding:10px 12px; margin-bottom:12px; text-align:center;">
+                    <div style="font-size:10.5px; font-weight:700; color:#166534; text-transform:uppercase;">Estimasi Komisi Bersih per Orang</div>
+                    <div id="modal-kru-do-per-orang" style="font-size:22px; font-weight:900; color:#15803d; margin-top:2px;">Rp 0 / org</div>
+                    <div id="modal-kru-do-calc-sub" style="font-size:10.5px; color:#15803d; margin-top:2px;">Pilih minimal 1 kru</div>
+                </div>
+
+                <div id="modal-kru-do-audit-note" style="font-size:10.5px; color:#64748b; text-align:center; margin-bottom:12px;"></div>
+
+                <div style="display:flex; gap:8px;">
+                    <button type="button" onclick="tutupModalPilihKruDO()"
+                        style="flex:1; background:#f1f5f9; color:#475569; border:1px solid #cbd5e1; padding:11px; border-radius:10px; font-size:12px; font-weight:800; cursor:pointer;">Batal</button>
+                    <button type="button" id="btn-submit-pilih-kru-do" onclick="simpanPilihanKruModalDO()"
+                        style="flex:2; background:linear-gradient(135deg, #16a34a, #15803d); color:#ffffff; border:none; padding:11px 14px; border-radius:10px; font-size:12.5px; font-weight:900; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px;">
+                        <span class="material-symbols-outlined" style="font-size:18px;">check_circle</span> Konfirmasi & Mulai Antar
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- MODAL AJUKAN PENCAIRAN MANDIRI / CAIRKAN TABUNGAN KRU -->
+        <div id="modal-ajukan-cair-kru" class="hidden"
+            style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(15,23,42,0.65); backdrop-filter:blur(3px); z-index:99999; display:flex; align-items:center; justify-content:center; padding:16px; box-sizing:border-box;">
+            <div style="background:#ffffff; width:100%; max-width:410px; border-radius:18px; padding:20px 18px; box-shadow:0 12px 35px rgba(0,0,0,0.22);">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                    <h3 id="modal-cair-kru-title" style="margin:0; font-size:15px; font-weight:800; color:#0f172a;">Ajukan Pencairan Tabungan</h3>
+                    <button type="button" onclick="tutupModalAjukanPencairanKru()"
+                        style="background:#f1f5f9; border:none; width:30px; height:30px; border-radius:50%; display:flex; align-items:center; justify-content:center; cursor:pointer; color:#64748b;">
+                        <span class="material-symbols-outlined" style="font-size:18px;">close</span>
+                    </button>
+                </div>
+                <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:12px; padding:12px; margin-bottom:14px; text-align:center;">
+                    <div style="font-size:10.5px; font-weight:700; color:#166534; text-transform:uppercase;">Saldo Tabungan Tersedia</div>
+                    <div id="modal-cair-kru-saldo" style="font-size:24px; font-weight:900; color:#15803d; margin-top:2px;">Rp 0</div>
+                    <div id="modal-cair-kru-nama" style="font-size:11px; color:#475569; margin-top:3px; font-weight:700;"></div>
+                </div>
+                <div style="margin-bottom:12px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                        <label style="font-size:11.5px; font-weight:800; color:#334155;">Nominal Pencairan (Rp):</label>
+                        <button type="button" onclick="isiNominalCairSemuaKru()"
+                            style="background:#dcfce7; color:#15803d; border:1px solid #86efac; padding:3px 9px; border-radius:8px; font-size:10.5px; font-weight:800; cursor:pointer;">Tarik Semua Saldo</button>
+                    </div>
+                    <input type="text" id="input-nominal-cair-kru" inputmode="numeric" oninput="formatRupiah(this)" placeholder="Contoh: 200.000"
+                        style="width:100%; padding:11px 12px; border-radius:10px; border:1.5px solid #94a3b8; font-size:16px; font-weight:800; color:#0f172a; box-sizing:border-box;">
+                </div>
+                <div style="margin-bottom:14px;">
+                    <label style="font-size:11.5px; font-weight:800; color:#334155; display:block; margin-bottom:4px;">Catatan / Metode (Opsional):</label>
+                    <input type="text" id="input-catatan-cair-kru" placeholder="Contoh: Ambil Cash / Transfer Rekening..."
+                        style="width:100%; padding:9px 12px; border-radius:10px; border:1px solid #cbd5e1; font-size:12px; box-sizing:border-box;">
+                </div>
+                <div style="display:flex; gap:8px;">
+                    <button type="button" onclick="tutupModalAjukanPencairanKru()"
+                        style="flex:1; background:#f1f5f9; color:#475569; border:1px solid #cbd5e1; padding:11px; border-radius:10px; font-size:12px; font-weight:800; cursor:pointer;">Batal</button>
+                    <button type="button" id="btn-submit-cair-kru" onclick="simpanPengajuanPencairanKru()"
+                        style="flex:2; background:linear-gradient(135deg, #16a34a, #15803d); color:#ffffff; border:none; padding:11px 14px; border-radius:10px; font-size:12.5px; font-weight:900; cursor:pointer;">
+                        Ajukan Pencairan
+                    </button>
+                </div>
             </div>
         </div>
 
@@ -8431,8 +8687,8 @@
             </script>
             <script src="po_logic.js"></script>
             <script src="jurnal_logic.js"></script>
-            <script src="trip_logic.js"></script>
-            <script src="bapera_logic.js"></script>
+            <script src="trip_logic.js?v=97"></script>
+            <script src="bapera_logic.js?v=97"></script>
             <script src="pakan_analytic_logic.js"></script>
             <script src="lap_kapling_logic.js"></script>
             <script src="doc_scanner_logic.js"></script>
@@ -9340,6 +9596,17 @@
                 }
                 window.singkatNamaPakan = singkatNamaPakan;
 
+                function getTarifBongkarMuatPerKg(lokasiOrCabang, tanggalStr) {
+                    let locClean = String(lokasiOrCabang || '').trim().toLowerCase().replace('/', '');
+                    let tgl = String(tanggalStr || '').trim() || new Date().toISOString().split('T')[0];
+                    // Khusus Gudang PM mulai 01 Januari 2027 tarif bongkar muat menjadi Rp 25/kg
+                    if (locClean === 'pm' && tgl >= '2027-01-01') {
+                        return 25;
+                    }
+                    return 30;
+                }
+                window.getTarifBongkarMuatPerKg = getTarifBongkarMuatPerKg;
+
                 function formatKeteranganBongkarMuat(itemsObj, detailItemsObj, totalKg, withBmPrefix) {
                     let nf = new Intl.NumberFormat('id-ID');
                     let parts = [];
@@ -9541,6 +9808,69 @@
                     let hasPakanItems = Boolean(pl.items && Object.values(pl.items).some(v => (parseFloat(v) || 0) > 0));
                     let qtyOngkir = pl.forceRitCount || 1;
 
+                    let isMutasiOrInternal = isInternalMutasiAtauGilingPayload(cabangStr, pl)
+                        || (typeof window.isNamaRelasiMutasiInternal === 'function' && window.isNamaRelasiMutasiInternal(pl.relasi, pl.catatan, pl.status))
+                        || String(pl.status || '').toLowerCase().includes('mutasi')
+                        || String(pl.lokasi || '').toLowerCase().includes('kandang');
+                    let tglTripBase = pl.tanggal || new Date().toISOString().split('T')[0];
+                    let doGroupId = `DO_${tglTripBase}_${cabangStr}_${String(pl.relasi || 'umum').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${pl.clientTs || Date.now()}`;
+
+                    // Khusus Ambil Mandiri di Gudang PM (Penjualan non-Mutasi): buat antrean bantu muat opsional di Portal Kru.
+                    // Ambil Mandiri di SPN & RPH ditiadakan sesuai aturan.
+                    if (!createdTripId && targetArmada === 'Ambil Mandiri' && hasPakanItems && cabangStr === 'PM' && !isMutasiOrInternal) {
+                        try {
+                            let totalKgMandiri = 0;
+                            let manifestMandiri = [];
+                            for (let pName in pl.items) {
+                                let q = parseFloat(pl.items[pName]) || 0;
+                                if (q <= 0) continue;
+                                totalKgMandiri += q;
+                                manifestMandiri.push({
+                                    relasi: pl.relasi || 'Umum',
+                                    pakan: pName,
+                                    qty: q,
+                                    cabang: cabangStr,
+                                    _do_group_id: doGroupId,
+                                    _is_mutasi: false,
+                                    _alamat: pl.alamat || ''
+                                });
+                            }
+                            if (totalKgMandiri > 0) {
+                                let resMandiri = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman`, {
+                                    method: 'POST',
+                                    headers: {
+                                        'apikey': SUPA_ANON_KEY,
+                                        'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                                        'Content-Type': 'application/json',
+                                        'Prefer': 'return=representation',
+                                        'x-pin-karyawan': currentLoggedPin
+                                    },
+                                    body: JSON.stringify({
+                                        tanggal: tglTripBase,
+                                        cabang: 'PM',
+                                        armada: 'Ambil Mandiri',
+                                        urutan_rit: 0,
+                                        total_kg: totalKgMandiri,
+                                        jarak_tempuh_km: 0,
+                                        status_trip: 'MENUNGGU_KRU',
+                                        catatan: pl.catatan ? pl.catatan : `Ambil Mandiri (Gudang PM) - ${pl.relasi}`,
+                                        manifest_items: manifestMandiri
+                                    })
+                                });
+                                if (resMandiri.ok) {
+                                    let createdM = await resMandiri.json();
+                                    if (Array.isArray(createdM) && createdM[0]?.id) {
+                                        createdTripId = createdM[0].id;
+                                        pl.createdTripId = createdTripId;
+                                        saveQueueState();
+                                    }
+                                }
+                            }
+                        } catch (errMandiri) {
+                            console.warn("Gagal membuat antrean Ambil Mandiri PM:", errMandiri);
+                        }
+                    }
+
                     if (!createdTripId && targetArmada && targetArmada !== 'Ambil Mandiri' && hasPakanItems) {
                         try {
                             let totalKgMuatan = 0;
@@ -9552,11 +9882,16 @@
                                     manifestItems.push({
                                         relasi: pl.relasi || 'Umum',
                                         pakan: pName,
-                                        qty: q
+                                        qty: q,
+                                        cabang: cabangStr,
+                                        _do_group_id: doGroupId,
+                                        _is_mutasi: isMutasiOrInternal,
+                                        _alamat: pl.alamat || ''
                                     });
                                 }
                             }
-                            let tglTrip = pl.tanggal || new Date().toISOString().split('T')[0];
+                            let tglTrip = tglTripBase;
+                            let initialTripStatus = isMutasiOrInternal ? 'SELESAI' : 'MENUNGGU_KRU';
 
                             let nextRit = 1;
                             try {
@@ -9606,17 +9941,10 @@
                                         urutan_rit: planRitNum,
                                         total_kg: plan.kg,
                                         jarak_tempuh_km: 0,
-                                        status_trip: 'SELESAI',
+                                        status_trip: initialTripStatus,
                                         catatan: `(Multi-Armada ${new Intl.NumberFormat('id-ID').format(plan.kg)} Kg) [${plan.label || planArmada}] Antar ke ${pl.relasi}`,
                                         manifest_items: planManifest.length > 0 ? planManifest : manifestItems
                                     };
-
-                                    if (planArmada.includes('8707') || planArmada.includes('8070')) tripPayload.sopir_user_id = 6;
-                                    else if (planArmada.includes('8142')) tripPayload.sopir_user_id = 7;
-                                    else if (planArmada.includes('8749')) {
-                                        let agusUser = (window.tripState?.cachedUsers || []).find(u => (u.nama || '').toLowerCase().includes('agus') && (u.role || '').toLowerCase() === 'sopir');
-                                        if (agusUser) tripPayload.sopir_user_id = agusUser.id;
-                                    }
 
                                     let resTrip = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman`, {
                                         method: 'POST',
@@ -9629,6 +9957,9 @@
                                         },
                                         body: JSON.stringify(tripPayload)
                                     });
+                                    if (!resTrip.ok) {
+                                        console.error("Gagal POST trip Multi-Armada:", resTrip.status, await resTrip.text().catch(() => ''));
+                                    }
 
                                     if (resTrip.ok) {
                                         let createdData = await resTrip.json();
@@ -9668,17 +9999,10 @@
                                         urutan_rit: ritNum,
                                         total_kg: chunkKg,
                                         jarak_tempuh_km: 0,
-                                        status_trip: 'SELESAI',
+                                        status_trip: initialTripStatus,
                                         catatan: catatanTrip,
                                         manifest_items: manifestItems
                                     };
-
-                                    if (targetArmada.includes('8707') || targetArmada.includes('8070')) tripPayload.sopir_user_id = 6;
-                                    else if (targetArmada.includes('8142')) tripPayload.sopir_user_id = 7;
-                                    else if (targetArmada.includes('8749')) {
-                                        let agusUser = (window.tripState?.cachedUsers || []).find(u => (u.nama || '').toLowerCase().includes('agus') && (u.role || '').toLowerCase() === 'sopir');
-                                        if (agusUser) tripPayload.sopir_user_id = agusUser.id;
-                                    }
 
                                     let resTrip = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman`, {
                                         method: 'POST',
@@ -9691,6 +10015,9 @@
                                         },
                                         body: JSON.stringify(tripPayload)
                                     });
+                                    if (!resTrip.ok) {
+                                        console.error("Gagal POST trip pengiriman:", resTrip.status, await resTrip.text().catch(() => ''));
+                                    }
 
                                     if (resTrip.ok) {
                                         let createdData = await resTrip.json();
@@ -9931,8 +10258,9 @@
 
                     // BONGKAR MUAT (CASH OUT)
                     if (pl.uangBongkar) {
-                        let biayaBongkar = totalKgBongkar * 30;
                         let bmTgl = pl.tanggal || new Date().toISOString().split('T')[0];
+                        let tarifBm = getTarifBongkarMuatPerKg(pl.lokasi || cabangStr, bmTgl);
+                        let biayaBongkar = Math.round(totalKgBongkar * tarifBm);
                         let bmRelasi = "Kuli Gudang " + cabangStr;
                         let ketBongkarCF = formatKeteranganBongkarMuat(pl.items, pl.detail_items, totalKgBongkar, false);
                         let ketBongkarDompet = formatKeteranganBongkarMuat(pl.items, pl.detail_items, totalKgBongkar, true);
@@ -10668,7 +10996,10 @@
                     let drvNav = document.getElementById('driver-nav');
                     let mainNav = document.getElementById('main-nav');
 
-                    if (role === 'sopir' || role === 'kernek') {
+                    let rNorm = String(role || '').trim().toLowerCase();
+                    let isPortalKru = (rNorm === 'sopir' || rNorm === 'kernek' || rNorm === 'kru' || rNorm === 'kandang' || rNorm === 'anak kandang' || rNorm === 'ekspedisi' || ((rNorm.includes('kernek') || rNorm.includes('kru')) && !rNorm.includes('admin')));
+
+                    if (isPortalKru) {
                         if (mainNav) {
                             mainNav.classList.add('hidden');
                             mainNav.style.setProperty('display', 'none', 'important');
@@ -10684,9 +11015,9 @@
                         // Update Header Driver Portal (Nama & Role Badge)
                         let elName = document.getElementById('driver-portal-user-name');
                         let elBadge = document.getElementById('driver-portal-role-badge');
-                        if (elName) elName.innerText = `Halo, ${activeUser || 'Driver'}`;
+                        if (elName) elName.innerText = `Halo, ${activeUser || 'Kru'}`;
                         if (elBadge) {
-                            let roleDisplay = (role === 'kernek') ? 'Kernek' : (role === 'sopir' ? 'Sopir' : role);
+                            let roleDisplay = (rNorm === 'kernek') ? 'Kernek' : (rNorm === 'sopir' ? 'Sopir' : (rNorm.includes('kandang') ? 'Kru Kandang' : 'Kru'));
                             elBadge.innerText = roleDisplay;
                         }
 
@@ -10917,17 +11248,18 @@
 
                         let rekapGroup = document.getElementById('nav-rekap-group');
                         if (rekapGroup) rekapGroup.classList.add('active');
+                        let targetAdminTab = (menu === 'trip-bbm') ? 'bbm' : 'payroll';
                         if (typeof initModulTripAdmin === 'function') {
                             initModulTripAdmin().then(() => {
-                                if (menu === 'trip-bbm' && typeof switchAdminTripTab === 'function') {
-                                    switchAdminTripTab('bbm');
+                                if (typeof switchAdminTripTab === 'function') {
+                                    switchAdminTripTab(targetAdminTab);
                                 }
                             });
                         } else if (typeof initModulTrip === 'function') {
                             initModulTrip();
                         }
-                        if (menu === 'trip-bbm' && typeof switchAdminTripTab === 'function') {
-                            switchAdminTripTab('bbm');
+                        if (typeof switchAdminTripTab === 'function') {
+                            switchAdminTripTab(targetAdminTab);
                         }
                     }
                 } // <--- Dan ini penutup akhir fungsi pindahMenu(menu)
@@ -11047,9 +11379,14 @@
                             grandTotalKg += qty;
                         }
                     });
-                    let biayaBongkar = grandTotalKg * 30;
+                    let tglForm = (document.getElementById('tanggal') && document.getElementById('tanggal').value)
+                        ? document.getElementById('tanggal').value
+                        : new Date().toISOString().split('T')[0];
+                    let lokForm = (typeof getLokasiAktif === 'function') ? getLokasiAktif() : '/pm';
+                    let tarifBm = getTarifBongkarMuatPerKg(lokForm, tglForm);
+                    let biayaBongkar = Math.round(grandTotalKg * tarifBm);
                     if (estimasiEl) {
-                        estimasiEl.innerText = "Total Upah: Rp " + new Intl.NumberFormat('id-ID').format(biayaBongkar);
+                        estimasiEl.innerText = `Total Upah (@Rp ${tarifBm}/Kg): Rp ` + new Intl.NumberFormat('id-ID').format(biayaBongkar);
                         estimasiEl.style.display = grandTotalKg > 0 ? 'block' : 'none';
                     }
                 }
@@ -16603,6 +16940,7 @@
                     }
                     if (typeof cekPanelReturKonsumen === 'function') cekPanelReturKonsumen();
                     if (typeof updateLivePricingDisplay === 'function') updateLivePricingDisplay();
+                    if (typeof updateEstimasiBongkar === 'function') updateEstimasiBongkar();
                 }
 
                 async function pasteImageFromClipboard(type) { try { const items = await navigator.clipboard.read(); let found = false; for (let item of items) { for (let t of item.types) { if (t.startsWith('image/')) { let blob = await item.getType(t); if (type === 'SJ') prosesFileGambarSJ(blob); else prosesFileGambarCF(blob); found = true; break; } } if (found) break; } if (!found) alert("⚠️ Copy gambar terlebih dahulu!"); } catch (e) { alert("⚠️ Browser menolak paste otomatis atau tidak ada gambar. Gunakan tombol 'Pilih File' di atas."); } }
@@ -17590,8 +17928,8 @@
                                 <div style="display:flex; flex-direction:column; gap:8px;">
                                     <button type="button" onclick="selectMultiArmadaSisaOption('adi_rit2')" style="width:100%; text-align:left; padding:10px 12px; border-radius:10px; cursor:pointer; transition:all 0.15s ease; border:2px solid ${isAdi ? '#ea580c' : '#e2e8f0'}; background:${isAdi ? '#fff7ed' : '#ffffff'}; box-shadow:${isAdi ? '0 2px 8px rgba(234,88,12,0.18)' : 'none'};">
                                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px;">
-                                            <div style="font-size:12.5px; font-weight:800; color:${isAdi ? '#c2410c' : '#1e293b'};">
-                                                🚐 GranMax (Pak Adi) Narik Rit 2
+                                            <div style="font-size:12.5px; font-weight:800; color:${isAdi ? '#c2410c' : '#1e293b'}; display:flex; align-items:center; gap:5px;">
+                                                <span class="material-symbols-outlined" style="font-size:16px; color:#ea580c;">local_shipping</span> D 8142 UK (Grand Max) Narik Rit 2
                                             </div>
                                             ${isAdi ? '<span style="font-size:10px; font-weight:800; background:#ea580c; color:#fff; padding:2px 7px; border-radius:12px;">✓ TERPILIH</span>' : '<span style="font-size:10px; font-weight:700; color:#94a3b8; border:1px solid #cbd5e1; padding:2px 7px; border-radius:12px;">PILIH</span>'}
                                         </div>
@@ -17602,8 +17940,8 @@
 
                                     <button type="button" onclick="selectMultiArmadaSisaOption('hilman_rit2')" style="width:100%; text-align:left; padding:10px 12px; border-radius:10px; cursor:pointer; transition:all 0.15s ease; border:2px solid ${isHilman ? '#2563eb' : '#e2e8f0'}; background:${isHilman ? '#eff6ff' : '#ffffff'}; box-shadow:${isHilman ? '0 2px 8px rgba(37,99,235,0.18)' : 'none'};">
                                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px;">
-                                            <div style="font-size:12.5px; font-weight:800; color:${isHilman ? '#1d4ed8' : '#1e293b'};">
-                                                🛻 Carry (Pak Hilman) Narik Rit 2
+                                            <div style="font-size:12.5px; font-weight:800; color:${isHilman ? '#1d4ed8' : '#1e293b'}; display:flex; align-items:center; gap:5px;">
+                                                <span class="material-symbols-outlined" style="font-size:16px; color:#2563eb;">local_shipping</span> D 8707 UE (Carry) Narik Rit 2
                                             </div>
                                             ${isHilman ? '<span style="font-size:10px; font-weight:800; background:#2563eb; color:#fff; padding:2px 7px; border-radius:12px;">✓ TERPILIH</span>' : '<span style="font-size:10px; font-weight:700; color:#94a3b8; border:1px solid #cbd5e1; padding:2px 7px; border-radius:12px;">PILIH</span>'}
                                         </div>
@@ -17614,8 +17952,8 @@
 
                                     <button type="button" onclick="selectMultiArmadaSisaOption('truk_extra')" style="width:100%; text-align:left; padding:10px 12px; border-radius:10px; cursor:pointer; transition:all 0.15s ease; border:2px solid #0f766e; background:#f0fdfa;">
                                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px;">
-                                            <div style="font-size:12.5px; font-weight:800; color:#0f766e;">
-                                                🚚 Truk Pak Agus Bawa Sekalian
+                                            <div style="font-size:12.5px; font-weight:800; color:#0f766e; display:flex; align-items:center; gap:5px;">
+                                                <span class="material-symbols-outlined" style="font-size:16px; color:#0f766e;">rv_hookup</span> D 8749 UA (Truk) Bawa Sekalian
                                             </div>
                                             <span style="font-size:10px; font-weight:800; background:#0f766e; color:#fff; padding:2px 7px; border-radius:12px;">TAMBAH KE TRUK</span>
                                         </div>
@@ -17631,8 +17969,8 @@
                                 <div style="display:flex; flex-direction:column; gap:8px;">
                                     <button type="button" onclick="selectMultiArmadaSisaOption('both_rit2')" style="width:100%; text-align:left; padding:10px 12px; border-radius:10px; cursor:pointer; transition:all 0.15s ease; border:2px solid ${isBoth ? '#7c3aed' : '#e2e8f0'}; background:${isBoth ? '#f5f3ff' : '#ffffff'}; box-shadow:${isBoth ? '0 2px 8px rgba(124,58,237,0.18)' : 'none'};">
                                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px;">
-                                            <div style="font-size:12.5px; font-weight:800; color:${isBoth ? '#6b21a8' : '#1e293b'};">
-                                                🚐 GranMax & 🛻 Carry Sama-sama Narik Rit 2
+                                            <div style="font-size:12.5px; font-weight:800; color:${isBoth ? '#6b21a8' : '#1e293b'}; display:flex; align-items:center; gap:5px;">
+                                                <span class="material-symbols-outlined" style="font-size:16px; color:#7c3aed;">local_shipping</span> D 8142 UK (Grand Max) & D 8707 UE (Carry) Narik Rit 2
                                             </div>
                                             ${isBoth ? '<span style="font-size:10px; font-weight:800; background:#7c3aed; color:#fff; padding:2px 7px; border-radius:12px;">✓ TERPILIH</span>' : '<span style="font-size:10px; font-weight:700; color:#94a3b8; border:1px solid #cbd5e1; padding:2px 7px; border-radius:12px;">PILIH</span>'}
                                         </div>
@@ -17643,8 +17981,8 @@
 
                                     <button type="button" onclick="selectMultiArmadaSisaOption('truk_extra')" style="width:100%; text-align:left; padding:10px 12px; border-radius:10px; cursor:pointer; transition:all 0.15s ease; border:2px solid #0f766e; background:#f0fdfa;">
                                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px;">
-                                            <div style="font-size:12.5px; font-weight:800; color:#0f766e;">
-                                                🚚 Truk Pak Agus Bawa Sekalian
+                                            <div style="font-size:12.5px; font-weight:800; color:#0f766e; display:flex; align-items:center; gap:5px;">
+                                                <span class="material-symbols-outlined" style="font-size:16px; color:#0f766e;">rv_hookup</span> D 8749 UA (Truk) Bawa Sekalian
                                             </div>
                                             <span style="font-size:10px; font-weight:800; background:#0f766e; color:#fff; padding:2px 7px; border-radius:12px;">TAMBAH KE TRUK</span>
                                         </div>
@@ -17726,13 +18064,13 @@
                     let plan = [];
                     if (kg8749 > 0) {
                         let r = kg8749 <= 1700 ? 1 : Math.max(1, Math.round(kg8749 / 1500));
-                        plan.push({ armada: 'D 8749 UA', kg: kg8749, rit: r, nominal: r * tarifPerRit, label: 'Truk (Pak Agus)' });
+                        plan.push({ armada: 'D 8749 UA', kg: kg8749, rit: r, nominal: r * tarifPerRit, label: 'D 8749 UA (Truk)' });
                     }
                     if (kg8142 > 0) {
-                        plan.push({ armada: 'D 8142 UK', kg: kg8142, rit: 1, nominal: 1 * tarifPerRit, label: 'GranMax (Pak Adi - Rit 1)' });
+                        plan.push({ armada: 'D 8142 UK', kg: kg8142, rit: 1, nominal: 1 * tarifPerRit, label: 'D 8142 UK (Grand Max - Rit 1)' });
                     }
                     if (kg8707 > 0) {
-                        plan.push({ armada: 'D 8707 UE', kg: kg8707, rit: 1, nominal: 1 * tarifPerRit, label: 'Carry (Pak Hilman - Rit 1)' });
+                        plan.push({ armada: 'D 8707 UE', kg: kg8707, rit: 1, nominal: 1 * tarifPerRit, label: 'D 8707 UE (Carry - Rit 1)' });
                     }
 
                     // Tambahkan alokasi sisa jika dipilih
@@ -17741,15 +18079,15 @@
 
                     if (sisaKg > 0 && sisaOpt) {
                         if (sisaOpt === 'adi_rit2') {
-                            plan.push({ armada: 'D 8142 UK', kg: sisaKg, rit: 1, nominal: 1 * tarifPerRit, label: 'GranMax (Pak Adi - Rit 2)' });
+                            plan.push({ armada: 'D 8142 UK', kg: sisaKg, rit: 1, nominal: 1 * tarifPerRit, label: 'D 8142 UK (Grand Max - Rit 2)' });
                         } else if (sisaOpt === 'hilman_rit2') {
-                            plan.push({ armada: 'D 8707 UE', kg: sisaKg, rit: 1, nominal: 1 * tarifPerRit, label: 'Carry (Pak Hilman - Rit 2)' });
+                            plan.push({ armada: 'D 8707 UE', kg: sisaKg, rit: 1, nominal: 1 * tarifPerRit, label: 'D 8707 UE (Carry - Rit 2)' });
                         } else if (sisaOpt === 'both_rit2') {
                             let p1 = Math.min(1500, sisaKg);
                             let p2 = sisaKg - p1;
-                            plan.push({ armada: 'D 8142 UK', kg: p1, rit: 1, nominal: 1 * tarifPerRit, label: 'GranMax (Pak Adi - Rit 2)' });
+                            plan.push({ armada: 'D 8142 UK', kg: p1, rit: 1, nominal: 1 * tarifPerRit, label: 'D 8142 UK (Grand Max - Rit 2)' });
                             if (p2 > 0) {
-                                plan.push({ armada: 'D 8707 UE', kg: p2, rit: 1, nominal: 1 * tarifPerRit, label: 'Carry (Pak Hilman - Rit 2)' });
+                                plan.push({ armada: 'D 8707 UE', kg: p2, rit: 1, nominal: 1 * tarifPerRit, label: 'D 8707 UE (Carry - Rit 2)' });
                             }
                         }
                     }
@@ -18007,9 +18345,9 @@
                     if (!arm) return '';
 
                     let compact = arm.toUpperCase().replace(/\s+/g, '');
-                    if (compact === 'D8707UE') return 'D 8707 UE (Carry - Pak Hilman)';
-                    if (compact === 'D8142UK') return 'D 8142 UK (GranMax - Pak Adi)';
-                    if (compact === 'D8749UA') return 'D 8749 UA (Truk - Pak Agus)';
+                    if (compact === 'D8707UE') return 'D 8707 UE (Carry)';
+                    if (compact === 'D8142UK') return 'D 8142 UK (Grand Max)';
+                    if (compact === 'D8749UA') return 'D 8749 UA (Truk)';
                     return arm;
                 }
 
@@ -18352,8 +18690,9 @@
                         if (payload.catatan) rincianHTML += `<div style="margin-top:12px; padding:10px; background:#fff3e0; color:#e65100; border-radius:8px; font-size:11px;"><b>Catatan:</b> ${payload.catatan}</div>`;
 
                         if (payload.uangBongkar) {
-                            let biayaBongkar = grandTotal * 30;
-                            rincianHTML += `<div style="margin-top:10px; padding:10px; background:#ffebee; color:#c62828; border-radius:8px; font-size:12px; border: 1px dashed #c62828;"><b>Bongkar Muat (Cash Out):</b> Rp ${Number(biayaBongkar).toLocaleString('id-ID')}</div>`;
+                            let tarifBm = getTarifBongkarMuatPerKg(payload.lokasi, payload.tanggal);
+                            let biayaBongkar = Math.round(grandTotal * tarifBm);
+                            rincianHTML += `<div style="margin-top:10px; padding:10px; background:#ffebee; color:#c62828; border-radius:8px; font-size:12px; border: 1px dashed #c62828;"><b>Bongkar Muat (@Rp ${tarifBm}/Kg - Cash Out):</b> Rp ${Number(biayaBongkar).toLocaleString('id-ID')}</div>`;
                         }
 
                         if (predictedUrlSJ) rincianHTML += `<div style="margin-top:8px; font-size:10px;"><a href="${predictedUrlSJ}" target="_blank" style="color:#4A90E2; text-decoration:none;">🔗 Lihat Bukti Lampiran</a></div>`;
@@ -18376,7 +18715,8 @@
 
                             let arrBawah = [];
                             if (payload.uangBongkar) {
-                                let biayaBongkar = grandTotal * 30;
+                                let tarifBm = getTarifBongkarMuatPerKg(payload.lokasi, payload.tanggal);
+                                let biayaBongkar = Math.round(grandTotal * tarifBm);
                                 arrBawah.push(`Bongkar Muat (Cash Out): Rp ${Number(biayaBongkar).toLocaleString('id-ID')}`);
                             }
                             if (payload.catatan) arrBawah.push(`Catatan: ${payload.catatan}`);

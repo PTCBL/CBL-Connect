@@ -26,6 +26,19 @@ const BAPERA_HISTORIS_2025 = {
     saldoAkhir2025: 9409880
 };
 
+// Tanggal efektif perubahan tarif Mako & Pongkol dari Rp 20/kg menjadi Rp 10/kg
+const BAPERA_TARIF_TRANSISI_DATE = '2026-12-01';
+
+function getBaperaTarifInfoLabel(tahun = baperaCurrentYear) {
+    if (tahun === 2025) {
+        return 'Mako & Pongkol @ Rp 20/kg | Silase @ Rp 10/kg';
+    }
+    if (tahun === 'ALL' || Number(tahun) === 2026) {
+        return "Mako & Pongkol @ Rp 20/kg (s/d Nov '26) → @ Rp 10/kg (per 1 Des '26) | Silase @ Rp 10/kg";
+    }
+    return 'Mako, Pongkol & Silase @ Rp 10/kg (Berlaku sejak 1 Des 2026)';
+}
+
 // -----------------------------------------------------------------------------
 // 1. Inisialisasi Modul
 // -----------------------------------------------------------------------------
@@ -82,7 +95,7 @@ async function fetchDataBapera(tahun, silent = false) {
     }
 
     let isAll = (tahun === 'ALL');
-    let startDate = isAll ? '2026-01-01' : `${tahun}-01-01`;
+    let startDate = (isAll || Number(tahun) >= 2027) ? '2026-01-01' : `${tahun}-01-01`;
     let endDate = isAll ? '2099-12-31' : `${tahun}-12-31`;
 
     try {
@@ -152,24 +165,25 @@ function isPenjualanMurniPM(row) {
     return true;
 }
 
-function getPakanSharingInfo(pakanRaw) {
+function getPakanSharingInfo(pakanRaw, tanggalStr = '') {
     let p = String(pakanRaw || '').trim().toLowerCase();
+    let tarifMakoPongkol = (tanggalStr && tanggalStr >= BAPERA_TARIF_TRANSISI_DATE) ? 10 : 20;
     
-    // Mako A-20 -> Rp 20 / kg
+    // Mako A-20 -> Rp 20 / kg (< 1 Des 2026), Rp 10 / kg (>= 1 Des 2026)
     if (p.includes('mako a-20') || p.includes('mako a20') || p === 'a20' || p === 'mako a') {
-        return { key: 'Mako A-20', tarif: 20 };
+        return { key: 'Mako A-20', tarif: tarifMakoPongkol };
     }
-    // Mako S-20 -> Rp 20 / kg
+    // Mako S-20 -> Rp 20 / kg (< 1 Des 2026), Rp 10 / kg (>= 1 Des 2026)
     if (p.includes('mako s-20') || p.includes('mako s20') || p === 's20' || p === 'mako s') {
-        return { key: 'Mako S-20', tarif: 20 };
+        return { key: 'Mako S-20', tarif: tarifMakoPongkol };
     }
-    // Mako C-20 -> Rp 20 / kg
+    // Mako C-20 -> Rp 20 / kg (< 1 Des 2026), Rp 10 / kg (>= 1 Des 2026)
     if (p.includes('mako c-20') || p.includes('mako c20') || p === 'c20' || p === 'mako c') {
-        return { key: 'Mako C-20', tarif: 20 };
+        return { key: 'Mako C-20', tarif: tarifMakoPongkol };
     }
-    // Pongkol Singkong -> Rp 20 / kg
+    // Pongkol Singkong -> Rp 20 / kg (< 1 Des 2026), Rp 10 / kg (>= 1 Des 2026)
     if (p.includes('pongkol') || p === 'ps') {
-        return { key: 'Pongkol Singkong', tarif: 20 };
+        return { key: 'Pongkol Singkong', tarif: tarifMakoPongkol };
     }
     // Silase Jagung (Manis & Hybrid) -> Rp 10 / kg
     if (p.includes('silase jagung')) {
@@ -199,10 +213,10 @@ function kalkulasiDataBapera(tahun) {
         let dynamicYearFeeds = {};
         baperaSalesRaw.forEach(row => {
             if (!isPenjualanMurniPM(row)) return;
-            let infoPakan = getPakanSharingInfo(row.pakan);
+            let tgl = row.tanggal || '';
+            let infoPakan = getPakanSharingInfo(row.pakan, tgl);
             if (!infoPakan) return;
 
-            let tgl = row.tanggal || '';
             // Silase Jagung mulai dihitung sharing BAPERA per 1 Agustus 2026
             if (infoPakan.key === 'Silase Jagung Manis' && tgl < '2026-08-01') return;
 
@@ -330,6 +344,30 @@ function kalkulasiDataBapera(tahun) {
         baperaSaldoAwalTahun = netCfSebelum > 0 ? netCfSebelum : BAPERA_HISTORIS_2025.saldoAwal2024;
     } else if (tahun === 2026) {
         baperaSaldoAwalTahun = BAPERA_HISTORIS_2025.saldoAkhir2025; // Rp 9.409.880
+    } else if (Number(tahun) >= 2027) {
+        // Akumulasi saldo akhir 2025 + sharing pakan & net cashflow dari 2026 s/d tahun-1
+        let carrySharing = 0;
+        baperaSalesRaw.forEach(row => {
+            let tgl = row.tanggal || '';
+            if (tgl < '2026-01-01' || tgl >= `${tahun}-01-01`) return;
+            if (!isPenjualanMurniPM(row)) return;
+            let infoP = getPakanSharingInfo(row.pakan, tgl);
+            if (!infoP) return;
+            if (infoP.key === 'Silase Jagung Manis' && tgl < '2026-08-01') return;
+            if (infoP.key === 'Pongkol Singkong' && tgl < '2025-07-01') return;
+            carrySharing += (parseFloat(row.qty) || 0) * infoP.tarif;
+        });
+        let carryCf = 0;
+        baperaCashflowRaw.forEach(cf => {
+            let tgl = cf.tanggal || '';
+            if (tgl < '2026-01-01' || tgl >= `${tahun}-01-01`) return;
+            if (String(cf.kategori || '').trim() === 'Saldo Awal') return;
+            let nom = parseFloat(cf.nominal) || 0;
+            let j = String(cf.jenis || '').toLowerCase();
+            if (j.includes('masuk') || j.includes('debit')) carryCf += nom;
+            else if (j.includes('keluar') || j.includes('kredit')) carryCf -= nom;
+        });
+        baperaSaldoAwalTahun = BAPERA_HISTORIS_2025.saldoAkhir2025 + carrySharing + carryCf;
     } else {
         baperaSaldoAwalTahun = netCfSebelum > 0 ? netCfSebelum : 0;
     }
@@ -371,10 +409,12 @@ function kalkulasiDataBapera(tahun) {
     baperaSalesRaw.forEach(row => {
         if (!isPenjualanMurniPM(row)) return;
 
-        let infoPakan = getPakanSharingInfo(row.pakan);
+        let tgl = row.tanggal || '';
+        if (tgl < `${tahun}-01-01` || tgl > `${tahun}-12-31`) return;
+
+        let infoPakan = getPakanSharingInfo(row.pakan, tgl);
         if (!infoPakan) return;
 
-        let tgl = row.tanggal || '';
         // Silase Jagung mulai dihitung sharing BAPERA per 1 Agustus 2026
         if (infoPakan.key === 'Silase Jagung Manis' && tgl < '2026-08-01') {
             return;
@@ -491,7 +531,12 @@ function renderBaperaTabelRekap() {
     let tfoot = document.getElementById('bapera-tfoot-rekap');
     let thPeriode = document.getElementById('bapera-th-periode');
     let btnTabRekapText = document.getElementById('bapera-btn-tab-rekap-text');
+    let tarifLabelEl = document.getElementById('bapera-tarif-info-label');
     if (!tbody) return;
+
+    if (tarifLabelEl) {
+        tarifLabelEl.textContent = getBaperaTarifInfoLabel(baperaCurrentYear);
+    }
 
     if (thPeriode) {
         thPeriode.textContent = (baperaCurrentYear === 'ALL') ? "Tahun Buku" : "Bulan";
@@ -529,7 +574,10 @@ function renderBaperaTabelRekap() {
 
     rowsToRender.forEach(row => {
         let f = row.feeds;
-        let periodeLabel = (baperaCurrentYear === 'ALL') ? row.label : row.namaBulan;
+        let isDesember2026 = (baperaCurrentYear !== 'ALL' && Number(baperaCurrentYear) === 2026 && row.bulanIdx === 11);
+        let periodeLabel = (baperaCurrentYear === 'ALL')
+            ? row.label
+            : (isDesember2026 ? `${row.namaBulan} <span style="font-size:9.5px; font-weight:700; color:#0284c7; background:#e0f2fe; padding:1px 5px; border-radius:4px; margin-left:4px;" title="Mulai 1 Des 2026 tarif Mako & Pongkol menjadi Rp 10/kg">@10/kg</span>` : row.namaBulan);
         let netKas = (baperaCurrentYear === 'ALL') ? row.netKas : row.netKasBulan;
         let saldo = (baperaCurrentYear === 'ALL') ? row.saldoAkhir : row.saldoAkumulatif;
 
@@ -842,11 +890,12 @@ function getTeksPesanWABapera(tahun = baperaCurrentYear) {
         `• *Saldo Akhir Kas: Rp ${nf.format(baperaSaldoAkhirTahun)}*`,
         ``,
         `*II. VOLUME SHARING PENJUALAN PAKAN:*`,
+        `• Ketentuan Tarif: _${getBaperaTarifInfoLabel(tahun)}_`,
         `• Total Terjual: *${nf.format(totalKg)} Kg*`,
-        `• Mako A-20 (@Rp 20): ${nf.format(totMakoA)} Kg`,
-        `• Mako S-20 (@Rp 20): ${nf.format(totMakoS)} Kg`,
-        `• Mako C-20 (@Rp 20): ${nf.format(totMakoC)} Kg`,
-        `• Pongkol Singkong (@Rp 20): ${nf.format(totPongkol)} Kg`,
+        `• Mako A-20 (${tahun === 2025 ? '@Rp 20' : (Number(tahun) >= 2027 ? '@Rp 10' : '@Rp 20→10')}): ${nf.format(totMakoA)} Kg`,
+        `• Mako S-20 (${tahun === 2025 ? '@Rp 20' : (Number(tahun) >= 2027 ? '@Rp 10' : '@Rp 20→10')}): ${nf.format(totMakoS)} Kg`,
+        `• Mako C-20 (${tahun === 2025 ? '@Rp 20' : (Number(tahun) >= 2027 ? '@Rp 10' : '@Rp 20→10')}): ${nf.format(totMakoC)} Kg`,
+        `• Pongkol Singkong (${tahun === 2025 ? '@Rp 20' : (Number(tahun) >= 2027 ? '@Rp 10' : '@Rp 20→10')}): ${nf.format(totPongkol)} Kg`,
         `• Silase Jagung (@Rp 10): ${nf.format(totSilase)} Kg`,
         ``,
         `*III. BUKU KAS OPERASIONAL & BUKTI NOTA:*`,
@@ -1134,7 +1183,7 @@ function buildDataLaporanBaperaA4(tahun = baperaCurrentYear) {
                     II. ${isAll ? 'Rekapitulasi Penjualan Pakan & Arus Kas per Tahun Buku' : 'Rekapitulasi Penjualan Pakan & Arus Kas Bulanan'}
                 </div>
                 <div style="font-size:8px; color:#475569; font-weight:600;">
-                    Tarif Sharing: Mako & Pongkol @ Rp 20/kg | Silase @ Rp 10/kg
+                    Tarif Sharing: ${getBaperaTarifInfoLabel(tahun)}
                 </div>
             </div>
             <table style="width:100%; border-collapse:collapse; margin-bottom:8px;">
