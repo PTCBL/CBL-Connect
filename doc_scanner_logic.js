@@ -434,8 +434,8 @@ window.CBLDocScanner = (function () {
 
     let activeCropState = null;
 
-    function bukaModalCropManual(targetType, onDoneCallback) {
-        let cacheObj = (targetType === 'SJ') ? window._scanCacheSJ : window._scanCacheCF;
+    function bukaModalCropManual(targetType, onDoneCallback, options = {}) {
+        let cacheObj = (targetType === 'SJ') ? window._scanCacheSJ : (targetType === 'TRUK' ? window._scanCacheTruk : window._scanCacheCF);
         if (!cacheObj || !cacheObj.originalDataUrl) {
             alert("Pilih foto terlebih dahulu!");
             return;
@@ -447,8 +447,17 @@ window.CBLDocScanner = (function () {
             modal = document.getElementById('modal-scanner-crop-manual');
         }
 
+        let skipMagicFilter = Boolean(options.skipMagicFilter || targetType === 'SJ' || targetType === 'TRUK');
+        let btnApply = modal.querySelector('#btn-terapkan-crop-manual');
+        if (btnApply) {
+            btnApply.innerHTML = skipMagicFilter
+                ? '<span class="material-symbols-outlined" style="font-size: 16px;">check</span> Terapkan Crop'
+                : '<span class="material-symbols-outlined" style="font-size: 16px;">check</span> Luruskan & Scan';
+        }
+
         activeCropState = {
             targetType: targetType,
+            skipMagicFilter: skipMagicFilter,
             onDone: onDoneCallback,
             originalDataUrl: cacheObj.originalDataUrl,
             img: new Image(),
@@ -646,7 +655,9 @@ window.CBLDocScanner = (function () {
 
         let canvasWarped = warpPerspective(canvasOri, corners, outW, outH);
         let ctxWarp = canvasWarped.getContext('2d');
-        applyMagicScanFilter(ctxWarp, outW, outH);
+        if (!activeCropState.skipMagicFilter) {
+            applyMagicScanFilter(ctxWarp, outW, outH);
+        }
 
         let scannedDataUrl = canvasWarped.toDataURL('image/jpeg', 0.80);
         let result = {
@@ -696,7 +707,7 @@ window.CBLDocScanner = (function () {
                 </div>
                 
                 <div style="padding: 6px 12px; background: #eff6ff; font-size: 10.5px; color: #1e40af; text-align: center; border-bottom: 1px solid #bfdbfe;">
-                    👆 <b>Trik:</b> Tarik 4 bulatan hijau ke sudut nota/kwitansi untuk meluruskan miring.
+                    <b>Trik:</b> Tarik 4 bulatan hijau ke sudut dokumen untuk mengatur area potong.
                 </div>
 
                 <div style="flex: 1; display: flex; align-items: center; justify-content: center; padding: 10px; background: #0f172a; overflow: hidden;">
@@ -716,8 +727,8 @@ window.CBLDocScanner = (function () {
                         <button type="button" onclick="CBLDocScanner.tutupModalCropManual()" style="flex: 1; background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; padding: 10px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer;">
                             Batal
                         </button>
-                        <button type="button" onclick="CBLDocScanner.terapkanCropManual()" style="flex: 2; background: #16a34a; color: #ffffff; border: none; padding: 10px; border-radius: 8px; font-size: 12px; font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 5px; box-shadow: 0 4px 6px -1px rgba(22, 163, 74, 0.3);">
-                            <span class="material-symbols-outlined" style="font-size: 16px;">check</span> Luruskan & Scan
+                        <button type="button" id="btn-terapkan-crop-manual" onclick="CBLDocScanner.terapkanCropManual()" style="flex: 2; background: #16a34a; color: #ffffff; border: none; padding: 10px; border-radius: 8px; font-size: 12px; font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 5px; box-shadow: 0 4px 6px -1px rgba(22, 163, 74, 0.3);">
+                            <span class="material-symbols-outlined" style="font-size: 16px;">check</span> Terapkan Crop
                         </button>
                     </div>
                 </div>

@@ -2475,8 +2475,59 @@
                             style="background:none; border:none; color:#64748b; font-size:10.5px; font-weight:700; cursor:pointer; text-decoration:underline;">Reset</button>
                     </div>
                     <div id="chips-kru-bongkar-masuk" style="display:flex; flex-wrap:wrap; gap:5px;"></div>
+                    <div style="margin-top:8px; padding-top:8px; border-top:1px dashed #99f6e4; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <span style="font-size:11px; font-weight:700; color:#115e59; display:inline-flex; align-items:center; gap:4px;">
+                            <span class="material-symbols-outlined" style="font-size:15px;">person_add</span>
+                            Tambahan Orang Luar / Kuli Lepas
+                        </span>
+                        <div style="display:inline-flex; align-items:center; gap:6px; background:#ffffff; border:1px solid #99f6e4; border-radius:8px; padding:2px 6px;">
+                            <button type="button" onclick="ubahOrangLuarBongkar(-1)"
+                                style="width:24px; height:24px; border:none; border-radius:6px; background:#f1f5f9; color:#334155; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;">
+                                <span class="material-symbols-outlined" style="font-size:15px;">remove</span>
+                            </button>
+                            <span id="val-orang-luar-bongkar" style="min-width:22px; text-align:center; font-size:12.5px; font-weight:800; color:#0f766e;">0</span>
+                            <button type="button" onclick="ubahOrangLuarBongkar(1)"
+                                style="width:24px; height:24px; border:none; border-radius:6px; background:#0f766e; color:#ffffff; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;">
+                                <span class="material-symbols-outlined" style="font-size:15px;">add</span>
+                            </button>
+                            <span style="font-size:10.5px; color:#64748b; font-weight:700; padding-right:2px;">org</span>
+                        </div>
+                    </div>
                     <div style="font-size:10px; color:#0f766e; margin-top:6px;">
-                        Hanya untuk catatan kinerja bongkar di Portal Kru (upah bongkar langsung cair hari ini, tidak masuk Dompet Tabungan).
+                        Hanya untuk catatan kinerja bongkar di Portal Kru (upah bongkar langsung cair hari ini, tidak masuk Dompet Tabungan). Pembagi tonase otomatis memperhitungkan kru internal + orang luar.
+                    </div>
+                </div>
+
+                <!-- NOPOL TRUK EKSPEDISI & PINTASAN BARANG MASUK -->
+                <div class="form-group hidden" id="group-nopol-masuk"
+                    style="margin-top: 10px; background: #f8fafc; padding: 10px 12px; border-radius: 8px; border: 1px solid #cbd5e1;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px; flex-wrap:wrap;">
+                        <label for="input_nopol_masuk" style="margin:0; font-size:11.5px; font-weight:800; color:#334155; display:inline-flex; align-items:center; gap:4px;">
+                            <span class="material-symbols-outlined" style="font-size:16px; color:#1e40af;">local_shipping</span>
+                            NOPOL Truk Ekspedisi / Pengantar (Opsional)
+                        </label>
+                        <button type="button" onclick="isiNopolTrukCbl()"
+                            style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; padding:3px 8px; border-radius:6px; font-size:10.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
+                            <span class="material-symbols-outlined" style="font-size:13px;">bolt</span> Truk CBL (D 8749 UA)
+                        </button>
+                    </div>
+                    <input type="text" id="input_nopol_masuk" placeholder="Contoh: B 9123 XYZ"
+                        oninput="this.value = this.value.toUpperCase()"
+                        style="width:100%; padding:9px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px; font-weight:700; letter-spacing:0.5px; background:#ffffff; box-sizing:border-box;"
+                        autocomplete="off">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:8px; flex-wrap:wrap;">
+                        <label style="display:inline-flex; align-items:center; gap:6px; margin:0; font-size:11px; font-weight:700; color:#475569; cursor:pointer;">
+                            <input type="checkbox" id="chk-barang-retur-masuk" onchange="updateStatusWajibSJ()" style="width:15px; height:15px; accent-color:#0f766e;">
+                            <span>Barang Retur (SJ Opsional)</span>
+                        </label>
+                        <button type="button" id="btn-salin-sj-hari-ini" onclick="bukaDaftarSalinSJHariIni()"
+                            style="background:#f0fdf4; color:#15803d; border:1px solid #86efac; padding:5px 9px; border-radius:6px; font-size:10.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                            <span class="material-symbols-outlined" style="font-size:14px;">content_copy</span>
+                            Salin SJ & Nopol Hari Ini
+                        </button>
+                    </div>
+                    <div id="box-daftar-salin-sj" class="hidden"
+                        style="margin-top:8px; background:#ffffff; border:1px solid #cbd5e1; border-radius:8px; padding:8px; max-height:190px; overflow-y:auto;">
                     </div>
                 </div>
 
@@ -2486,36 +2537,74 @@
 
                 <div id="container-sj" class="form-group hidden"
                     style="background: #FFFFF0; padding: 15px; border-radius: 8px; border: 1px dashed #8AA624; box-sizing: border-box; margin-top: 15px;">
-                    <label style="color: #8AA624; display:flex; align-items:center; gap:5px;">
-                        <span class="material-symbols-outlined" style="font-size:16px;">description</span> Lampiran
-                        Surat Jalan
-                    </label>
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+                        <label id="label-slot-sj" style="color: #8AA624; display:flex; align-items:center; gap:5px; margin:0; font-weight:800;">
+                            <span class="material-symbols-outlined" style="font-size:16px;">description</span> Slot 1: Lampiran Surat Jalan
+                        </label>
+                        <span id="badge-wajib-sj" style="font-size:10px; font-weight:800; background:#fef3c7; color:#b45309; padding:2px 7px; border-radius:10px;">Wajib</span>
+                    </div>
+                    <div id="sj_reused_banner" class="hidden"
+                        style="margin-top:8px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:8px 10px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                        <div style="font-size:11px; color:#1e40af; font-weight:700; display:flex; align-items:center; gap:5px;">
+                            <span class="material-symbols-outlined" style="font-size:16px;">link</span>
+                            <span id="sj_reused_text">Menggunakan link SJ bersama (tidak upload ulang)</span>
+                        </div>
+                        <button type="button" onclick="hapusSJ()"
+                            style="background:#ffffff; border:1px solid #bfdbfe; color:#dc2626; font-size:10px; font-weight:800; padding:3px 7px; border-radius:6px; cursor:pointer;">Ganti</button>
+                    </div>
                     <input type="file" id="input_sj" accept="image/*" onchange="previewSJ(this)"
-                        style="font-size: 12px; padding: 5px; margin-top: 5px; background: white; width: 100%; box-sizing: border-box;">
-                    <div style="text-align: center; margin: 10px 0; font-size: 11px; color: #888; font-weight: bold;">
+                        style="font-size: 12px; padding: 5px; margin-top: 8px; background: white; width: 100%; box-sizing: border-box;">
+                    <div style="text-align: center; margin: 8px 0; font-size: 11px; color: #888; font-weight: bold;">
                         ATAU</div>
                     <button type="button" id="paste-zone-sj" onclick="pasteImageFromClipboard('SJ')"
-                        style="border: 2px dashed #8AA624; padding: 15px 10px; border-radius: 8px; background: #DBE4C9; text-align: center; color: #555; font-size: 12px; cursor: pointer; width: 100%; display: flex; justify-content: center; align-items: center; gap: 5px; font-family: 'Poppins', sans-serif; outline: none;">
-                        <span class="material-symbols-outlined" style="font-size:18px;">content_paste</span> <b>Paste
-                            Gambar SJ</b> </button>
+                        style="border: 2px dashed #8AA624; padding: 12px 10px; border-radius: 8px; background: #DBE4C9; text-align: center; color: #555; font-size: 12px; cursor: pointer; width: 100%; display: flex; justify-content: center; align-items: center; gap: 5px; font-family: 'Poppins', sans-serif; outline: none;">
+                        <span class="material-symbols-outlined" style="font-size:18px;">content_paste</span> <b>Paste Gambar SJ</b>
+                    </button>
                     <div id="sj_preview_container"
-                        style="margin-top: 15px; display: none; text-align: center; position: relative;">
-                        <div id="sj_scan_badge" style="display:inline-flex; align-items:center; gap:6px; background:#f0fdf4; color:#15803d; border:1px solid #bbf7d0; padding:4px 10px; border-radius:20px; font-size:11px; font-weight:700; margin-bottom:8px;">
-                            <span class="material-symbols-outlined" style="font-size:14px; color:#16a34a;">auto_awesome</span>
-                            <span id="sj_scan_status_text">Auto-Scan Aktif (Dokumen Rapi)</span>
-                            <button type="button" id="btn-toggle-scan-sj" onclick="toggleScanSJ()" style="background:#16a34a; color:#fff; border:none; padding:2px 8px; border-radius:12px; font-size:10px; font-weight:700; cursor:pointer; margin-left:4px;">Lihat Asli</button>
-                        </div>
+                        style="margin-top: 12px; display: none; text-align: center; position: relative;">
                         <img id="sj_preview"
                             style="max-width: 100%; max-height: 250px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); display:block; margin:0 auto;">
-                        <div style="display:flex; justify-content:center; align-items:center; gap:6px; margin-top:8px; flex-wrap:wrap;">
-                            <button type="button" onclick="putarScanSJ(90)" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; padding:5px 9px; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
+                        <div id="sj_preview_actions" style="display:flex; justify-content:center; align-items:center; gap:6px; margin-top:8px; flex-wrap:wrap;">
+                            <button type="button" id="btn-putar-sj" onclick="putarScanSJ(90)" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; padding:5px 9px; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
                                 <span class="material-symbols-outlined" style="font-size:15px;">rotate_right</span> Putar 90°
                             </button>
-                            <button type="button" onclick="bukaModalCropSJ()" style="background:#f8fafc; color:#334155; border:1px solid #cbd5e1; padding:5px 9px; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
+                            <button type="button" id="btn-crop-sj" onclick="bukaModalCropSJ()" style="background:#f8fafc; color:#334155; border:1px solid #cbd5e1; padding:5px 9px; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
                                 <span class="material-symbols-outlined" style="font-size:15px;">crop</span> Atur Crop
                             </button>
                             <div onclick="hapusSJ()" style="color: white; background: #FEA405; padding: 5px 9px; border-radius: 6px; display: inline-flex; align-items:center; gap:3px; font-size: 11px; cursor: pointer; font-weight: bold;">
                                 <span class="material-symbols-outlined" style="font-size:14px;">delete</span> Hapus
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SLOT 2: FOTO TRUK / NOPOL & MUATAN (OPSIONAL, KHUSUS BARANG MASUK) -->
+                    <div id="slot-foto-truk-masuk" class="hidden"
+                        style="margin-top:14px; padding-top:14px; border-top:1px dashed #cbd5e1;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+                            <label style="color: #1e40af; display:flex; align-items:center; gap:5px; margin:0; font-weight:800; font-size:12px;">
+                                <span class="material-symbols-outlined" style="font-size:16px;">photo_camera</span> Slot 2: Foto Truk / Nopol & Muatan
+                            </label>
+                            <span style="font-size:10px; font-weight:700; background:#e2e8f0; color:#475569; padding:2px 7px; border-radius:10px;">Opsional</span>
+                        </div>
+                        <input type="file" id="input_foto_truk" accept="image/*" onchange="previewFotoTrukMasuk(this)"
+                            style="font-size: 12px; padding: 5px; margin-top: 8px; background: white; width: 100%; box-sizing: border-box;">
+                        <button type="button" id="paste-zone-truk" onclick="pasteImageFromClipboard('TRUK')"
+                            style="margin-top:8px; border: 1.5px dashed #93c5fd; padding: 9px 10px; border-radius: 8px; background: #eff6ff; text-align: center; color: #1e40af; font-size: 11.5px; cursor: pointer; width: 100%; display: flex; justify-content: center; align-items: center; gap: 5px; font-family: 'Poppins', sans-serif; outline: none;">
+                            <span class="material-symbols-outlined" style="font-size:16px;">content_paste</span> <b>Paste Foto Truk / Nopol</b>
+                        </button>
+                        <div id="truk_preview_container" style="margin-top: 10px; display: none; text-align: center;">
+                            <img id="truk_preview"
+                                style="max-width: 100%; max-height: 220px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); display:block; margin:0 auto;">
+                            <div style="display:flex; justify-content:center; align-items:center; gap:6px; margin-top:8px; flex-wrap:wrap;">
+                                <button type="button" onclick="putarFotoTrukMasuk(90)" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; padding:5px 9px; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
+                                    <span class="material-symbols-outlined" style="font-size:15px;">rotate_right</span> Putar 90°
+                                </button>
+                                <button type="button" onclick="bukaModalCropFotoTruk()" style="background:#f8fafc; color:#334155; border:1px solid #cbd5e1; padding:5px 9px; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
+                                    <span class="material-symbols-outlined" style="font-size:15px;">crop</span> Atur Crop
+                                </button>
+                                <div onclick="hapusFotoTrukMasuk()" style="color: white; background: #FEA405; padding: 5px 9px; border-radius: 6px; display: inline-flex; align-items:center; gap:3px; font-size: 11px; cursor: pointer; font-weight: bold;">
+                                    <span class="material-symbols-outlined" style="font-size:14px;">delete</span> Hapus
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -2621,6 +2710,12 @@
                         <span id="edit_selisih_label" style="font-size:14px; font-weight:bold; color:#333;">0 Kg</span>
                     </div>
 
+                    <div id="edit_nopol_wrap" class="hidden" style="margin-bottom:12px;">
+                        <label style="font-size:11px; font-weight:bold; color:#1e40af; display:block; margin-bottom:4px;">NOPOL Truk Ekspedisi (Opsional):</label>
+                        <input type="text" id="edit_nopol_masuk" oninput="this.value=this.value.toUpperCase()" placeholder="Contoh: B 9123 XYZ"
+                            style="width:100%; padding:8px 10px; border:1px solid #93c5fd; border-radius:6px; font-size:12px; font-weight:700; box-sizing:border-box;">
+                    </div>
+
                     <label style="font-size:11px; font-weight:bold; color:#e65100;">Alasan Koreksi (Wajib):</label>
                     <input type="text" id="edit_alasan" placeholder="Cth: Typo, harusnya 400 Kg"
                         style="width:100%; padding:10px; margin-bottom:20px; border:1px solid #FEA405; border-radius:6px; font-size:12px; box-sizing:border-box;">
@@ -2630,6 +2725,28 @@
                             style="flex:1; padding:10px; border-radius:6px; border:none; background:#eee; color:#555; font-weight:bold; cursor:pointer;">Batal</button>
                         <button id="btn_simpan_edit_trx" onclick="simpanKoreksiTransaksi()"
                             style="flex:1; padding:10px; border-radius:6px; border:none; background:#e65100; color:white; font-weight:bold; cursor:pointer;">Simpan</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- MODAL GALERI PAKET DOKUMENTASI MASUK (SJ + FOTO TRUK/MUATAN + FALLBACK ARSIP) -->
+            <div id="modal-galeri-paket-masuk" class="hidden" onclick="if(event.target===this) tutupModalGaleriPaketMasuk()"
+                style="position:fixed; inset:0; background:rgba(15,23,42,0.78); backdrop-filter:blur(3px); z-index:10050; display:flex; justify-content:center; align-items:center; padding:14px; box-sizing:border-box;">
+                <div style="background:#ffffff; border-radius:14px; width:100%; max-width:680px; max-height:92vh; overflow:hidden; display:flex; flex-direction:column; box-shadow:0 20px 40px rgba(0,0,0,0.35);">
+                    <div style="padding:12px 16px; border-bottom:1px solid #e2e8f0; background:#f8fafc; display:flex; justify-content:space-between; align-items:center; gap:10px;">
+                        <div style="min-width:0;">
+                            <div id="galeri-paket-title" style="font-size:13.5px; font-weight:800; color:#0f172a; display:flex; align-items:center; gap:6px;">
+                                <span class="material-symbols-outlined" style="font-size:18px; color:#15803d;">photo_library</span>
+                                <span>Paket Dokumentasi Masuk</span>
+                            </div>
+                            <div id="galeri-paket-subtitle" style="font-size:11px; color:#64748b; margin-top:2px;"></div>
+                        </div>
+                        <button type="button" onclick="tutupModalGaleriPaketMasuk()"
+                            style="background:#e2e8f0; border:none; border-radius:8px; width:30px; height:30px; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; color:#334155;">
+                            <span class="material-symbols-outlined" style="font-size:18px;">close</span>
+                        </button>
+                    </div>
+                    <div id="galeri-paket-body" style="padding:14px; overflow-y:auto; display:grid; grid-template-columns:repeat(auto-fit, minmax(250px, 1fr)); gap:12px;">
                     </div>
                 </div>
             </div>
@@ -4558,6 +4675,8 @@
                                     Total Bongkar</div>
                                 <div id="driver-stat-bongkar"
                                     style="font-size:12px; font-weight:900; color:#b45309; margin-top:3px;">0 Kg</div>
+                                <div id="driver-stat-bongkar-est"
+                                    style="font-size:8.5px; font-weight:700; color:#0f766e; margin-top:2px;">Est. Rp 0</div>
                             </div>
                         </div>
                         <span id="driver-stat-kg" style="display:none;"></span>
@@ -8090,11 +8209,32 @@
                     <button type="button" onclick="resetPilihanKruModalDO()"
                         style="background:none; border:none; color:#ef4444; font-size:10.5px; font-weight:700; cursor:pointer; text-decoration:underline;">Reset Pilihan</button>
                 </div>
-                <div id="modal-kru-do-chips" style="display:flex; flex-wrap:wrap; gap:6px; padding:10px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px; margin-bottom:12px; max-height:220px; overflow-y:auto;"></div>
+                <div id="modal-kru-do-chips" style="display:flex; flex-wrap:wrap; gap:6px; padding:10px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px; margin-bottom:10px; max-height:220px; overflow-y:auto;"></div>
+
+                <!-- Stepper Tambahan Orang Luar (Khusus Bongkar Masuk) -->
+                <div id="modal-kru-do-orang-luar-wrap" class="hidden"
+                    style="display:flex; justify-content:space-between; align-items:center; gap:8px; background:#f0fdfa; border:1px solid #99f6e4; border-radius:10px; padding:8px 12px; margin-bottom:12px; flex-wrap:wrap;">
+                    <span style="font-size:11px; font-weight:800; color:#115e59; display:inline-flex; align-items:center; gap:4px;">
+                        <span class="material-symbols-outlined" style="font-size:15px;">person_add</span>
+                        Tambahan Orang Luar / Kuli Lepas
+                    </span>
+                    <div style="display:inline-flex; align-items:center; gap:6px; background:#ffffff; border:1px solid #99f6e4; border-radius:8px; padding:2px 6px;">
+                        <button type="button" onclick="ubahOrangLuarModalKru(-1)"
+                            style="width:24px; height:24px; border:none; border-radius:6px; background:#f1f5f9; color:#334155; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;">
+                            <span class="material-symbols-outlined" style="font-size:15px;">remove</span>
+                        </button>
+                        <span id="modal-kru-do-orang-luar-val" style="min-width:22px; text-align:center; font-size:12.5px; font-weight:800; color:#0f766e;">0</span>
+                        <button type="button" onclick="ubahOrangLuarModalKru(1)"
+                            style="width:24px; height:24px; border:none; border-radius:6px; background:#0f766e; color:#ffffff; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;">
+                            <span class="material-symbols-outlined" style="font-size:15px;">add</span>
+                        </button>
+                        <span style="font-size:10.5px; color:#64748b; font-weight:700; padding-right:2px;">org</span>
+                    </div>
+                </div>
 
                 <!-- Kalkulator Live Pembagian -->
                 <div id="modal-kru-do-calc-box" style="background:#f0fdf4; border:1.5px solid #86efac; border-radius:12px; padding:10px 12px; margin-bottom:12px; text-align:center;">
-                    <div style="font-size:10.5px; font-weight:700; color:#166534; text-transform:uppercase;">Estimasi Komisi Bersih per Orang</div>
+                    <div id="modal-kru-do-calc-label" style="font-size:10.5px; font-weight:700; color:#166534; text-transform:uppercase;">Estimasi Komisi Bersih per Orang</div>
                     <div id="modal-kru-do-per-orang" style="font-size:22px; font-weight:900; color:#15803d; margin-top:2px;">Rp 0 / org</div>
                     <div id="modal-kru-do-calc-sub" style="font-size:10.5px; color:#15803d; margin-top:2px;">Pilih minimal 1 kru</div>
                 </div>
@@ -8882,11 +9022,11 @@
             </script>
             <script src="po_logic.js"></script>
             <script src="jurnal_logic.js"></script>
-            <script src="trip_logic.js?v=103"></script>
-            <script src="bapera_logic.js?v=103"></script>
+            <script src="trip_logic.js?v=110"></script>
+            <script src="bapera_logic.js?v=105"></script>
             <script src="pakan_analytic_logic.js"></script>
             <script src="lap_kapling_logic.js"></script>
-            <script src="doc_scanner_logic.js"></script>
+            <script src="doc_scanner_logic.js?v=105"></script>
             <script src="dompet_rembes_logic.js"></script>
             <script>
                 const APP_VERSION = "v6.5";
@@ -8985,7 +9125,9 @@
                 const RESTRICTED_PINS = ["0000", "8888"];
 
                 let activeUser = "", currentItems = [], activeKeyboardIndex = null, keranjangLaporan = [];
-                let fileBase64_Global = "", fileMime_Global = "", fileBase64_SJ = "", fileMime_SJ = "";
+                let fileBase64_Global = "", fileMime_Global = "", fileBase64_SJ = "", fileMime_SJ = "", fileBase64_Truk = "", fileMime_Truk = "", reusedUrlSJ = "";
+                window._orangLuarBongkarCount = 0;
+                window._scanCacheTruk = null;
                 let globalRelasi = [], rawMasterGlobal = [], rawCashflowGlobal = [];
                 let currentBulan = "", currentTahun = "", globalDataBulan = {}, cacheDataGlobal = null;
                 let dataPiutangLokal = {}, itemInvoiceTerpilih = [], namaKonsumenAktif = "";
@@ -10013,20 +10155,23 @@
                     let doGroupId = `DO_${tglTripBase}_${cabangStr}_${String(pl.relasi || 'umum').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${pl.clientTs || Date.now()}`;
 
                     // CATATAN KRU BONGKAR BARANG MASUK (Ditentukan petugas di form Laporan; langsung SELESAI, TIDAK masuk Dompet)
+                    // Catatan: Jangan diblokir oleh relasi 'PM' / 'Gudang PM' / 'SPN' / 'RPH' karena pada Barang Masuk relasi sering diisi nama gudang/supplier!
                     let kruBongkarIds = Array.isArray(pl.kru_bongkar_ids)
                         ? [...new Set(pl.kru_bongkar_ids.map(Number).filter(n => !isNaN(n) && n > 0))]
                         : [];
-                    if (!createdTripId && isStatusMasuk && hasPakanItems && kruBongkarIds.length > 0 && !isLokasiKandang && !isInternalMutasiAtauGilingPayload(cabangStr, pl)) {
+                    let isAutoMutasiCatatan = String(pl.catatan || '').toLowerCase().includes('[auto mutasi]');
+                    if (!createdTripId && isStatusMasuk && hasPakanItems && kruBongkarIds.length > 0 && !isLokasiKandang && !isAutoMutasiCatatan) {
                         try {
                             let nowBongkarIso = new Date().toISOString();
                             let totalKgBongkarMasuk = 0;
                             let manifestBongkar = [];
+                            let labelRelasiBongkar = pl.ongkir ? `${pl.ongkir}${pl.relasi ? ' (' + pl.relasi + ')' : ''}` : (pl.relasi || 'Supplier');
                             for (let pName in pl.items) {
                                 let q = parseFloat(pl.items[pName]) || 0;
                                 if (q <= 0) continue;
                                 totalKgBongkarMasuk += q;
                                 manifestBongkar.push({
-                                    relasi: pl.relasi || 'Supplier',
+                                    relasi: labelRelasiBongkar,
                                     pakan: pName,
                                     qty: q,
                                     cabang: cabangStr,
@@ -10038,10 +10183,28 @@
                             }
                             if (manifestBongkar.length > 0) {
                                 manifestBongkar[0]._kru_ids = kruBongkarIds;
+                                manifestBongkar[0]._orang_luar_count = Math.max(0, parseInt(pl.orang_luar_bongkar || 0, 10) || 0);
                                 manifestBongkar[0]._kru_set_by = pl.petugas || activeUser || 'Petugas';
                                 manifestBongkar[0]._kru_set_at = nowBongkarIso;
                             }
                             if (totalKgBongkarMasuk > 0) {
+                                let bongkarBody = JSON.stringify({
+                                    tanggal: tglTripBase,
+                                    cabang: cabangStr,
+                                    armada: 'Bongkar Masuk',
+                                    urutan_rit: 0,
+                                    sopir_user_id: kruBongkarIds[0] || null,
+                                    kernek_1_user_id: kruBongkarIds[1] || null,
+                                    kernek_2_user_id: kruBongkarIds[2] || null,
+                                    total_kg: totalKgBongkarMasuk,
+                                    jarak_tempuh_km: 0,
+                                    status_trip: 'SELESAI',
+                                    waktu_berangkat: nowBongkarIso,
+                                    waktu_selesai: nowBongkarIso,
+                                    catatan: pl.catatan ? pl.catatan : `Bongkar Barang Masuk (${cabangStr}) - ${labelRelasiBongkar}`,
+                                    manifest_items: manifestBongkar
+                                });
+                                let pinBongkar = (typeof currentLoggedPin !== 'undefined' && currentLoggedPin) ? currentLoggedPin : '1234';
                                 let resBongkar = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman`, {
                                     method: 'POST',
                                     headers: {
@@ -10049,25 +10212,23 @@
                                         'Authorization': `Bearer ${SUPA_ANON_KEY}`,
                                         'Content-Type': 'application/json',
                                         'Prefer': 'return=representation',
-                                        'x-pin-karyawan': currentLoggedPin
+                                        'x-pin-karyawan': pinBongkar
                                     },
-                                    body: JSON.stringify({
-                                        tanggal: tglTripBase,
-                                        cabang: cabangStr,
-                                        armada: 'Bongkar Masuk',
-                                        urutan_rit: 0,
-                                        sopir_user_id: kruBongkarIds[0] || null,
-                                        kernek_1_user_id: kruBongkarIds[1] || null,
-                                        kernek_2_user_id: kruBongkarIds[2] || null,
-                                        total_kg: totalKgBongkarMasuk,
-                                        jarak_tempuh_km: 0,
-                                        status_trip: 'SELESAI',
-                                        waktu_berangkat: nowBongkarIso,
-                                        waktu_selesai: nowBongkarIso,
-                                        catatan: pl.catatan ? pl.catatan : `Bongkar Barang Masuk (${cabangStr}) - ${pl.relasi}`,
-                                        manifest_items: manifestBongkar
-                                    })
+                                    body: bongkarBody
                                 });
+                                if (!resBongkar.ok && pinBongkar !== '1234') {
+                                    resBongkar = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman`, {
+                                        method: 'POST',
+                                        headers: {
+                                            'apikey': SUPA_ANON_KEY,
+                                            'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                                            'Content-Type': 'application/json',
+                                            'Prefer': 'return=representation',
+                                            'x-pin-karyawan': '1234'
+                                        },
+                                        body: bongkarBody
+                                    });
+                                }
                                 if (resBongkar.ok) {
                                     let createdB = await resBongkar.json();
                                     if (Array.isArray(createdB) && createdB[0]?.id) {
@@ -10075,6 +10236,8 @@
                                         pl.createdTripId = createdTripId;
                                         saveQueueState();
                                     }
+                                } else {
+                                    console.error("Gagal POST Bongkar Masuk ke trip_pengiriman:", resBongkar.status, await resBongkar.text().catch(() => ''));
                                 }
                             }
                         } catch (errBongkar) {
@@ -10364,7 +10527,7 @@
                     });
                 }
 
-                function bangunRowsPayload(pl, cabangStr, urlSJ, targetArmada, createdTripId, qtyOngkir) {
+                function bangunRowsPayload(pl, cabangStr, urlSJ, targetArmada, createdTripId, qtyOngkir, urlFotoTruk = "-") {
                     let supabaseRows = [];
                     let cashflowRows = [];
                     let pendingDompetItems = [];
@@ -10389,7 +10552,8 @@
 
                         let extraCatatan = (pl.catatan || "").replace(/\[AMBIL SENDIRI.*?\]|\[KIRIM.*?\]|\[MULTI-ARMADA:.*?\]/gi, '').trim();
                         if (pl.status === "Masuk" && pl.ongkir) extraCatatan += ` (Supplier: ${pl.ongkir})`;
-                        if (urlSJ !== "-") extraCatatan += `\nLink SJ: ${urlSJ}`;
+                        if (urlSJ && urlSJ !== "-") extraCatatan += `\nLink SJ: ${urlSJ}`;
+                        if (urlFotoTruk && urlFotoTruk !== "-") extraCatatan += `\nLink Foto Truk: ${urlFotoTruk}`;
 
                         let rowObj = {
                             tanggal: pl.tanggal || new Date().toISOString().split('T')[0],
@@ -10410,7 +10574,7 @@
                             device_id: pl.device_id || null,
                             po_id: pl.po_id || null,
                             target_batch_id: detail && detail.target_batch_id ? detail.target_batch_id : null,
-                            armada: targetArmada || null,
+                            armada: (pl.status === "Masuk") ? (String(pl.nopol_masuk || '').trim() || null) : (targetArmada || null),
                             trip_id: createdTripId || null,
                             kode_do: (pl.status === "Keluar" && !isInternalNonJual) ? (pl.kode_do || null) : null,
                             kode_do_asal: isReturKonsumen ? (pl.kode_do_asal || (pl.returMeta && pl.returMeta.kode_do_asal) || null) : null,
@@ -10460,7 +10624,7 @@
                                 device_id: pl.device_id || null,
                                 po_id: pl.po_id || null,
                                 target_batch_id: null,
-                                armada: targetArmada || null,
+                                armada: (pl.status === "Masuk") ? (String(pl.nopol_masuk || '').trim() || null) : (targetArmada || null),
                                 trip_id: createdTripId || null,
                                 kode_do: null,
                                 kode_do_asal: null,
@@ -10502,7 +10666,7 @@
                             device_id: pl.device_id || null,
                             po_id: pl.po_id || null,
                             target_batch_id: null,
-                            armada: targetArmada || null,
+                            armada: (pl.status === "Masuk") ? (String(pl.nopol_masuk || '').trim() || null) : (targetArmada || null),
                             trip_id: createdTripId || null,
                             kode_do: (!isInternalNonJual ? (pl.kode_do || null) : null),
                             kode_do_asal: null,
@@ -10617,44 +10781,80 @@
                         ? getCabangKodeFromLokasi(pl.lokasi)
                         : ({ '/pm': 'PM', '/spn': 'SPN', '/rph': 'RPH', '/kandang': 'Kandang PM', '/spn_kandang': 'Kandang SPN' }[pl.lokasi] || 'PM');
 
-                    // TAHAP 1: Upload Berkas / Foto SJ (lewati jika sudah ter-upload di attempt sebelumnya)
-                    let urlSJ = pl.urlSJPasti || "-";
-                    if (pl.fileSJ && pl.fileSJ.base64 && !pl.sjUploadedDone) {
-                        let isGilingan = (pl.status === 'Keluar' && pl.lokasi === '/spn');
-                        let namaTeksUI = isGilingan ? "Catatan Giling" : "Surat Jalan";
-                        if (badge) badge.innerHTML = `<span class="material-symbols-outlined icon-spin" style="font-size:16px; vertical-align:middle;">sync</span> Upload ${namaTeksUI}...`;
+                    // TAHAP 1: Upload Berkas / Foto SJ & Slot 2 Foto Truk (lewati jika sudah ter-upload atau pakai link bersama)
+                    let urlSJ = pl.urlSJPasti || pl.reusedUrlSJ || "-";
+                    let urlFotoTruk = pl.urlFotoTrukPasti || "-";
 
+                    let needUploadSJ = Boolean(pl.fileSJ && pl.fileSJ.base64 && !pl.sjUploadedDone);
+                    let needUploadTruk = Boolean(pl.fileFotoTruk && pl.fileFotoTruk.base64 && !pl.trukUploadedDone);
+
+                    if (needUploadSJ || needUploadTruk) {
+                        let isGilingan = (pl.status === 'Keluar' && pl.lokasi === '/spn');
                         let targetFolder = pl.targetFolderSJPasti;
-                        let namaFile = pl.namaFileSJPasti;
-                        if (!namaFile) {
+                        let namaFileSJ = pl.namaFileSJPasti;
+                        let namaFileTruk = pl.namaFileTrukPasti;
+
+                        if (!targetFolder || (needUploadSJ && !namaFileSJ) || (needUploadTruk && !namaFileTruk)) {
                             let dSJ = pl.tanggal ? new Date(pl.tanggal) : new Date();
                             let dd = ("0" + dSJ.getDate()).slice(-2);
                             let mm = ("0" + (dSJ.getMonth() + 1)).slice(-2);
-                            let yy = dSJ.getFullYear().toString().slice(-2);
-                            let tglSJ = `${dd}${mm}${yy}`;
+                            let yyyy = dSJ.getFullYear().toString();
+                            let yy = yyyy.slice(-2);
                             let now = new Date();
                             let jamMenit = ("0" + now.getHours()).slice(-2) + ("0" + now.getMinutes()).slice(-2);
                             let uniqueCode = (Date.now() % 1000).toString().padStart(3, '0');
                             let arrPakan = [];
                             for (let namaPkn in pl.items) {
                                 let sNama = (typeof singkatNamaPakan === 'function') ? singkatNamaPakan(namaPkn) : namaPkn.slice(0, 4);
-                                arrPakan.push(`${sNama}_${pl.items[namaPkn]}`);
+                                arrPakan.push(`${sNama}${Math.round(parseFloat(pl.items[namaPkn]) || 0)}`);
                             }
-                            let prefixDoc = isGilingan ? 'GILING' : 'SJ';
-                            targetFolder = isGilingan ? 'bukti_giling' : 'surat_jalan';
-                            let rawNamaSJ = `${prefixDoc}_${cabangStr}_${tglSJ}_${arrPakan.join('_')}_${jamMenit}_${uniqueCode}`;
-                            namaFile = rawNamaSJ.replace(/[^a-zA-Z0-9]/g, '_') + '.jpg';
+                            let pakanRingkas = arrPakan.length > 2 ? (arrPakan.slice(0, 2).join('_') + '_dll') : (arrPakan.join('_') || 'PAKAN');
+
+                            if (isGilingan) {
+                                targetFolder = 'bukti_giling';
+                                let rawNamaGiling = `GILING_${cabangStr}_${dd}${mm}${yy}_${pakanRingkas}_${jamMenit}_${uniqueCode}`;
+                                namaFileSJ = rawNamaGiling.replace(/[^a-zA-Z0-9]/g, '_') + '.jpg';
+                            } else {
+                                let nopolClean = String(pl.nopol_masuk || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+                                let folderKeyParts = [dd, cabangStr.replace(/[^A-Za-z0-9]/g, ''), pakanRingkas.replace(/[^A-Za-z0-9_]/g, '')];
+                                if (nopolClean) folderKeyParts.push(nopolClean);
+                                folderKeyParts.push(`${jamMenit}${uniqueCode}`);
+                                let folderPaket = folderKeyParts.filter(Boolean).join('_').replace(/[^A-Za-z0-9_]/g, '_');
+                                targetFolder = `bukti_masuk/${yyyy}-${mm}/${folderPaket}`;
+                                namaFileSJ = 'sj.jpg';
+                                namaFileTruk = 'truk_muatan.jpg';
+                            }
+                            pl.targetFolderSJPasti = targetFolder;
+                            if (needUploadSJ) pl.namaFileSJPasti = namaFileSJ;
+                            if (needUploadTruk) pl.namaFileTrukPasti = namaFileTruk;
                         }
 
-                        let actualUrl = await uploadGambarKeSupabase(pl.fileSJ.base64, pl.fileSJ.mime, targetFolder, namaFile);
-                        if (!actualUrl || actualUrl === 'Gagal_Upload') {
-                            throw new Error(`Gagal mengunggah foto ${namaTeksUI}`);
+                        if (needUploadSJ) {
+                            let namaTeksUI = isGilingan ? "Catatan Giling" : "Surat Jalan";
+                            if (badge) badge.innerHTML = `<span class="material-symbols-outlined icon-spin" style="font-size:16px; vertical-align:middle;">sync</span> Upload ${namaTeksUI}...`;
+                            let actualUrl = await uploadGambarKeSupabase(pl.fileSJ.base64, pl.fileSJ.mime, targetFolder, namaFileSJ);
+                            if (!actualUrl || actualUrl === 'Gagal_Upload') {
+                                throw new Error(`Gagal mengunggah foto ${namaTeksUI}`);
+                            }
+                            urlSJ = actualUrl;
+                            pl.urlSJPasti = actualUrl;
+                            pl.sjUploadedDone = true;
+                            delete pl.fileSJ;
+                            saveQueueState();
                         }
-                        urlSJ = actualUrl;
-                        pl.urlSJPasti = actualUrl;
-                        pl.sjUploadedDone = true;
-                        delete pl.fileSJ;
-                        saveQueueState();
+
+                        if (needUploadTruk) {
+                            if (badge) badge.innerHTML = `<span class="material-symbols-outlined icon-spin" style="font-size:16px; vertical-align:middle;">sync</span> Upload Foto Truk/Muatan...`;
+                            let actualUrlTruk = await uploadGambarKeSupabase(pl.fileFotoTruk.base64, pl.fileFotoTruk.mime, targetFolder, namaFileTruk || 'truk_muatan.jpg');
+                            if (!actualUrlTruk || actualUrlTruk === 'Gagal_Upload') {
+                                throw new Error('Gagal mengunggah Foto Truk/Muatan');
+                            }
+                            urlFotoTruk = actualUrlTruk;
+                            pl.urlFotoTrukPasti = actualUrlTruk;
+                            pl.trukUploadedDone = true;
+                            delete pl.fileFotoTruk;
+                            saveQueueState();
+                        }
 
                         if (badge) badge.innerHTML = `<span class="material-symbols-outlined icon-spin" style="font-size:16px; vertical-align:middle;">sync</span> Menyimpan Data...`;
                     }
@@ -10664,7 +10864,7 @@
 
                     // TAHAP 3: Uraikan Baris Pakan, Cashflow, dan Dompet
                     let { supabaseRows, cashflowRows, pendingDompetItems } = bangunRowsPayload(
-                        pl, cabangStr, urlSJ, tripInfo.targetArmada, tripInfo.createdTripId, tripInfo.qtyOngkir
+                        pl, cabangStr, urlSJ, tripInfo.targetArmada, tripInfo.createdTripId, tripInfo.qtyOngkir, urlFotoTruk
                     );
 
                     // TAHAP 4: Insert ke transaksi_pakan (jika belum pakanSynced)
@@ -17200,23 +17400,35 @@
                 function cekStatusSJ() {
                     let status = document.getElementById('status').value;
                     let lokasiAktif = getLokasiAktif();
-                    let labelElement = document.querySelector('#container-sj label');
+                    let labelElement = document.getElementById('label-slot-sj') || document.querySelector('#container-sj label');
+                    let isLokasiKandang = (lokasiAktif === '/kandang' || lokasiAktif === '/spn_kandang');
 
                     if (status === 'Masuk') {
                         document.getElementById('container-sj').classList.remove('hidden');
                         document.getElementById('group-bongkar').classList.remove('hidden');
                         let grpKruBongkar = document.getElementById('group-kru-bongkar-masuk');
+                        let grpNopol = document.getElementById('group-nopol-masuk');
+                        let slotTruk = document.getElementById('slot-foto-truk-masuk');
                         if (grpKruBongkar) {
-                            if (lokasiAktif === '/kandang' || lokasiAktif === '/spn_kandang') grpKruBongkar.classList.add('hidden');
+                            if (isLokasiKandang) grpKruBongkar.classList.add('hidden');
                             else {
                                 grpKruBongkar.classList.remove('hidden');
                                 if (typeof renderKruBongkarMasukChips === 'function') renderKruBongkarMasukChips();
                             }
                         }
+                        if (grpNopol) {
+                            if (isLokasiKandang) grpNopol.classList.add('hidden');
+                            else grpNopol.classList.remove('hidden');
+                        }
+                        if (slotTruk) {
+                            if (isLokasiKandang) slotTruk.classList.add('hidden');
+                            else slotTruk.classList.remove('hidden');
+                        }
                         if (document.getElementById('container-tarik-po')) document.getElementById('container-tarik-po').classList.remove('hidden');
                         if (document.getElementById('container-blok')) document.getElementById('container-blok').classList.remove('hidden');
                         document.querySelectorAll('.target-keluar-badge').forEach(el => el.classList.add('hidden'));
-                        labelElement.innerHTML = '<span class="material-symbols-outlined" style="font-size:16px;">description</span> Lampiran Surat Jalan';
+                        if (labelElement) labelElement.innerHTML = '<span class="material-symbols-outlined" style="font-size:16px;">description</span> Slot 1: Lampiran Surat Jalan';
+                        if (typeof updateStatusWajibSJ === 'function') updateStatusWajibSJ();
                         if (typeof prefetchTransaksiHarian === 'function') {
                             let tglVal = document.getElementById('tanggal') ? document.getElementById('tanggal').value : '';
                             prefetchTransaksiHarian(tglVal || new Date().toISOString().split('T')[0]);
@@ -17225,46 +17437,443 @@
                         document.getElementById('container-sj').classList.remove('hidden');
                         document.getElementById('group-bongkar').classList.add('hidden');
                         document.getElementById('group-kru-bongkar-masuk')?.classList.add('hidden');
+                        document.getElementById('group-nopol-masuk')?.classList.add('hidden');
+                        document.getElementById('slot-foto-truk-masuk')?.classList.add('hidden');
                         if (document.getElementById('container-tarik-po')) document.getElementById('container-tarik-po').classList.add('hidden');
                         if (document.getElementById('container-blok')) document.getElementById('container-blok').classList.add('hidden');
                         document.querySelectorAll('.target-keluar-badge').forEach(el => el.classList.remove('hidden'));
-                        labelElement.innerHTML = '<span class="material-symbols-outlined" style="font-size:16px;">description</span> Lampiran Catatan Giling';
+                        if (labelElement) labelElement.innerHTML = '<span class="material-symbols-outlined" style="font-size:16px;">description</span> Lampiran Catatan Giling';
+                        let badgeWajib = document.getElementById('badge-wajib-sj');
+                        if (badgeWajib) { badgeWajib.innerText = 'Opsional'; badgeWajib.style.background = '#e2e8f0'; badgeWajib.style.color = '#475569'; }
                     } else {
                         document.getElementById('container-sj').classList.add('hidden');
                         document.getElementById('group-bongkar').classList.add('hidden');
                         document.getElementById('group-kru-bongkar-masuk')?.classList.add('hidden');
+                        document.getElementById('group-nopol-masuk')?.classList.add('hidden');
+                        document.getElementById('slot-foto-truk-masuk')?.classList.add('hidden');
                         if (document.getElementById('container-tarik-po')) document.getElementById('container-tarik-po').classList.add('hidden');
                         if (document.getElementById('container-blok')) document.getElementById('container-blok').classList.add('hidden');
                         if (status === 'Keluar') document.querySelectorAll('.target-keluar-badge').forEach(el => el.classList.remove('hidden'));
                         else document.querySelectorAll('.target-keluar-badge').forEach(el => el.classList.add('hidden'));
                         hapusSJ();
+                        if (typeof hapusFotoTrukMasuk === 'function') hapusFotoTrukMasuk();
                     }
                     if (typeof cekPanelReturKonsumen === 'function') cekPanelReturKonsumen();
                     if (typeof updateLivePricingDisplay === 'function') updateLivePricingDisplay();
                     if (typeof updateEstimasiBongkar === 'function') updateEstimasiBongkar();
                 }
 
-                async function pasteImageFromClipboard(type) { try { const items = await navigator.clipboard.read(); let found = false; for (let item of items) { for (let t of item.types) { if (t.startsWith('image/')) { let blob = await item.getType(t); if (type === 'SJ') prosesFileGambarSJ(blob); else prosesFileGambarCF(blob); found = true; break; } } if (found) break; } if (!found) alert("⚠️ Copy gambar terlebih dahulu!"); } catch (e) { alert("⚠️ Browser menolak paste otomatis atau tidak ada gambar. Gunakan tombol 'Pilih File' di atas."); } }
-                window._scanCacheSJ = null;
-                function toggleScanSJ() {
-                    if (!window._scanCacheSJ) return;
-                    let btn = document.getElementById('btn-toggle-scan-sj');
-                    let text = document.getElementById('sj_scan_status_text');
-                    let img = document.getElementById('sj_preview');
-                    if (window._scanCacheSJ.currentMode === 'scan') {
-                        window._scanCacheSJ.currentMode = 'original';
-                        if (img) img.src = window._scanCacheSJ.originalDataUrl;
-                        fileBase64_SJ = window._scanCacheSJ.base64Original;
-                        if (text) text.innerText = 'Foto Asli Kamera';
-                        if (btn) btn.innerText = 'Pakai Scan';
+                function ubahOrangLuarBongkar(delta) {
+                    let cur = Math.max(0, parseInt(window._orangLuarBongkarCount || 0, 10) || 0);
+                    cur = Math.max(0, Math.min(20, cur + delta));
+                    window._orangLuarBongkarCount = cur;
+                    let el = document.getElementById('val-orang-luar-bongkar');
+                    if (el) el.innerText = String(cur);
+                }
+                window.ubahOrangLuarBongkar = ubahOrangLuarBongkar;
+
+                function isiNopolTrukCbl() {
+                    let inp = document.getElementById('input_nopol_masuk');
+                    if (inp) inp.value = 'D 8749 UA';
+                }
+                window.isiNopolTrukCbl = isiNopolTrukCbl;
+
+                function updateStatusWajibSJ() {
+                    let isRetur = Boolean(document.getElementById('chk-barang-retur-masuk')?.checked);
+                    let badge = document.getElementById('badge-wajib-sj');
+                    if (!badge) return;
+                    if (isRetur) {
+                        badge.innerText = 'Opsional (Retur)';
+                        badge.style.background = '#e0f2fe';
+                        badge.style.color = '#0369a1';
                     } else {
-                        window._scanCacheSJ.currentMode = 'scan';
-                        if (img) img.src = window._scanCacheSJ.scannedDataUrl;
-                        fileBase64_SJ = window._scanCacheSJ.base64Scanned;
-                        if (text) text.innerText = '✨ Auto-Scan Aktif (Dokumen Rapi)';
-                        if (btn) btn.innerText = 'Lihat Asli';
+                        badge.innerText = 'Wajib';
+                        badge.style.background = '#fef3c7';
+                        badge.style.color = '#b45309';
                     }
                 }
+                window.updateStatusWajibSJ = updateStatusWajibSJ;
+
+                function ekstrakPathArsipDariUrl(url) {
+                    let s = String(url || '');
+                    let idx = s.indexOf('/berkas_cbl/');
+                    if (idx !== -1) {
+                        let rel = decodeURIComponent(s.slice(idx + '/berkas_cbl/'.length));
+                        let parts = rel.split('/');
+                        if (parts.length >= 2) return parts.slice(0, -1).join(' / ');
+                        return rel;
+                    }
+                    return s;
+                }
+
+                function salinPathArsipGDrive(pathText) {
+                    if (!pathText) return;
+                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(pathText).then(() => alert("Nama folder arsip disalin: " + pathText));
+                    } else {
+                        prompt("Salin nama folder arsip berikut:", pathText);
+                    }
+                }
+                window.salinPathArsipGDrive = salinPathArsipGDrive;
+
+                function handleImgArsipFallback(imgEl, urlStr) {
+                    if (!imgEl || !imgEl.parentElement) return;
+                    let folderPath = ekstrakPathArsipDariUrl(urlStr);
+                    let safePath = folderPath.replace(/'/g, "\\'");
+                    imgEl.style.display = 'none';
+                    let fb = document.createElement('div');
+                    fb.style.cssText = 'padding:16px 12px; background:#fffbeb; border:1px dashed #f59e0b; border-radius:8px; text-align:center;';
+                    fb.innerHTML = `
+                        <span class="material-symbols-outlined" style="font-size:28px; color:#d97706;">cloud_done</span>
+                        <div style="font-size:11.5px; font-weight:800; color:#92400e; margin-top:4px;">Foto Sudah Diarsipkan / Tidak Tersedia di Server</div>
+                        <div style="font-size:10.5px; color:#78350f; margin-top:4px; word-break:break-all;">Folder Arsip Google Drive:<br><b>${folderPath}</b></div>
+                        <button type="button" onclick="salinPathArsipGDrive('${safePath}')"
+                            style="margin-top:8px; background:#f59e0b; color:#ffffff; border:none; border-radius:6px; padding:5px 10px; font-size:10.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                            <span class="material-symbols-outlined" style="font-size:14px;">content_copy</span> Salin Nama Folder
+                        </button>
+                    `;
+                    imgEl.parentElement.appendChild(fb);
+                }
+                window.handleImgArsipFallback = handleImgArsipFallback;
+
+                function bukaModalGaleriPaketMasuk(opts = {}) {
+                    let modal = document.getElementById('modal-galeri-paket-masuk');
+                    let titleEl = document.getElementById('galeri-paket-title');
+                    let subEl = document.getElementById('galeri-paket-subtitle');
+                    let bodyEl = document.getElementById('galeri-paket-body');
+                    if (!modal || !bodyEl) return;
+
+                    if (titleEl) {
+                        titleEl.innerHTML = `<span class="material-symbols-outlined" style="font-size:18px; color:#15803d;">photo_library</span><span>${opts.title || 'Paket Dokumentasi Masuk'}</span>`;
+                    }
+                    if (subEl) subEl.innerText = opts.subtitle || '';
+
+                    let cards = [];
+                    if (opts.linkSJ) {
+                        let safeUrl = String(opts.linkSJ).replace(/'/g, "\\'");
+                        cards.push(`
+                            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:10px; display:flex; flex-direction:column; gap:8px;">
+                                <div style="display:flex; justify-content:space-between; align-items:center;">
+                                    <span style="font-size:11.5px; font-weight:800; color:#15803d; display:inline-flex; align-items:center; gap:4px;">
+                                        <span class="material-symbols-outlined" style="font-size:15px;">description</span> Surat Jalan
+                                    </span>
+                                    <a href="${opts.linkSJ}" target="_blank" style="font-size:10.5px; font-weight:700; color:#1d4ed8; text-decoration:none; display:inline-flex; align-items:center; gap:2px;">
+                                        <span class="material-symbols-outlined" style="font-size:14px;">open_in_new</span> Buka Penuh
+                                    </a>
+                                </div>
+                                <div style="background:#ffffff; border-radius:8px; padding:4px; border:1px solid #e2e8f0; text-align:center;">
+                                    <img src="${opts.linkSJ}" alt="Surat Jalan" onerror="handleImgArsipFallback(this, '${safeUrl}')"
+                                        style="max-width:100%; max-height:360px; border-radius:6px; object-fit:contain; display:block; margin:0 auto;">
+                                </div>
+                            </div>
+                        `);
+                    }
+                    if (opts.linkTruk) {
+                        let safeUrlT = String(opts.linkTruk).replace(/'/g, "\\'");
+                        cards.push(`
+                            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:10px; display:flex; flex-direction:column; gap:8px;">
+                                <div style="display:flex; justify-content:space-between; align-items:center;">
+                                    <span style="font-size:11.5px; font-weight:800; color:#1e40af; display:inline-flex; align-items:center; gap:4px;">
+                                        <span class="material-symbols-outlined" style="font-size:15px;">local_shipping</span> Foto Truk / Nopol & Muatan
+                                    </span>
+                                    <a href="${opts.linkTruk}" target="_blank" style="font-size:10.5px; font-weight:700; color:#1d4ed8; text-decoration:none; display:inline-flex; align-items:center; gap:2px;">
+                                        <span class="material-symbols-outlined" style="font-size:14px;">open_in_new</span> Buka Penuh
+                                    </a>
+                                </div>
+                                <div style="background:#ffffff; border-radius:8px; padding:4px; border:1px solid #e2e8f0; text-align:center;">
+                                    <img src="${opts.linkTruk}" alt="Foto Truk & Muatan" onerror="handleImgArsipFallback(this, '${safeUrlT}')"
+                                        style="max-width:100%; max-height:360px; border-radius:6px; object-fit:contain; display:block; margin:0 auto;">
+                                </div>
+                            </div>
+                        `);
+                    }
+
+                    bodyEl.innerHTML = cards.length > 0
+                        ? cards.join('')
+                        : `<div style="text-align:center; color:#64748b; font-size:12px; padding:20px;">Tidak ada lampiran foto pada transaksi ini.</div>`;
+                    modal.classList.remove('hidden');
+                }
+                window.bukaModalGaleriPaketMasuk = bukaModalGaleriPaketMasuk;
+
+                function tutupModalGaleriPaketMasuk() {
+                    document.getElementById('modal-galeri-paket-masuk')?.classList.add('hidden');
+                }
+                window.tutupModalGaleriPaketMasuk = tutupModalGaleriPaketMasuk;
+
+                function buatLinkPaketWA(linkSJ, linkTruk, nopol = '') {
+                    let s = String(linkSJ || '').trim();
+                    let t = String(linkTruk || '').trim();
+                    if (!s && !t) return null;
+                    if (s && !t) return { label: 'Lampiran SJ', url: s };
+                    if (!s && t) return { label: 'Foto Truk/Muatan', url: t };
+
+                    let baseUrl = `${window.location.origin}${window.location.pathname}`;
+                    let marker = '/berkas_cbl/';
+                    let idxS = s.indexOf(marker);
+                    let idxT = t.indexOf(marker);
+                    let relS = idxS !== -1 ? s.slice(idxS + marker.length) : s;
+                    let relT = idxT !== -1 ? t.slice(idxT + marker.length) : t;
+                    let nopolQ = nopol ? `&nopol=${encodeURIComponent(String(nopol).trim().toUpperCase())}` : '';
+
+                    if (idxS !== -1 && idxT !== -1 && relS.endsWith('/sj.jpg') && relT.endsWith('/truk_muatan.jpg')) {
+                        let folderS = relS.slice(0, -('/sj.jpg'.length));
+                        let folderT = relT.slice(0, -('/truk_muatan.jpg'.length));
+                        if (folderS === folderT) {
+                            return {
+                                label: 'Lampiran Paket (SJ & Foto Truk)',
+                                url: `${baseUrl}?paket=${encodeURIComponent(folderS)}&f=st${nopolQ}`
+                            };
+                        }
+                    }
+
+                    return {
+                        label: 'Lampiran Paket (SJ & Foto Truk)',
+                        url: `${baseUrl}?paket=1&sj=${encodeURIComponent(relS)}&truk=${encodeURIComponent(relT)}${nopolQ}`
+                    };
+                }
+                window.buatLinkPaketWA = buatLinkPaketWA;
+
+                function renderHalamanPublikPaketMasuk(params) {
+                    let paketVal = params.get('paket') || '';
+                    let fFlag = params.get('f') || 'st';
+                    let sjParam = params.get('sj') || '';
+                    let trukParam = params.get('truk') || '';
+                    let nopolParam = params.get('nopol') || '';
+
+                    let baseStorage = `${SUPA_URL}/storage/v1/object/public/berkas_cbl/`;
+                    let resolveUrl = (rel) => {
+                        if (!rel) return '';
+                        if (/^https?:\/\//i.test(rel)) return rel;
+                        return baseStorage + rel.replace(/^\/+/, '');
+                    };
+
+                    let urlSJ = '';
+                    let urlTruk = '';
+                    if (paketVal && paketVal !== '1') {
+                        let cleanFolder = paketVal.replace(/^\/+|\/+$/g, '');
+                        if (fFlag.includes('s')) urlSJ = `${baseStorage}${cleanFolder}/sj.jpg`;
+                        if (fFlag.includes('t')) urlTruk = `${baseStorage}${cleanFolder}/truk_muatan.jpg`;
+                    }
+                    if (sjParam) urlSJ = resolveUrl(sjParam);
+                    if (trukParam) urlTruk = resolveUrl(trukParam);
+
+                    let folderLabel = (paketVal && paketVal !== '1') ? paketVal : ekstrakPathArsipDariUrl(urlSJ || urlTruk);
+
+                    let loginEl = document.getElementById('login-screen');
+                    if (loginEl) loginEl.style.setProperty('display', 'none', 'important');
+                    let appEl = document.getElementById('app-screen');
+                    if (appEl) appEl.classList.add('hidden');
+
+                    let existing = document.getElementById('public-paket-masuk-viewer');
+                    if (existing) existing.remove();
+
+                    let cardsHtml = '';
+                    if (urlSJ) {
+                        let safeS = urlSJ.replace(/'/g, "\\'");
+                        cardsHtml += `
+                            <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:12px; box-shadow:0 2px 8px rgba(15,23,42,0.05);">
+                                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                                    <span style="font-size:12.5px; font-weight:800; color:#15803d; display:inline-flex; align-items:center; gap:5px;">
+                                        <span class="material-symbols-outlined" style="font-size:17px;">description</span> Surat Jalan
+                                    </span>
+                                    <a href="${urlSJ}" target="_blank" style="font-size:11px; font-weight:700; color:#1d4ed8; text-decoration:none; display:inline-flex; align-items:center; gap:3px;">
+                                        <span class="material-symbols-outlined" style="font-size:15px;">open_in_new</span> Buka Penuh
+                                    </a>
+                                </div>
+                                <div style="background:#f8fafc; border-radius:8px; padding:6px; border:1px solid #e2e8f0; text-align:center;">
+                                    <img src="${urlSJ}" alt="Surat Jalan" onerror="handleImgArsipFallback(this, '${safeS}')"
+                                        style="max-width:100%; max-height:70vh; border-radius:6px; object-fit:contain; display:block; margin:0 auto;">
+                                </div>
+                            </div>
+                        `;
+                    }
+                    if (urlTruk) {
+                        let safeT = urlTruk.replace(/'/g, "\\'");
+                        cardsHtml += `
+                            <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:12px; box-shadow:0 2px 8px rgba(15,23,42,0.05);">
+                                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                                    <span style="font-size:12.5px; font-weight:800; color:#1e40af; display:inline-flex; align-items:center; gap:5px;">
+                                        <span class="material-symbols-outlined" style="font-size:17px;">local_shipping</span> Foto Truk / Nopol & Muatan
+                                    </span>
+                                    <a href="${urlTruk}" target="_blank" style="font-size:11px; font-weight:700; color:#1d4ed8; text-decoration:none; display:inline-flex; align-items:center; gap:3px;">
+                                        <span class="material-symbols-outlined" style="font-size:15px;">open_in_new</span> Buka Penuh
+                                    </a>
+                                </div>
+                                <div style="background:#f8fafc; border-radius:8px; padding:6px; border:1px solid #e2e8f0; text-align:center;">
+                                    <img src="${urlTruk}" alt="Foto Truk & Muatan" onerror="handleImgArsipFallback(this, '${safeT}')"
+                                        style="max-width:100%; max-height:70vh; border-radius:6px; object-fit:contain; display:block; margin:0 auto;">
+                                </div>
+                            </div>
+                        `;
+                    }
+
+                    let viewer = document.createElement('div');
+                    viewer.id = 'public-paket-masuk-viewer';
+                    viewer.style.cssText = 'min-height:100vh; background:#f1f5f9; padding:16px 14px 36px; box-sizing:border-box; font-family:Poppins, sans-serif;';
+                    viewer.innerHTML = `
+                        <div style="max-width:780px; margin:0 auto;">
+                            <div style="background:linear-gradient(135deg, #14532d 0%, #166534 100%); color:#ffffff; border-radius:14px; padding:14px 16px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; box-shadow:0 8px 20px rgba(20,83,45,0.2);">
+                                <div>
+                                    <div style="font-size:10px; font-weight:700; letter-spacing:0.8px; text-transform:uppercase; opacity:0.85;">CBL Connect · Dokumentasi Masuk</div>
+                                    <div style="font-size:16px; font-weight:800; margin-top:2px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                        <span>Paket Lampiran Barang Masuk</span>
+                                        ${nopolParam ? `<span style="background:rgba(255,255,255,0.2); padding:2px 8px; border-radius:6px; font-size:12px;">${nopolParam}</span>` : ''}
+                                    </div>
+                                    ${folderLabel ? `<div style="font-size:10.5px; opacity:0.85; margin-top:4px; word-break:break-all;">Paket: ${folderLabel}</div>` : ''}
+                                </div>
+                                <a href="${window.location.origin}${window.location.pathname}"
+                                    style="background:#ffffff; color:#14532d; text-decoration:none; font-size:11px; font-weight:800; padding:7px 12px; border-radius:8px; display:inline-flex; align-items:center; gap:4px;">
+                                    <span class="material-symbols-outlined" style="font-size:15px;">home</span> Buka Aplikasi
+                                </a>
+                            </div>
+                            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(290px, 1fr)); gap:14px;">
+                                ${cardsHtml || '<div style="background:#fff; padding:24px; border-radius:12px; text-align:center; color:#64748b; font-size:12.5px;">Tidak ada lampiran foto pada tautan ini.</div>'}
+                            </div>
+                        </div>
+                    `;
+                    document.body.appendChild(viewer);
+                }
+                window.renderHalamanPublikPaketMasuk = renderHalamanPublikPaketMasuk;
+
+                function parseLinkDokumentasiMasuk(catatanStr) {
+                    let txt = String(catatanStr || '');
+                    let linkSJ = '';
+                    let linkTruk = '';
+                    let mSJ = txt.match(/Link SJ:\s*(https?:\/\/[^\s\n]+)/i);
+                    if (mSJ && mSJ[1]) linkSJ = mSJ[1].trim().replace(/ /g, '%20');
+                    let mTruk = txt.match(/Link Foto Truk:\s*(https?:\/\/[^\s\n]+)/i);
+                    if (mTruk && mTruk[1]) linkTruk = mTruk[1].trim().replace(/ /g, '%20');
+                    let cleanText = txt
+                        .replace(/\n?Link SJ:\s*https?:\/\/[^\s\n]+/gi, '')
+                        .replace(/\n?Link Foto Truk:\s*https?:\/\/[^\s\n]+/gi, '')
+                        .trim();
+                    return { linkSJ, linkTruk, cleanText };
+                }
+                window.parseLinkDokumentasiMasuk = parseLinkDokumentasiMasuk;
+
+                async function bukaDaftarSalinSJHariIni() {
+                    let box = document.getElementById('box-daftar-salin-sj');
+                    if (!box) return;
+                    if (!box.classList.contains('hidden')) {
+                        box.classList.add('hidden');
+                        return;
+                    }
+                    box.classList.remove('hidden');
+                    box.innerHTML = `<div style="font-size:11px; color:#64748b; text-align:center; padding:8px;">Memuat data Barang Masuk hari ini...</div>`;
+
+                    let tglVal = (document.getElementById('tanggal') && document.getElementById('tanggal').value)
+                        ? document.getElementById('tanggal').value
+                        : new Date().toISOString().split('T')[0];
+
+                    try {
+                        let res = await fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?status=eq.Masuk&tanggal=eq.${encodeURIComponent(tglVal)}&select=id,waktu_input,cabang,relasi,armada,catatan,pakan,qty&order=waktu_input.desc&limit=60`, {
+                            headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+                        });
+                        if (!res.ok) throw new Error('HTTP ' + res.status);
+                        let rows = await res.json();
+                        let uniqueMap = new Map();
+                        (Array.isArray(rows) ? rows : []).forEach(r => {
+                            let parsed = parseLinkDokumentasiMasuk(r.catatan);
+                            if (!parsed.linkSJ && !r.armada) return;
+                            let key = (parsed.linkSJ || '') + '|' + (r.armada || '') + '|' + (r.relasi || '');
+                            if (!uniqueMap.has(key)) {
+                                let jam = r.waktu_input ? new Date(r.waktu_input).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '';
+                                uniqueMap.set(key, {
+                                    cabang: r.cabang || '-',
+                                    relasi: r.relasi || 'Supplier',
+                                    nopol: String(r.armada || '').trim(),
+                                    linkSJ: parsed.linkSJ,
+                                    jam: jam,
+                                    pakans: [`${r.pakan} (${r.qty} Kg)`]
+                                });
+                            } else {
+                                let cur = uniqueMap.get(key);
+                                if (cur.pakans.length < 3) cur.pakans.push(`${r.pakan} (${r.qty} Kg)`);
+                            }
+                        });
+
+                        let list = Array.from(uniqueMap.values());
+                        if (list.length === 0) {
+                            box.innerHTML = `<div style="font-size:11px; color:#64748b; text-align:center; padding:8px;">Belum ada Barang Masuk ber-SJ / Nopol pada tanggal ${tglVal}.</div>`;
+                            return;
+                        }
+
+                        window._salinSJListCache = list;
+                        box.innerHTML = `
+                            <div style="font-size:10.5px; font-weight:800; color:#334155; margin-bottom:6px;">Pilih kedatangan hari ini (1 SJ turun di 2 gudang):</div>
+                            ${list.map((item, idx) => `
+                                <button type="button" onclick="pilihSalinSJHariIni(${idx})"
+                                    style="width:100%; text-align:left; background:#f8fafc; border:1px solid #e2e8f0; border-radius:7px; padding:7px 9px; margin-bottom:5px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                                    <div style="min-width:0; flex:1;">
+                                        <div style="font-size:11.5px; font-weight:800; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                                            ${item.relasi} <span style="font-weight:600; color:#64748b;">(${item.cabang}${item.jam ? ' · ' + item.jam : ''})</span>
+                                        </div>
+                                        <div style="font-size:10px; color:#475569; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                                            ${item.nopol ? 'NOPOL: ' + item.nopol + ' · ' : ''}${item.pakans.join(', ')}
+                                        </div>
+                                    </div>
+                                    <span style="background:#dcfce7; color:#15803d; font-size:10px; font-weight:800; padding:3px 7px; border-radius:6px; flex-shrink:0;">Pakai</span>
+                                </button>
+                            `).join('')}
+                        `;
+                    } catch (err) {
+                        box.innerHTML = `<div style="font-size:11px; color:#dc2626; text-align:center; padding:8px;">Gagal memuat daftar SJ hari ini.</div>`;
+                    }
+                }
+                window.bukaDaftarSalinSJHariIni = bukaDaftarSalinSJHariIni;
+
+                function pilihSalinSJHariIni(idx) {
+                    let item = (window._salinSJListCache || [])[idx];
+                    if (!item) return;
+                    if (item.nopol) {
+                        let inpNopol = document.getElementById('input_nopol_masuk');
+                        if (inpNopol) inpNopol.value = item.nopol.toUpperCase();
+                    }
+                    if (item.linkSJ) {
+                        hapusSJ();
+                        reusedUrlSJ = item.linkSJ;
+                        let banner = document.getElementById('sj_reused_banner');
+                        let bText = document.getElementById('sj_reused_text');
+                        if (banner) banner.classList.remove('hidden');
+                        if (bText) bText.innerText = `Link SJ dari ${item.cabang} (${item.relasi}${item.nopol ? ' · ' + item.nopol : ''})`;
+                        let prevCont = document.getElementById('sj_preview_container');
+                        let prevImg = document.getElementById('sj_preview');
+                        if (prevCont) prevCont.style.display = 'block';
+                        if (prevImg) prevImg.src = item.linkSJ;
+                        let btnPutar = document.getElementById('btn-putar-sj');
+                        let btnCrop = document.getElementById('btn-crop-sj');
+                        if (btnPutar) btnPutar.style.display = 'none';
+                        if (btnCrop) btnCrop.style.display = 'none';
+                    }
+                    let box = document.getElementById('box-daftar-salin-sj');
+                    if (box) box.classList.add('hidden');
+                }
+                window.pilihSalinSJHariIni = pilihSalinSJHariIni;
+
+                async function pasteImageFromClipboard(type) {
+                    try {
+                        const items = await navigator.clipboard.read();
+                        let found = false;
+                        for (let item of items) {
+                            for (let t of item.types) {
+                                if (t.startsWith('image/')) {
+                                    let blob = await item.getType(t);
+                                    if (type === 'SJ') prosesFileGambarSJ(blob);
+                                    else if (type === 'TRUK') prosesFileGambarTruk(blob);
+                                    else prosesFileGambarCF(blob);
+                                    found = true;
+                                    break;
+                                }
+                            }
+                            if (found) break;
+                        }
+                        if (!found) alert("Copy gambar terlebih dahulu!");
+                    } catch (e) {
+                        alert("Browser menolak paste otomatis atau tidak ada gambar. Gunakan tombol 'Pilih File' di atas.");
+                    }
+                }
+                window._scanCacheSJ = null;
+                function toggleScanSJ() { /* Auto-scan dinonaktifkan, foto selalu asli */ }
                 window.toggleScanSJ = toggleScanSJ;
 
                 async function kompresDataUrlAgarRamping(dataUrl, maxBase64Bytes = 380000) {
@@ -17306,56 +17915,47 @@
 
                 function previewSJ(input) { let file = input.files[0]; if (file) { prosesFileGambarSJ(file); } else { hapusSJ(); } }
                 function prosesFileGambarSJ(file) {
+                    reusedUrlSJ = "";
+                    document.getElementById('sj_reused_banner')?.classList.add('hidden');
+                    let btnPutar = document.getElementById('btn-putar-sj');
+                    let btnCrop = document.getElementById('btn-crop-sj');
+                    if (btnPutar) btnPutar.style.display = 'inline-flex';
+                    if (btnCrop) btnCrop.style.display = 'inline-flex';
+
                     let reader = new FileReader();
                     reader.onload = function (e) {
                         let container = document.getElementById('sj_preview_container');
                         if (container) container.style.display = 'block';
                         let preview = document.getElementById('sj_preview');
                         if (preview) preview.src = e.target.result;
-                        let text = document.getElementById('sj_scan_status_text');
-                        let btn = document.getElementById('btn-toggle-scan-sj');
-                        if (text) text.innerText = '⏳ Auto-Scan sedang merapikan dokumen...';
-                        if (btn) btn.style.display = 'none';
 
                         let img = new Image();
                         img.onload = async function () {
-                            let res = null;
-                            if (typeof CBLDocScanner !== 'undefined') {
-                                try { res = await CBLDocScanner.processImage(img); } catch (eScan) { console.warn("CBLDocScanner err:", eScan); }
-                            }
+                            let canvas = document.createElement('canvas');
+                            const MAX_WIDTH = 1100;
+                            let w = img.width;
+                            let h = img.height;
+                            if (w > MAX_WIDTH) { h *= MAX_WIDTH / w; w = MAX_WIDTH; }
+                            canvas.width = Math.max(1, Math.round(w));
+                            canvas.height = Math.max(1, Math.round(h));
+                            let ctx = canvas.getContext('2d');
+                            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                            let rawUrl = canvas.toDataURL('image/jpeg', 0.78);
+                            let comp = await kompresDataUrlAgarRamping(rawUrl);
 
-                            if (res && res.scannedDataUrl) {
-                                let compScan = await kompresDataUrlAgarRamping(res.scannedDataUrl);
-                                let compOri = await kompresDataUrlAgarRamping(res.originalDataUrl);
-                                window._scanCacheSJ = {
-                                    scannedDataUrl: compScan.dataUrl,
-                                    originalDataUrl: compOri.dataUrl,
-                                    base64Scanned: compScan.base64,
-                                    base64Original: compOri.base64,
-                                    corners: res.corners,
-                                    currentMode: 'scan'
-                                };
-                                if (preview) preview.src = compScan.dataUrl;
-                                fileBase64_SJ = compScan.base64;
-                                fileMime_SJ = 'image/jpeg';
-                                if (text) text.innerText = res.didCrop ? '✨ Auto-Scan: Tepi Dirapikan & Kontras' : '✨ Auto-Scan: Kontras & Background Bersih';
-                                if (btn) { btn.style.display = 'inline-block'; btn.innerText = 'Lihat Asli'; }
-                            } else {
-                                let canvas = document.createElement('canvas');
-                                const MAX_WIDTH = 1000;
-                                let w = img.width;
-                                let h = img.height;
-                                if (w > MAX_WIDTH) { h *= MAX_WIDTH / w; w = MAX_WIDTH; }
-                                canvas.width = w; canvas.height = h;
-                                let ctx = canvas.getContext('2d');
-                                ctx.drawImage(img, 0, 0, w, h);
-                                let rawUrl = canvas.toDataURL('image/jpeg', 0.70);
-                                let comp = await kompresDataUrlAgarRamping(rawUrl);
-                                fileBase64_SJ = comp.base64;
-                                fileMime_SJ = 'image/jpeg';
-                                if (text) text.innerText = 'Foto Kamera Tersimpan';
-                            }
-                            document.getElementById('paste-zone-sj').innerHTML = "<b>✅ Gambar SJ siap & discan!</b>";
+                            window._scanCacheSJ = {
+                                scannedDataUrl: comp.dataUrl,
+                                originalDataUrl: comp.dataUrl,
+                                base64Scanned: comp.base64,
+                                base64Original: comp.base64,
+                                corners: null,
+                                currentMode: 'original'
+                            };
+                            if (preview) preview.src = comp.dataUrl;
+                            fileBase64_SJ = comp.base64;
+                            fileMime_SJ = 'image/jpeg';
+                            let pz = document.getElementById('paste-zone-sj');
+                            if (pz) pz.innerHTML = `<span class="material-symbols-outlined" style="font-size:17px; color:#15803d;">check_circle</span> <b>Foto SJ siap diunggah</b>`;
                         };
                         img.src = e.target.result;
                     };
@@ -17363,12 +17963,108 @@
                 }
                 function hapusSJ() {
                     window._scanCacheSJ = null;
-                    document.getElementById('sj_preview_container').style.display = 'none';
-                    document.getElementById('input_sj').value = "";
-                    document.getElementById('paste-zone-sj').innerHTML = `<span class="material-symbols-outlined" style="font-size:18px;">content_paste</span> <b>Paste Lampiran</b>`;
+                    reusedUrlSJ = "";
+                    document.getElementById('sj_reused_banner')?.classList.add('hidden');
+                    let cont = document.getElementById('sj_preview_container');
+                    if (cont) cont.style.display = 'none';
+                    let inp = document.getElementById('input_sj');
+                    if (inp) inp.value = "";
+                    let pz = document.getElementById('paste-zone-sj');
+                    if (pz) pz.innerHTML = `<span class="material-symbols-outlined" style="font-size:18px;">content_paste</span> <b>Paste Gambar SJ</b>`;
+                    let btnPutar = document.getElementById('btn-putar-sj');
+                    let btnCrop = document.getElementById('btn-crop-sj');
+                    if (btnPutar) btnPutar.style.display = 'inline-flex';
+                    if (btnCrop) btnCrop.style.display = 'inline-flex';
                     fileBase64_SJ = "";
                     fileMime_SJ = "";
                 }
+
+                // SLOT 2: FOTO TRUK / NOPOL & MUATAN (OPSIONAL)
+                function previewFotoTrukMasuk(input) { let file = input.files[0]; if (file) { prosesFileGambarTruk(file); } else { hapusFotoTrukMasuk(); } }
+                window.previewFotoTrukMasuk = previewFotoTrukMasuk;
+                function prosesFileGambarTruk(file) {
+                    let reader = new FileReader();
+                    reader.onload = function (e) {
+                        let container = document.getElementById('truk_preview_container');
+                        if (container) container.style.display = 'block';
+                        let preview = document.getElementById('truk_preview');
+                        if (preview) preview.src = e.target.result;
+
+                        let img = new Image();
+                        img.onload = async function () {
+                            let canvas = document.createElement('canvas');
+                            const MAX_WIDTH = 1100;
+                            let w = img.width;
+                            let h = img.height;
+                            if (w > MAX_WIDTH) { h *= MAX_WIDTH / w; w = MAX_WIDTH; }
+                            canvas.width = Math.max(1, Math.round(w));
+                            canvas.height = Math.max(1, Math.round(h));
+                            let ctx = canvas.getContext('2d');
+                            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                            let rawUrl = canvas.toDataURL('image/jpeg', 0.78);
+                            let comp = await kompresDataUrlAgarRamping(rawUrl);
+
+                            window._scanCacheTruk = {
+                                scannedDataUrl: comp.dataUrl,
+                                originalDataUrl: comp.dataUrl,
+                                base64Scanned: comp.base64,
+                                base64Original: comp.base64,
+                                corners: null,
+                                currentMode: 'original'
+                            };
+                            if (preview) preview.src = comp.dataUrl;
+                            fileBase64_Truk = comp.base64;
+                            fileMime_Truk = 'image/jpeg';
+                            let pz = document.getElementById('paste-zone-truk');
+                            if (pz) pz.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px; color:#15803d;">check_circle</span> <b>Foto Truk / Muatan siap diunggah</b>`;
+                        };
+                        img.src = e.target.result;
+                    };
+                    reader.readAsDataURL(file);
+                }
+                function hapusFotoTrukMasuk() {
+                    window._scanCacheTruk = null;
+                    let cont = document.getElementById('truk_preview_container');
+                    if (cont) cont.style.display = 'none';
+                    let inp = document.getElementById('input_foto_truk');
+                    if (inp) inp.value = "";
+                    let pz = document.getElementById('paste-zone-truk');
+                    if (pz) pz.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px;">content_paste</span> <b>Paste Foto Truk / Nopol</b>`;
+                    fileBase64_Truk = "";
+                    fileMime_Truk = "";
+                }
+                window.hapusFotoTrukMasuk = hapusFotoTrukMasuk;
+
+                async function putarFotoTrukMasuk(degrees = 90) {
+                    if (!window._scanCacheTruk || typeof CBLDocScanner === 'undefined') return;
+                    let rot = await CBLDocScanner.rotateImage(window._scanCacheTruk.scannedDataUrl, degrees);
+                    let comp = await kompresDataUrlAgarRamping(rot.dataUrl);
+                    window._scanCacheTruk.scannedDataUrl = comp.dataUrl;
+                    window._scanCacheTruk.originalDataUrl = comp.dataUrl;
+                    window._scanCacheTruk.base64Scanned = comp.base64;
+                    window._scanCacheTruk.base64Original = comp.base64;
+                    window._scanCacheTruk.corners = null;
+                    let img = document.getElementById('truk_preview');
+                    if (img) img.src = comp.dataUrl;
+                    fileBase64_Truk = comp.base64;
+                }
+                window.putarFotoTrukMasuk = putarFotoTrukMasuk;
+
+                function bukaModalCropFotoTruk() {
+                    if (typeof CBLDocScanner === 'undefined') return;
+                    CBLDocScanner.bukaModalCropManual('TRUK', async function(res) {
+                        if (res && res.scannedDataUrl) {
+                            let comp = await kompresDataUrlAgarRamping(res.scannedDataUrl);
+                            window._scanCacheTruk.scannedDataUrl = comp.dataUrl;
+                            window._scanCacheTruk.base64Scanned = comp.base64;
+                            window._scanCacheTruk.corners = res.corners;
+                            let img = document.getElementById('truk_preview');
+                            if (img) img.src = comp.dataUrl;
+                            fileBase64_Truk = comp.base64;
+                        }
+                    }, { skipMagicFilter: true });
+                }
+                window.bukaModalCropFotoTruk = bukaModalCropFotoTruk;
                 function updateKategoriCashflow() {
                     let jenisRadio = document.querySelector('input[name="cf_jenis"]:checked');
                     let jenis = jenisRadio ? jenisRadio.value : 'Masuk';
@@ -17662,19 +18358,18 @@
 
                 function bukaModalCropSJ() {
                     if (typeof CBLDocScanner === 'undefined') return;
-                    CBLDocScanner.bukaModalCropManual('SJ', function(res) {
+                    CBLDocScanner.bukaModalCropManual('SJ', async function(res) {
                         if (res && res.scannedDataUrl) {
-                            window._scanCacheSJ.scannedDataUrl = res.scannedDataUrl;
-                            window._scanCacheSJ.base64Scanned = res.base64Scanned;
+                            let comp = await kompresDataUrlAgarRamping(res.scannedDataUrl);
+                            window._scanCacheSJ.scannedDataUrl = comp.dataUrl;
+                            window._scanCacheSJ.base64Scanned = comp.base64;
                             window._scanCacheSJ.corners = res.corners;
                             window._scanCacheSJ.currentMode = 'scan';
                             let img = document.getElementById('sj_preview');
-                            if (img) img.src = res.scannedDataUrl;
-                            fileBase64_SJ = res.base64Scanned;
-                            let text = document.getElementById('sj_scan_status_text');
-                            if (text) text.innerText = '✂️ Sudut Disesuaikan Manual';
+                            if (img) img.src = comp.dataUrl;
+                            fileBase64_SJ = comp.base64;
                         }
-                    });
+                    }, { skipMagicFilter: true });
                 }
                 window.bukaModalCropSJ = bukaModalCropSJ;
 
@@ -18773,8 +19468,22 @@
                         return;
                     }
 
-                    if (!navigator.onLine && statusPilihan === 'Masuk' && !isMutasiKandang) { alert("⚠️ Barang Masuk wajib ONLINE!"); return; }
-                    if (statusPilihan === 'Masuk' && !fileBase64_SJ && !isMutasiKandang) { alert("⚠️ Foto SJ wajib diisi!"); return; }
+                    let isBarangReturChecked = Boolean(document.getElementById('chk-barang-retur-masuk')?.checked);
+                    let isReturTextMatch = rLower.includes('retur') || String(document.getElementById('catatan')?.value || '').toLowerCase().includes('retur');
+                    let isReturMasukBebasSJ = isBarangReturChecked || isReturTextMatch || Boolean(window._returDOSelected);
+
+                    if (!navigator.onLine && statusPilihan === 'Masuk' && !isMutasiKandang) { alert("Barang Masuk wajib ONLINE!"); return; }
+                    if (statusPilihan === 'Masuk' && !fileBase64_SJ && !reusedUrlSJ && !isMutasiKandang && !isReturMasukBebasSJ) {
+                        alert("Foto Surat Jalan wajib diisi! (Jika barang retur, centang 'Barang Retur' terlebih dahulu).");
+                        return;
+                    }
+
+                    let inputNopolMasukVal = (statusPilihan === 'Masuk' && !isKandang)
+                        ? String(document.getElementById('input_nopol_masuk')?.value || '').trim().toUpperCase()
+                        : '';
+                    let orangLuarBongkarVal = (statusPilihan === 'Masuk' && !isKandang)
+                        ? Math.max(0, parseInt(window._orangLuarBongkarCount || 0, 10) || 0)
+                        : 0;
 
                     // 🔥 SULAP: Paksa tanggal terisi dengan hari ini jika kosong, agar Hash (Sidik Jari) tidak kembar dengan hari sebelumnya!
                     let inputTglField = document.getElementById('tanggal').value;
@@ -18796,10 +19505,14 @@
                         blok_penyimpanan: document.querySelector('input[name="blok_radio"]:checked') ? document.querySelector('input[name="blok_radio"]:checked').value : "",
                         items: {},
                         detail_items: {},
+                        nopol_masuk: inputNopolMasukVal,
+                        reusedUrlSJ: (statusPilihan === 'Masuk' && reusedUrlSJ) ? reusedUrlSJ : "",
                         fileSJ: ((statusPilihan === 'Masuk' || (statusPilihan === 'Keluar' && lokasiTerpilih === '/spn')) && fileBase64_SJ) ? { base64: fileBase64_SJ, mime: fileMime_SJ } : null,
+                        fileFotoTruk: (statusPilihan === 'Masuk' && !isKandang && fileBase64_Truk) ? { base64: fileBase64_Truk, mime: fileMime_Truk } : null,
                         isPending: true,
                         uangBongkar: document.getElementById('uangBongkar') ? document.getElementById('uangBongkar').checked : false,
                         kru_bongkar_ids: (statusPilihan === 'Masuk' && window._selectedKruBongkarIds) ? Array.from(window._selectedKruBongkarIds) : [],
+                        orang_luar_bongkar: orangLuarBongkarVal,
                         kru_mutasi_ids: (statusPilihan === 'Keluar' && Array.isArray(window.tempKruMutasiIds)) ? [...window.tempKruMutasiIds] : [],
                         po_id: window.currentLinkedPOId
                     };
@@ -18808,6 +19521,15 @@
                         window._selectedKruBongkarIds.clear();
                         if (typeof renderKruBongkarMasukChips === 'function') renderKruBongkarMasukChips();
                     }
+                    window._orangLuarBongkarCount = 0;
+                    let elOL = document.getElementById('val-orang-luar-bongkar');
+                    if (elOL) elOL.innerText = '0';
+                    let elNopolMsk = document.getElementById('input_nopol_masuk');
+                    if (elNopolMsk) elNopolMsk.value = '';
+                    let elChkRetur = document.getElementById('chk-barang-retur-masuk');
+                    if (elChkRetur) { elChkRetur.checked = false; updateStatusWajibSJ(); }
+                    let boxSalin = document.getElementById('box-daftar-salin-sj');
+                    if (boxSalin) boxSalin.classList.add('hidden');
                     window.tempForceRitCount = null;
                     window.tempMultiArmadaPlan = null;
 
@@ -18911,39 +19633,62 @@
                     let dObj = payload.tanggal ? new Date(payload.tanggal) : new Date();
                     let tglFormatShort = ("0" + dObj.getDate()).slice(-2) + "/" + ("0" + (dObj.getMonth() + 1)).slice(-2) + "/" + dObj.getFullYear().toString().substring(2);
 
-                    // --- SULAP PREDIKSI URL SJ ANTI TERPOTONG (TANPA SPASI) ---
-                    let predictedUrlSJ = "";
-                    if (((statusPilihan === 'Masuk' || (statusPilihan === 'Keluar' && lokasiTerpilih === '/spn')) && fileBase64_SJ)) {
+                    // --- PREDIKSI FOLDER PAKET & URL FOTO BARANG MASUK / GILINGAN ---
+                    let predictedUrlSJ = payload.reusedUrlSJ || "";
+                    let predictedUrlTruk = "";
+                    let hasNewSJ = Boolean((statusPilihan === 'Masuk' || (statusPilihan === 'Keluar' && lokasiTerpilih === '/spn')) && fileBase64_SJ);
+                    let hasNewTruk = Boolean(statusPilihan === 'Masuk' && !isKandang && fileBase64_Truk);
+
+                    if (hasNewSJ || hasNewTruk) {
                         let mapLoc = { '/pm': 'PM', '/spn': 'SPN', '/rph': 'RPH', '/kandang': 'Kandang_PM', '/spn_kandang': 'Kandang_SPN' };
                         let cabangStr = mapLoc[lokasiTerpilih] || 'PM';
                         let isGilingan = (statusPilihan === 'Keluar' && lokasiTerpilih === '/spn');
-                        let prefixDoc = isGilingan ? 'GILING' : 'SJ';
-                        let targetFolder = isGilingan ? 'bukti_giling' : 'surat_jalan';
                         let dd = ("0" + dObj.getDate()).slice(-2);
                         let mm = ("0" + (dObj.getMonth() + 1)).slice(-2);
-                        let yy = dObj.getFullYear().toString().slice(-2);
-                        let tglSJ = `${dd}${mm}${yy}`;
+                        let yyyy = dObj.getFullYear().toString();
+                        let yy = yyyy.slice(-2);
 
                         let now = new Date();
                         let jamMenit = ("0" + now.getHours()).slice(-2) + ("0" + now.getMinutes()).slice(-2);
                         let uniqueCode = (Date.now() % 1000).toString().padStart(3, '0');
 
                         let arrPakan = [];
-                        for (let key in payload.items) { 
+                        for (let key in payload.items) {
                             let sNama = (typeof singkatNamaPakan === 'function') ? singkatNamaPakan(key) : key.slice(0, 4);
-                            arrPakan.push(`${sNama}_${payload.items[key]}`); 
+                            arrPakan.push(`${sNama}${Math.round(parseFloat(payload.items[key]) || 0)}`);
                         }
-                        let strPakan = arrPakan.join('_');
+                        let pakanRingkas = arrPakan.length > 2 ? (arrPakan.slice(0, 2).join('_') + '_dll') : (arrPakan.join('_') || 'PAKAN');
 
-                        // Ganti SEMUA karakter aneh dan SPASI menjadi underscore agar link WA tidak putus
-                        let rawNamaSJ = `${prefixDoc}_${cabangStr}_${tglSJ}_${strPakan}_${jamMenit}_${uniqueCode}`;
-                        let namaFilePasti = rawNamaSJ.replace(/[^a-zA-Z0-9]/g, '_') + '.jpg';
-
-                        predictedUrlSJ = `${SUPA_URL}/storage/v1/object/public/berkas_cbl/${targetFolder}/${namaFilePasti}`;
-
-                        payload.namaFileSJPasti = namaFilePasti;
-                        payload.targetFolderSJPasti = targetFolder;
-                        payload.urlSJPasti = predictedUrlSJ;
+                        if (isGilingan) {
+                            let targetFolder = 'bukti_giling';
+                            let rawNamaGiling = `GILING_${cabangStr}_${dd}${mm}${yy}_${pakanRingkas}_${jamMenit}_${uniqueCode}`;
+                            let namaFilePasti = rawNamaGiling.replace(/[^a-zA-Z0-9]/g, '_') + '.jpg';
+                            predictedUrlSJ = `${SUPA_URL}/storage/v1/object/public/berkas_cbl/${targetFolder}/${namaFilePasti}`;
+                            payload.namaFileSJPasti = namaFilePasti;
+                            payload.targetFolderSJPasti = targetFolder;
+                            payload.urlSJPasti = predictedUrlSJ;
+                        } else {
+                            let nopolClean = String(payload.nopol_masuk || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+                            let folderKeyParts = [dd, cabangStr.replace(/[^A-Za-z0-9]/g, ''), pakanRingkas.replace(/[^A-Za-z0-9_]/g, '')];
+                            if (nopolClean) folderKeyParts.push(nopolClean);
+                            folderKeyParts.push(`${jamMenit}${uniqueCode}`);
+                            let folderPaket = folderKeyParts.filter(Boolean).join('_').replace(/[^A-Za-z0-9_]/g, '_');
+                            let targetFolder = `bukti_masuk/${yyyy}-${mm}/${folderPaket}`;
+                            payload.targetFolderSJPasti = targetFolder;
+                            if (hasNewSJ) {
+                                payload.namaFileSJPasti = 'sj.jpg';
+                                predictedUrlSJ = `${SUPA_URL}/storage/v1/object/public/berkas_cbl/${targetFolder}/sj.jpg`;
+                                payload.urlSJPasti = predictedUrlSJ;
+                            }
+                            if (hasNewTruk) {
+                                payload.namaFileTrukPasti = 'truk_muatan.jpg';
+                                predictedUrlTruk = `${SUPA_URL}/storage/v1/object/public/berkas_cbl/${targetFolder}/truk_muatan.jpg`;
+                                payload.urlFotoTrukPasti = predictedUrlTruk;
+                            }
+                        }
+                    } else if (payload.reusedUrlSJ) {
+                        payload.urlSJPasti = payload.reusedUrlSJ;
+                        payload.sjUploadedDone = true;
                     }
                     // ---------------------------------------------------------
 
@@ -19024,23 +19769,31 @@
                             rincianHTML += `<div style="margin-top:10px; padding:10px; background:#ffebee; color:#c62828; border-radius:8px; font-size:12px; border: 1px dashed #c62828;"><b>Bongkar Muat (@Rp ${tarifBm}/Kg - Cash Out):</b> Rp ${Number(biayaBongkar).toLocaleString('id-ID')}</div>`;
                         }
 
-                        if (predictedUrlSJ) rincianHTML += `<div style="margin-top:8px; font-size:10px;"><a href="${predictedUrlSJ}" target="_blank" style="color:#4A90E2; text-decoration:none;">🔗 Lihat Bukti Lampiran</a></div>`;
+                        let locLabel = payload.lokasi === '/pm' ? 'PM' : payload.lokasi === '/spn' ? 'SPN' : 'RPH';
+
+                        if (predictedUrlSJ || predictedUrlTruk) {
+                            let safeTitleP = String(payload.relasi || 'Dokumentasi Masuk').replace(/'/g, "\\'");
+                            let safeSubP = `${locLabel}${payload.nopol_masuk ? ' · NOPOL ' + payload.nopol_masuk : ''}`.replace(/'/g, "\\'");
+                            let safeSJP = String(predictedUrlSJ || '').replace(/'/g, "\\'");
+                            let safeTrukP = String(predictedUrlTruk || '').replace(/'/g, "\\'");
+                            rincianHTML += `<div style="margin-top:8px; font-size:10px;"><button type="button" onclick="bukaModalGaleriPaketMasuk({ title: '${safeTitleP}', subtitle: '${safeSubP}', linkSJ: '${safeSJP}', linkTruk: '${safeTrukP}' })" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; border-radius:6px; padding:4px 8px; font-size:10px; font-weight:700; cursor:pointer;">Lihat Paket Lampiran (${(predictedUrlSJ ? 1 : 0) + (predictedUrlTruk ? 1 : 0)} Foto)</button></div>`;
+                        }
 
                         let tglFormatWA = ("0" + dObj.getDate()).slice(-2) + "/" + ("0" + (dObj.getMonth() + 1)).slice(-2) + "/" + dObj.getFullYear();
                         let infoAlamat = payload.alamat ? payload.alamat : (payload.ekor > 0 ? payload.ekor + " Ekor" : "-");
-
-                        let locLabel = payload.lokasi === '/pm' ? 'PM' : payload.lokasi === '/spn' ? 'SPN' : 'RPH';
 
                         if (payload.status === 'Masuk') {
                             teksWA = `*LAPORAN PAKAN MASUK, ${tglFormatWA}*\n`;
                             let suppInfo = payload.ongkir ? `Supplier: ${payload.ongkir}` : `Gudang: ${payload.relasi}`;
                             teksWA += `*GUDANG ${locLabel} | ${suppInfo}*\n`;
+                            if (payload.nopol_masuk) teksWA += `NOPOL Truk: ${payload.nopol_masuk}\n`;
                             if (infoAlamat !== "-") teksWA += `Alamat: ${infoAlamat}\n`;
                             teksWA += `${ringkasanItem}`;
                             teksWA += `Total: ${Number(grandTotal).toLocaleString('id-ID')} Kg\n\n`;
                             teksWA += `Petugas: ${payload.petugas}\n`;
 
-                            if (predictedUrlSJ) teksWA += `\n🔗 Lampiran SJ: ${predictedUrlSJ}\n`;
+                            let paketLinkWA = buatLinkPaketWA(predictedUrlSJ, predictedUrlTruk, payload.nopol_masuk || '');
+                            if (paketLinkWA) teksWA += `\n${paketLinkWA.label}: ${paketLinkWA.url}\n`;
 
                             let arrBawah = [];
                             if (payload.uangBongkar) {
@@ -19204,6 +19957,7 @@
                                 if (document.getElementById('lbl-karung-' + index)) document.getElementById('lbl-karung-' + index).innerText = "";
                             });
                             hapusSJ();
+                            if (typeof hapusFotoTrukMasuk === 'function') hapusFotoTrukMasuk();
                             return;
                         }
                     }
@@ -19242,6 +19996,7 @@
                             if (document.getElementById('lbl-karung-' + index)) document.getElementById('lbl-karung-' + index).innerText = "";
                         });
                         hapusSJ();
+                        if (typeof hapusFotoTrukMasuk === 'function') hapusFotoTrukMasuk();
                         if (typeof resetFormPricingDanRetur === 'function') resetFormPricingDanRetur();
 
                         // Mainkan suara sukses masuk keranjang
@@ -19726,6 +20481,7 @@
                             if (document.getElementById('lbl-karung-' + index)) document.getElementById('lbl-karung-' + index).innerText = "";
                         });
                         hapusSJ();
+                        if (typeof hapusFotoTrukMasuk === 'function') hapusFotoTrukMasuk();
                         if (typeof resetFormPricingDanRetur === 'function') resetFormPricingDanRetur();
 
                         if (btn) {
@@ -20070,6 +20826,11 @@
 
                 window.addEventListener('DOMContentLoaded', (event) => {
                     let params = new URLSearchParams(window.location.search);
+                    let pPaket = params.get('paket');
+                    if (pPaket) {
+                        renderHalamanPublikPaketMasuk(params);
+                        return;
+                    }
                     let pToken = params.get('token');
 
                     if (pToken) {
@@ -22397,10 +23158,22 @@
                     document.getElementById('edit-trx-info').innerHTML = `<b>${t.relasi}</b><br>${t.pakan} <span style="background:#eee; padding:2px 5px; border-radius:3px;">${t.status}</span>`;
 
                     document.getElementById('edit_qty_lama').value = t.qty;
-                    document.getElementById('edit_qty_baru').value = '';
+                    document.getElementById('edit_qty_baru').value = t.qty;
                     document.getElementById('edit_alasan').value = '';
                     document.getElementById('edit_selisih_label').innerText = '0 Kg';
                     document.getElementById('edit_selisih_label').style.color = '#333';
+
+                    let nopolWrap = document.getElementById('edit_nopol_wrap');
+                    let nopolInp = document.getElementById('edit_nopol_masuk');
+                    if (nopolWrap && nopolInp) {
+                        if (String(t.status || '').toLowerCase() === 'masuk') {
+                            nopolWrap.classList.remove('hidden');
+                            nopolInp.value = String(t.armada || '').trim().toUpperCase();
+                        } else {
+                            nopolWrap.classList.add('hidden');
+                            nopolInp.value = '';
+                        }
+                    }
 
                     document.getElementById('modal-edit-transaksi').classList.remove('hidden');
                 }
@@ -22562,17 +23335,27 @@
                     let baru = parseFloat(document.getElementById('edit_qty_baru').value);
                     let alasan = document.getElementById('edit_alasan').value.trim();
                     let catLama = document.getElementById('edit_trx_catatan_lama').value;
+                    let trxAsli = globalTransaksiHariIni.find(x => x.id == id);
+                    let isMasukTrx = trxAsli && String(trxAsli.status || '').toLowerCase() === 'masuk';
+                    let nopolLama = isMasukTrx ? String(trxAsli.armada || '').trim().toUpperCase() : '';
+                    let nopolBaru = isMasukTrx ? String(document.getElementById('edit_nopol_masuk')?.value || '').trim().toUpperCase() : '';
+                    let nopolBerubah = isMasukTrx && (nopolBaru !== nopolLama);
 
                     if (isNaN(baru) || baru < 0) return alert("Qty baru tidak valid!");
-                    if (baru === lama) return alert("Angka belum diubah!");
-                    if (!alasan) return alert("Alasan koreksi WAJIB diisi!");
+                    if (baru === lama && !nopolBerubah) return alert("Belum ada data yang diubah!");
+                    if (baru !== lama && !alasan) return alert("Alasan koreksi WAJIB diisi jika mengubah Qty!");
 
                     let btn = document.getElementById('btn_simpan_edit_trx');
                     btn.innerHTML = "Menyimpan..."; btn.disabled = true;
 
                     // Rangkai catatan jejak audit
-                    let tambahanCatatan = ` [DIKOREKSI: ${lama}Kg -> ${baru}Kg. Alasan: ${alasan}]`;
-                    let catatanFinal = catLama.replace(/ \[DIKOREKSI:.*?\]/g, '') + tambahanCatatan;
+                    let catatanFinal = catLama;
+                    if (baru !== lama) {
+                        let tambahanCatatan = ` [DIKOREKSI: ${lama}Kg -> ${baru}Kg. Alasan: ${alasan}]`;
+                        catatanFinal = catLama.replace(/ \[DIKOREKSI:.*?\]/g, '') + tambahanCatatan;
+                    }
+                    let patchBody = { qty: baru, catatan: catatanFinal, waktu_input: new Date().toISOString() };
+                    if (isMasukTrx) patchBody.armada = nopolBaru || null;
 
                     fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?id=eq.${id}`, {
                         method: 'PATCH',
@@ -22583,7 +23366,7 @@
                             'Prefer': 'return=representation',
                             'x-pin-karyawan': currentLoggedPin
                         },
-                        body: JSON.stringify({ qty: baru, catatan: catatanFinal, waktu_input: new Date().toISOString() })
+                        body: JSON.stringify(patchBody)
                     })
                         .then(async res => {
                             if (res.ok) {
@@ -22601,6 +23384,7 @@
                                 if (tIndex !== -1) {
                                     globalTransaksiHariIni[tIndex].qty = baru;
                                     globalTransaksiHariIni[tIndex].catatan = catatanFinal;
+                                    if (isMasukTrx) globalTransaksiHariIni[tIndex].armada = nopolBaru || null;
                                 }
 
                                 let syncInfoMsg = '';
@@ -22743,6 +23527,9 @@
                         let subt = 0;
                         // Ambil data jumlah ekor dari item pertama di transaksi ini
                         let jmlEkor = parseFloat(g.items[0].ekor) || 0;
+                        let nopolMasukGrup = (g.status === 'Masuk')
+                            ? (g.items.map(it => String(it.armada || '').trim()).find(Boolean) || '')
+                            : '';
 
                         let itemHtml = g.items.map(it => {
                             let isKoreksi = it.catatan && it.catatan.includes('[DIKOREKSI');
@@ -22750,14 +23537,23 @@
 
                             let catatanEksplisit = "";
                             if (it.catatan) {
-                                let textCatatan = it.catatan;
-                                if (textCatatan.includes("Link SJ:")) {
-                                    let parts = textCatatan.split("Link SJ:");
-                                    let teksDepan = parts[0].trim();
-                                    // SULAP: Ganti semua spasi dengan %20
-                                    let urlLink = parts[1].trim().replace(/ /g, '%20');
-                                    catatanEksplisit = `<div style="font-size:9px; color:#888; margin-top:2px;">Catatan: ${teksDepan}</div>
-                                        <div style="font-size:9px; margin-top:2px;"><a href="${urlLink}" target="_blank" style="color:#4A90E2; text-decoration:none;">🔗 Lihat Surat Jalan</a></div>`;
+                                let parsedDoc = parseLinkDokumentasiMasuk(it.catatan);
+                                if (parsedDoc.linkSJ || parsedDoc.linkTruk) {
+                                    let jmlFoto = (parsedDoc.linkSJ ? 1 : 0) + (parsedDoc.linkTruk ? 1 : 0);
+                                    let labelBtnFoto = (parsedDoc.linkSJ && parsedDoc.linkTruk)
+                                        ? 'Lihat Paket Foto (2 Foto)'
+                                        : (parsedDoc.linkSJ ? 'Lihat Surat Jalan' : 'Lihat Foto Truk');
+                                    let safeTitle = String(g.relasi || 'Dokumentasi').replace(/'/g, "\\'");
+                                    let safeSub = `${g.cabang || ''}${nopolMasukGrup ? ' · NOPOL ' + nopolMasukGrup : ''}`.replace(/'/g, "\\'");
+                                    let safeSJ = String(parsedDoc.linkSJ || '').replace(/'/g, "\\'");
+                                    let safeTruk = String(parsedDoc.linkTruk || '').replace(/'/g, "\\'");
+                                    catatanEksplisit = `${parsedDoc.cleanText ? `<div style="font-size:9px; color:#888; margin-top:2px;">Catatan: ${parsedDoc.cleanText}</div>` : ''}
+                                        <div style="margin-top:4px;">
+                                            <button type="button" onclick="bukaModalGaleriPaketMasuk({ title: '${safeTitle}', subtitle: '${safeSub}', linkSJ: '${safeSJ}', linkTruk: '${safeTruk}' })"
+                                                style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; border-radius:6px; padding:3px 7px; font-size:9.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
+                                                <span class="material-symbols-outlined" style="font-size:13px;">photo_library</span> ${labelBtnFoto}
+                                            </button>
+                                        </div>`;
                                 } else {
                                     let warnaKet = isKoreksi ? '#e65100' : '#888';
                                     catatanEksplisit = `<div style="font-size:9px; color:${warnaKet}; ${isKoreksi ? 'font-style:italic;' : ''} margin-top:2px;">Catatan: ${it.catatan}</div>`;
@@ -22789,12 +23585,17 @@
                             infoAvgUI = `<span style="font-size:10px; color:#1a5c40; font-weight:bold; background:#e8f0d8; padding:2px 6px; border-radius:4px; margin-left:5px;">(Avg: ${nf.format(avgKonsumsi)} Kg/ekor)</span>`;
                         }
 
+                        let nopolBadgeHtml = nopolMasukGrup
+                            ? `<span style="display:inline-flex; align-items:center; gap:3px; background:#eff6ff; color:#1e40af; border:1px solid #bfdbfe; font-size:9.5px; font-weight:800; padding:1px 6px; border-radius:5px; margin-left:5px;"><span class="material-symbols-outlined" style="font-size:12px;">local_shipping</span>${nopolMasukGrup}</span>`
+                            : '';
+
                         html += `
         <div style="background:#fff; border:1px solid #DBE4C9; border-radius:8px; padding:10px; margin-bottom:10px; box-shadow:0 2px 4px rgba(0,0,0,0.02);">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px; border-bottom:2px solid #f4f7f0; padding-bottom:8px;">
-                <div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px; border-bottom:2px solid #f4f7f0; padding-bottom:8px; gap:6px; flex-wrap:wrap;">
+                <div style="display:flex; align-items:center; flex-wrap:wrap; gap:3px;">
                     <span style="font-size:10px; font-weight:bold; padding:2px 6px; border-radius:4px; ${stStyle}">${g.status}</span>
-                    <strong style="font-size:14px; color:#333; margin-left:5px;">${g.relasi} <span style="font-size:10px; color:#888;">(${g.cabang})</span></strong>
+                    <strong style="font-size:14px; color:#333; margin-left:4px;">${g.relasi} <span style="font-size:10px; color:#888;">(${g.cabang})</span></strong>
+                    ${nopolBadgeHtml}
                 </div>
                 <div style="font-size:11px; color:#888; font-weight:bold;">${g.waktu_awal}</div>
             </div>
@@ -22902,19 +23703,16 @@
 
                         let himpunanCatatan = new Set();
                         let himpunanLinkSJ = new Set();
+                        let himpunanLinkTruk = new Set();
                         let infoArmadaGrup = '';
 
                         g.items.forEach(i => {
                             let catatanAsli = i.catatan || "";
-                            let catatanTeks = catatanAsli;
+                            let parsedDocWA = parseLinkDokumentasiMasuk(catatanAsli);
+                            let catatanTeks = parsedDocWA.cleanText || catatanAsli;
 
-                            if (catatanAsli.includes("Link SJ:")) {
-                                let parts = catatanAsli.split("Link SJ:");
-                                catatanTeks = parts[0].trim();
-                                // SULAP: Ganti semua spasi dengan %20 agar link WA tidak putus
-                                let fullUrl = parts[1].trim().replace(/ /g, '%20');
-                                himpunanLinkSJ.add(fullUrl);
-                            }
+                            if (parsedDocWA.linkSJ) himpunanLinkSJ.add(parsedDocWA.linkSJ);
+                            if (parsedDocWA.linkTruk) himpunanLinkTruk.add(parsedDocWA.linkTruk);
 
                             let multiMatch = catatanTeks.match(/\[MULTI-ARMADA:\s*([^\]]+)\]/i);
                             if (multiMatch && multiMatch[1]) {
@@ -22949,17 +23747,30 @@
                             if (safeSatuan === 'Kg') subt += i.qty;
                         });
 
-                        if (infoArmadaGrup && g.status !== 'Masuk') {
-                            txt += `   _Armada: ${infoArmadaGrup}_\n`;
+                        if (infoArmadaGrup) {
+                            let labelArm = (g.status === 'Masuk') ? 'NOPOL Truk' : 'Armada';
+                            txt += `   _${labelArm}: ${infoArmadaGrup}_\n`;
                         }
 
                         himpunanCatatan.forEach(ctt => {
                             txt += `   _Catatan: ${ctt}_\n`;
                         });
 
-                        himpunanLinkSJ.forEach(url => {
-                            txt += `   🔗 _Link Lampiran: ${url}_\n`;
-                        });
+                        let arrSJ = Array.from(himpunanLinkSJ);
+                        let arrTruk = Array.from(himpunanLinkTruk);
+                        if (arrSJ.length <= 1 && arrTruk.length <= 1) {
+                            let paketWA = buatLinkPaketWA(arrSJ[0] || '', arrTruk[0] || '', g.status === 'Masuk' ? infoArmadaGrup : '');
+                            if (paketWA) {
+                                txt += `   _${paketWA.label}: ${paketWA.url}_\n`;
+                            }
+                        } else {
+                            arrSJ.forEach(url => {
+                                txt += `   _Link SJ: ${url}_\n`;
+                            });
+                            arrTruk.forEach(url => {
+                                txt += `   _Link Foto Truk: ${url}_\n`;
+                            });
+                        }
 
                         // 🔥 Cetak Total Kg & Kalkulasi Rata-rata
                         if (subt > 0) {

@@ -93,10 +93,38 @@ function getTripMetaInfo(tr) {
         alamat: first._alamat || '',
         selesaiDarurat: Boolean(first._selesai_darurat),
         daruratAlasan: first._darurat_alasan || '',
-        daruratOleh: first._darurat_oleh || ''
+        daruratOleh: first._darurat_oleh || '',
+        orangLuarCount: Math.max(0, parseInt(first._orang_luar_count || 0, 10) || 0)
     };
 }
 window.getTripMetaInfo = getTripMetaInfo;
+
+function getTripEffectiveDivisor(tr) {
+    let meta = getTripMetaInfo(tr);
+    let nKru = getTripKruIds(tr).length;
+    let extra = meta.isBongkarMasuk ? (meta.orangLuarCount || 0) : 0;
+    return Math.max(1, nKru + extra);
+}
+window.getTripEffectiveDivisor = getTripEffectiveDivisor;
+
+// Tarif upah bongkar muat: Khusus Gudang PM mulai 2027-01-01 = Rp 25/kg; Des 2026 & gudang lain (SPN/RPH) tetap Rp 30/kg
+function getTarifBongkarMasukPerKg(cabang, tanggal) {
+    let cab = String(cabang || 'PM').trim().toUpperCase().replace('/', '');
+    let tgl = String(tanggal || '').slice(0, 10);
+    if (cab === 'PM' && tgl >= '2027-01-01') return 25;
+    return 30;
+}
+window.getTarifBongkarMasukPerKg = getTarifBongkarMasukPerKg;
+
+// Format ringkas jenis pakan tanpa duplikasi tonase jika hanya 1 jenis pakan
+function formatPakanSummaryClean(manifestItems) {
+    let items = (Array.isArray(manifestItems) ? manifestItems : []).filter(m => m && m.pakan);
+    if (items.length === 0) return '';
+    if (items.length === 1) return String(items[0].pakan).trim();
+    let nf = new Intl.NumberFormat('id-ID');
+    return items.map(m => `${m.pakan} (${nf.format(parseFloat(m.qty) || 0)} Kg)`).join(', ');
+}
+window.formatPakanSummaryClean = formatPakanSummaryClean;
 
 function getTripKruIds(tr) {
     if (!tr || tr.armada === KLAIM_KRU_ARMADA_SENTINEL) return [];
@@ -841,15 +869,18 @@ async function loadDriverMonthlyStats(mode = currentStatBulanMode) {
         let totalKm = 0;
         let totalKgMuat = 0;     // Barang Keluar (Penjualan, Ambil Mandiri PM, Mutasi)
         let totalKgBongkar = 0;  // Barang Masuk (Bongkar Masuk Supplier)
+        let totalEstBongkarRp = 0;
 
         myMonthlyTrips.forEach(tr => {
             let meta = getTripMetaInfo(tr);
             let kg = parseFloat(tr.total_kg) || 0;
-            let nKru = Math.max(1, getTripKruIds(tr).length);
-            let porsiKg = Math.round(kg / nKru);
+            let nDiv = getTripEffectiveDivisor(tr);
+            let porsiKg = Math.round(kg / nDiv);
 
             if (meta.isBongkarMasuk) {
                 totalKgBongkar += porsiKg;
+                let tarifBm = getTarifBongkarMasukPerKg(meta.cabang, tr.tanggal);
+                totalEstBongkarRp += Math.floor((kg * tarifBm) / nDiv);
             } else {
                 totalKgMuat += porsiKg;
                 let isMandiri = (tr.armada === 'Ambil Mandiri' || String(tr.armada || '').toLowerCase().includes('ambil'));
@@ -894,6 +925,8 @@ async function loadDriverMonthlyStats(mode = currentStatBulanMode) {
         if (elKm) elKm.innerText = `${nf.format(totalKm)} Km`;
         if (elMuat) elMuat.innerText = `${nf.format(totalKgMuat)} Kg`;
         if (elBongkar) elBongkar.innerText = `${nf.format(totalKgBongkar)} Kg`;
+        let elBongkarEst = document.getElementById('driver-stat-bongkar-est');
+        if (elBongkarEst) elBongkarEst.innerText = totalEstBongkarRp > 0 ? `Est. ~Rp ${nf.format(totalEstBongkarRp)} (Tunai)` : 'Est. Rp 0';
         if (elKg) elKg.innerText = `${nf.format(totalKgMuat + totalKgBongkar)} Kg`;
     } catch (err) {
         console.warn("Gagal memuat statistik bulanan kru:", err);
@@ -984,6 +1017,8 @@ function groupTripsIntoDOs(tripsList) {
                 armadas: [],
                 relasiList: [],
                 itemsSummary: [],
+                manifestAll: [],
+                orangLuarCount: meta.orangLuarCount || 0,
                 totalKg: 0,
                 waktuBerangkat: tr.waktu_berangkat || null,
                 waktuSelesai: tr.waktu_selesai || null,
@@ -1000,7 +1035,10 @@ function groupTripsIntoDOs(tripsList) {
         if (tr.armada && !g.armadas.includes(tr.armada)) g.armadas.push(tr.armada);
         relList.forEach(r => { if (!g.relasiList.includes(r)) g.relasiList.push(r); });
         manifest.forEach(m => {
-            if (m.pakan) g.itemsSummary.push(`${m.pakan} (${m.qty || 0} Kg)`);
+            if (m.pakan) {
+                g.itemsSummary.push(`${m.pakan} (${m.qty || 0} Kg)`);
+                g.manifestAll.push(m);
+            }
         });
         g.totalKg += (parseFloat(tr.total_kg) || 0);
         if (!g.waktuBerangkat && tr.waktu_berangkat) g.waktuBerangkat = tr.waktu_berangkat;
@@ -1015,6 +1053,7 @@ function groupTripsIntoDOs(tripsList) {
         if (g.relasiList.length === 0) g.relasiList = ['Konsumen'];
         g.relasiText = g.relasiList.join(' + ');
         g.armadaText = g.armadas.map(formatArmadaShortLabel).join(' + ');
+        g.pakanSummary = formatPakanSummaryClean(g.manifestAll);
         g.tarifPerKg = (g.isMutasi || g.isBongkarMasuk) ? 0 : getTarifSharingKruPerKg(g.tanggal);
         g.poolRp = (g.isMutasi || g.isBongkarMasuk) ? 0 : Math.round(g.totalKg * g.tarifPerKg);
         if (!g.alamat && g.relasiList[0] && window.tripState?.cachedRelasiMap?.[g.relasiList[0]]?.alamat) {
@@ -1482,8 +1521,14 @@ function renderCompletedTodayBox(container, completedGroups) {
         </div>
         ${completedGroups.map(g => {
             let nKru = g.kruIds.length;
+            let extraOL = g.isBongkarMasuk ? (g.orangLuarCount || 0) : 0;
+            let nDiv = Math.max(1, nKru + extraOL);
             let perOrang = nKru > 0 ? Math.floor(g.poolRp / nKru) : 0;
-            let kruNames = nKru > 0 ? g.kruIds.map(id => userDict[id] || `Kru #${id}`).join(', ') : (g.tanpaKru ? 'Konsumen Muat Sendiri (Rp 0)' : '-');
+            let tarifBm = g.isBongkarMasuk ? getTarifBongkarMasukPerKg(g.cabang, g.tanggal) : 0;
+            let estBongkarPerOrg = g.isBongkarMasuk ? Math.floor((g.totalKg * tarifBm) / nDiv) : 0;
+            let kruNames = nKru > 0
+                ? g.kruIds.map(id => userDict[id] || `Kru #${id}`).join(', ') + (extraOL > 0 ? ` (+${extraOL} luar)` : '')
+                : (g.tanpaKru ? 'Konsumen Muat Sendiri (Rp 0)' : '-');
             let jamRange = (g.waktuBerangkat || g.waktuSelesai)
                 ? `${formatJamWibSafe(g.waktuBerangkat)} → ${formatJamWibSafe(g.waktuSelesai)}`
                 : '';
@@ -1494,10 +1539,11 @@ function renderCompletedTodayBox(container, completedGroups) {
                         <div style="display:flex; align-items:center; gap:4px;">
                             ${getCabangBadgeHtml(g.cabang)}
                             <span style="background:${g.isBongkarMasuk ? '#ccfbf1' : (g.isMutasi ? '#f3e8ff' : '#dcfce7')}; color:${g.isBongkarMasuk ? '#0f766e' : (g.isMutasi ? '#7e22ce' : '#15803d')}; font-size:10px; font-weight:800; padding:2px 6px; border-radius:6px;">
-                                ${g.isBongkarMasuk ? 'Bongkar (Catatan)' : (g.isMutasi ? 'Mutasi (Rp 0)' : (nKru > 0 ? `+Rp ${nf.format(perOrang)}/org` : 'Rp 0'))}
+                                ${g.isBongkarMasuk ? `Est. ~Rp ${nf.format(estBongkarPerOrg)}/org (Cair)` : (g.isMutasi ? 'Mutasi (Rp 0)' : (nKru > 0 ? `+Rp ${nf.format(perOrang)}/org` : 'Rp 0'))}
                             </span>
                         </div>
                     </div>
+                    ${g.pakanSummary ? `<div style="font-size:10.5px; color:#334155; font-weight:600; margin-top:3px;">${g.pakanSummary}</div>` : ''}
                     <div style="color:#475569; margin-top:4px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                         <span style="display:inline-flex; align-items:center; gap:3px;"><span class="material-symbols-outlined" style="font-size:13px; color:#64748b;">local_shipping</span>${g.armadaText}</span>
                         ${jamRange ? `<span style="display:inline-flex; align-items:center; gap:3px;"><span class="material-symbols-outlined" style="font-size:13px; color:#0f766e;">schedule</span>${jamRange}</span>` : ''}
@@ -1563,21 +1609,38 @@ async function bukaModalPilihKruDO(config) {
         else subEl.innerText = 'Centang semua kru yang terlibat (sopir, kernek, anak kandang — bebas jumlah)';
     }
     if (sumEl) {
-        let isNonWallet = (config.mode === 'mutasi' || config.mode === 'mutasi_form' || config.mode === 'bongkar_masuk');
+        let isMutasiMode = (config.mode === 'mutasi' || config.mode === 'mutasi_form' || Boolean(config.isMutasi));
+        let isBongkarMode = (config.mode === 'bongkar_masuk' || Boolean(config.isBongkarMasuk));
+        let totalKgNum = parseFloat(config.totalKg) || 0;
+        let tarifBm = isBongkarMode ? getTarifBongkarMasukPerKg(config.cabang, config.tanggal) : 0;
+        let totalUpahBm = isBongkarMode ? Math.round(totalKgNum * tarifBm) : 0;
         sumEl.innerHTML = `
             <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
                 <b style="font-size:13px; color:#0f172a;">${config.relasiText}</b>
                 ${getCabangBadgeHtml(config.cabang)}
             </div>
+            ${config.pakanSummary ? `<div style="font-size:10.5px; color:#0f766e; font-weight:700; margin-bottom:4px;">${config.pakanSummary}</div>` : ''}
             <div style="color:#475569; font-size:11px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                 <span style="display:inline-flex; align-items:center; gap:3px;"><span class="material-symbols-outlined" style="font-size:14px;">local_shipping</span><b>${config.armadaText}</b></span>
-                <span style="display:inline-flex; align-items:center; gap:3px;"><span class="material-symbols-outlined" style="font-size:14px;">scale</span><b>${nf.format(config.totalKg)} Kg</b></span>
-                ${isNonWallet
-                    ? `<span style="color:#64748b; font-weight:700;">${(config.mode === 'mutasi' || config.mode === 'mutasi_form') ? 'Mutasi (Non-Insentif Rp 0)' : 'Bongkar Masuk (Non-Dompet)'}</span>`
-                    : `<span>Pool: <b style="color:#15803d;">Rp ${nf.format(poolRp)}</b> (@ Rp ${tarif}/kg)</span>`
+                ${isBongkarMode
+                    ? `<span style="display:inline-flex; align-items:center; gap:3px;"><span class="material-symbols-outlined" style="font-size:14px;">scale</span><b>${nf.format(totalKgNum)} Kg</b> × Rp ${tarifBm}/kg = <b style="color:#0f766e;">Rp ${nf.format(totalUpahBm)}</b></span>`
+                    : `<span style="display:inline-flex; align-items:center; gap:3px;"><span class="material-symbols-outlined" style="font-size:14px;">scale</span><b>${nf.format(totalKgNum)} Kg</b></span>${isMutasiMode
+                        ? `<span style="color:#7e22ce; font-weight:700;">Mutasi (Non-Insentif Rp 0)</span>`
+                        : `<span>Pool: <b style="color:#15803d;">Rp ${nf.format(poolRp)}</b> (@ Rp ${tarif}/kg)</span>`}`
                 }
             </div>
         `;
+    }
+    let olWrap = document.getElementById('modal-kru-do-orang-luar-wrap');
+    let olVal = document.getElementById('modal-kru-do-orang-luar-val');
+    if (olWrap) {
+        let showOL = (config.mode === 'bongkar_masuk' || Boolean(config.isBongkarMasuk));
+        if (showOL) {
+            olWrap.classList.remove('hidden');
+            if (olVal) olVal.innerText = String(Math.max(0, parseInt(config.orangLuarCount || 0, 10) || 0));
+        } else {
+            olWrap.classList.add('hidden');
+        }
     }
     if (auditEl) {
         auditEl.innerHTML = `<span style="display:inline-flex; align-items:center; gap:4px;"><span class="material-symbols-outlined" style="font-size:13px;">verified_user</span>Akan tercatat di sistem: <b>Ditetapkan oleh ${activeUser || 'Petugas'}</b></span>`;
@@ -1627,14 +1690,38 @@ function renderModalPilihKruChipsAndCalc() {
 
     let nf = new Intl.NumberFormat('id-ID');
     let n = selSet.size;
-    if (cfg.mode === 'mutasi' || cfg.mode === 'mutasi_form') {
-        if (perOrgEl) perOrgEl.innerText = `Rp 0 (Mutasi)`;
-        if (subCalcEl) subCalcEl.innerText = n > 0 ? `${n} kru tercatat untuk penyeimbang beban rit mutasi` : `Opsional — klik Lanjutkan jika tanpa catatan kru`;
-    } else if (cfg.mode === 'bongkar_masuk') {
-        let porsiKg = n > 0 ? Math.round((parseFloat(cfg.totalKg) || 0) / n) : 0;
-        if (perOrgEl) perOrgEl.innerText = n > 0 ? `${nf.format(porsiKg)} Kg / org` : `0 Kg / org`;
-        if (subCalcEl) subCalcEl.innerText = n > 0 ? `Catatan bongkar (${n} kru) — upah langsung cair hari itu, tidak masuk dompet` : `Pilih minimal 1 kru yang ikut bongkar`;
+    let isMutasiMode = (cfg.mode === 'mutasi' || cfg.mode === 'mutasi_form' || Boolean(cfg.isMutasi));
+    let isBongkarMode = (cfg.mode === 'bongkar_masuk' || Boolean(cfg.isBongkarMasuk));
+    let calcBox = document.getElementById('modal-kru-do-calc-box');
+    let calcLabel = document.getElementById('modal-kru-do-calc-label');
+
+    if (isMutasiMode) {
+        if (calcBox) { calcBox.style.background = '#faf5ff'; calcBox.style.borderColor = '#d8b4fe'; }
+        if (calcLabel) { calcLabel.innerText = 'Catatan Beban Rit Mutasi'; calcLabel.style.color = '#6b21a8'; }
+        if (perOrgEl) { perOrgEl.innerText = `Rp 0 (Mutasi)`; perOrgEl.style.color = '#7e22ce'; }
+        if (subCalcEl) { subCalcEl.innerText = n > 0 ? `${n} kru tercatat untuk penyeimbang beban rit mutasi` : `Opsional — klik Simpan jika tanpa catatan kru`; subCalcEl.style.color = '#6b21a8'; }
+    } else if (isBongkarMode) {
+        let extraOL = Math.max(0, parseInt(cfg.orangLuarCount || 0, 10) || 0);
+        let totalOrg = n + extraOL;
+        let totalKgNum = parseFloat(cfg.totalKg) || 0;
+        let tarifBm = getTarifBongkarMasukPerKg(cfg.cabang, cfg.tanggal);
+        let totalUpahBm = Math.round(totalKgNum * tarifBm);
+        let porsiKg = totalOrg > 0 ? Math.round(totalKgNum / totalOrg) : 0;
+        let estRpOrg = totalOrg > 0 ? Math.floor(totalUpahBm / totalOrg) : 0;
+        if (calcBox) { calcBox.style.background = '#f0fdfa'; calcBox.style.borderColor = '#99f6e4'; }
+        if (calcLabel) { calcLabel.innerText = 'Estimasi Upah & Porsi Bongkar per Orang'; calcLabel.style.color = '#115e59'; }
+        if (perOrgEl) { perOrgEl.innerText = totalOrg > 0 ? `Est. ~Rp ${nf.format(estRpOrg)} / org` : `Rp 0 / org`; perOrgEl.style.color = '#0f766e'; }
+        if (subCalcEl) {
+            subCalcEl.innerText = n > 0
+                ? `${nf.format(porsiKg)} Kg/org • Rp ${nf.format(totalUpahBm)} ÷ ${n} kru${extraOL > 0 ? ` + ${extraOL} luar` : ''} • Cair tunai harian`
+                : `Pilih minimal 1 kru yang ikut bongkar`;
+            subCalcEl.style.color = '#0f766e';
+        }
     } else {
+        if (calcBox) { calcBox.style.background = '#f0fdf4'; calcBox.style.borderColor = '#86efac'; }
+        if (calcLabel) { calcLabel.innerText = 'Estimasi Komisi Bersih per Orang'; calcLabel.style.color = '#166534'; }
+        if (perOrgEl) perOrgEl.style.color = '#15803d';
+        if (subCalcEl) subCalcEl.style.color = '#15803d';
         let tarif = getTarifSharingKruPerKg(cfg.tanggal);
         let poolRp = Math.round((parseFloat(cfg.totalKg) || 0) * tarif);
         if (n > 0) {
@@ -1656,6 +1743,18 @@ function togglePilihKruChipModal(userId) {
     else cfg.selectedKruIds.add(uid);
     renderModalPilihKruChipsAndCalc();
 }
+
+function ubahOrangLuarModalKru(delta) {
+    let cfg = window._portalKruState.modalConfig;
+    if (!cfg) return;
+    let cur = Math.max(0, parseInt(cfg.orangLuarCount || 0, 10) || 0);
+    cur = Math.max(0, Math.min(20, cur + delta));
+    cfg.orangLuarCount = cur;
+    let el = document.getElementById('modal-kru-do-orang-luar-val');
+    if (el) el.innerText = String(cur);
+    renderModalPilihKruChipsAndCalc();
+}
+window.ubahOrangLuarModalKru = ubahOrangLuarModalKru;
 
 function resetPilihanKruModalDO() {
     let cfg = window._portalKruState.modalConfig;
@@ -1830,15 +1929,19 @@ async function simpanPilihanKruModalDO() {
                 : null;
 
             for (let tr of cfg.trips) {
+                let extraMetaPatch = {
+                    cabang: getTripMetaInfo(tr).cabang,
+                    _tanpa_kru: (kruIds.length === 0)
+                };
+                if (cfg.isBongkarMasuk || cfg.mode === 'bongkar_masuk') {
+                    extraMetaPatch._orang_luar_count = Math.max(0, parseInt(cfg.orangLuarCount || 0, 10) || 0);
+                }
                 let updatedManifest = applyKruMetaToManifest(
                     parseManifestSafe(tr),
                     kruIds,
                     penentu,
                     nowIso,
-                    {
-                        cabang: getTripMetaInfo(tr).cabang,
-                        _tanpa_kru: (kruIds.length === 0)
-                    }
+                    extraMetaPatch
                 );
 
                 let patchBody = {
@@ -2555,8 +2658,12 @@ async function loadDompetDriver(filterMode = currentDompetFilter) {
             let isBantuMuat = (isMandiri || isTruk);
             let relNames = [...new Set(manifest.map(m => m.relasi).filter(Boolean))];
             let rNama = relNames.join(' + ') || tr.catatan || (isBongkarMasuk ? 'Bongkar Barang Masuk' : 'Pengantaran');
+            let pakanSummaryStr = formatPakanSummaryClean(manifest);
             let trKg = parseFloat(tr.total_kg) || 0;
             let nKruTrip = Math.max(1, getTripKruIds(tr).length);
+            let extraOL = isBongkarMasuk ? (meta.orangLuarCount || 0) : 0;
+            let nDivTrip = Math.max(1, nKruTrip + extraOL);
+            let estBongkarSaya = isBongkarMasuk ? Math.floor((trKg * getTarifBongkarMasukPerKg(meta.cabang, tr.tanggal)) / nDivTrip) : 0;
 
             let upahSaya = 0, tarif = 0, nKru = nKruTrip;
             if (!isBongkarMasuk) {
@@ -2590,13 +2697,14 @@ async function loadDompetDriver(filterMode = currentDompetFilter) {
                             <div style="font-size:12.5px; font-weight:800; color:#1e293b; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
                                 ${rNama}
                             </div>
+                            ${pakanSummaryStr ? `<div style="font-size:10.5px; color:#0f766e; font-weight:700; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${pakanSummaryStr}</div>` : ''}
                             <div style="font-size:10.5px; color:#64748b; margin-top:2px; display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
                                 <span>${tglDisplay}${(!isBongkarMasuk && jamRange) ? ` • ${jamRange}` : ''}</span>
                                 <span>•</span>
                                 <span style="font-weight:700; color:#475569;">${nf.format(trKg)} Kg</span>
                                 ${getCabangBadgeHtml(meta.cabang)}
                                 ${isBongkarMasuk
-                                    ? `<span style="background:#ccfbf1; color:#0f766e; font-size:9.5px; font-weight:800; padding:1px 5px; border-radius:4px;">Bongkar Masuk • ${nKru} kru</span>`
+                                    ? `<span style="background:#ccfbf1; color:#0f766e; font-size:9.5px; font-weight:800; padding:1px 5px; border-radius:4px;">Bongkar Masuk • ${nKru} kru${extraOL > 0 ? ` + ${extraOL} luar` : ''}</span>`
                                     : `<span style="font-size:9.5px; color:#0f766e; font-weight:700;">@${tarif}/kg • ÷${nKru}</span>`
                                 }
                             </div>
@@ -2605,10 +2713,10 @@ async function loadDompetDriver(filterMode = currentDompetFilter) {
                     <div style="text-align:right; flex-shrink:0; display:flex; align-items:center; gap:5px;">
                         <div>
                             ${isBongkarMasuk
-                                ? `<div style="font-size:12px; font-weight:900; color:#0f766e;">Sudah Cair</div>`
+                                ? `<div style="font-size:12px; font-weight:900; color:#0f766e;">Est. ~Rp ${nf.format(estBongkarSaya)}</div>`
                                 : `<div style="font-size:13.5px; font-weight:900; color:#15803d;">+Rp ${nf.format(upahSaya)}</div>`
                             }
-                            <div style="font-size:9.5px; font-weight:700; color:#64748b; margin-top:2px;">${meta.kruSetBy ? `Oleh: ${meta.kruSetBy}` : (isBongkarMasuk ? 'Tunai Harian' : 'Masuk Tabungan')}</div>
+                            <div style="font-size:9.5px; font-weight:700; color:#64748b; margin-top:2px;">${isBongkarMasuk ? 'Sudah Cair (Tunai)' : (meta.kruSetBy ? `Oleh: ${meta.kruSetBy}` : 'Masuk Tabungan')}</div>
                         </div>
                         <span class="material-symbols-outlined" style="font-size:16px; color:#94a3b8;">chevron_right</span>
                     </div>
@@ -2720,10 +2828,14 @@ function bukaModalRincianMutasiDriver(tripId) {
     let kruIds = getTripKruIds(tr);
     let kruNames = kruIds.map(id => userDict[id] || `Kru #${id}`);
     let nKru = Math.max(1, kruIds.length);
-    let kruText = kruNames.join(', ') || '-';
+    let extraOL = meta.isBongkarMasuk ? (meta.orangLuarCount || 0) : 0;
+    let nDiv = Math.max(1, nKru + extraOL);
+    let kruText = (kruNames.join(', ') || '-') + (extraOL > 0 ? ` (+${extraOL} Orang Luar)` : '');
 
+    let tarifBmModal = meta.isBongkarMasuk ? getTarifBongkarMasukPerKg(meta.cabang, tr.tanggal) : 0;
+    let estBongkarModal = meta.isBongkarMasuk ? Math.floor((trKg * tarifBmModal) / nDiv) : 0;
     let { upah: upahSaya, porsiKg, tarif } = meta.isBongkarMasuk
-        ? { upah: 0, porsiKg: Math.round(trKg / nKru), tarif: 0 }
+        ? { upah: estBongkarModal, porsiKg: Math.round(trKg / nDiv), tarif: tarifBmModal }
         : hitungUpahSayaDiTrip(tr, meUser.id);
 
     let tglDisplay = tr.tanggal ? tr.tanggal.split('-').reverse().join('/') : '-';
@@ -2732,7 +2844,7 @@ function bukaModalRincianMutasiDriver(tripId) {
         : '-';
 
     let elNom = document.getElementById('mutasi-modal-nominal');
-    if (elNom) elNom.innerText = meta.isBongkarMasuk ? 'Sudah Cair' : `+Rp ${nf.format(upahSaya)}`;
+    if (elNom) elNom.innerText = meta.isBongkarMasuk ? `Est. ~Rp ${nf.format(estBongkarModal)}` : `+Rp ${nf.format(upahSaya)}`;
 
     let badgeEl = document.getElementById('mutasi-modal-status-badge');
     if (badgeEl) {
@@ -2740,7 +2852,7 @@ function bukaModalRincianMutasiDriver(tripId) {
             badgeEl.style.background = '#ccfbf1';
             badgeEl.style.color = '#0f766e';
             badgeEl.style.border = '1px solid #99f6e4';
-            badgeEl.innerHTML = '<span class="material-symbols-outlined" style="font-size:13px;">check_circle</span> Bongkar Barang Masuk (Sudah Cair Harian)';
+            badgeEl.innerHTML = '<span class="material-symbols-outlined" style="font-size:13px;">check_circle</span> Estimasi Bongkar Masuk (Sudah Cair Tunai Harian)';
         } else {
             badgeEl.style.background = '#dcfce7';
             badgeEl.style.color = '#15803d';
@@ -2758,17 +2870,18 @@ function bukaModalRincianMutasiDriver(tripId) {
     let elAkt = document.getElementById('mutasi-modal-aktivitas');
     if (elAkt) elAkt.innerText = meta.isBongkarMasuk ? 'Bongkar Barang Masuk (Catatan)' : (isMandiri ? 'Bantu Muat (Ambil Mandiri PM)' : `Antar (${formatArmadaShortLabel(tr.armada)})`);
     let elRel = document.getElementById('mutasi-modal-relasi');
-    if (elRel) elRel.innerText = rNama;
+    let pakanModalStr = formatPakanSummaryClean(manifest);
+    if (elRel) elRel.innerText = pakanModalStr ? `${rNama} — ${pakanModalStr}` : rNama;
     let elKg = document.getElementById('mutasi-modal-total-kg');
     if (elKg) elKg.innerText = `${nf.format(trKg)} Kg`;
     let elKru = document.getElementById('mutasi-modal-kru');
-    if (elKru) elKru.innerText = `${kruText} (${nKru} Org)`;
+    if (elKru) elKru.innerText = `${kruText} (${nDiv} Org)`;
     let elPenentu = document.getElementById('mutasi-modal-penentu');
     if (elPenentu) elPenentu.innerText = meta.kruSetBy ? `${meta.kruSetBy}${meta.kruSetAt ? ` (${formatJamWibSafe(meta.kruSetAt)})` : ''}` : 'Otomatis';
     let elPorsi = document.getElementById('mutasi-modal-porsi-kg');
-    if (elPorsi) elPorsi.innerText = `${nf.format(porsiKg)} Kg (Bagi rata ${nKru} kru)`;
+    if (elPorsi) elPorsi.innerText = `${nf.format(porsiKg)} Kg (Bagi rata ${nDiv} org)`;
     let elTarif = document.getElementById('mutasi-modal-tarif');
-    if (elTarif) elTarif.innerText = meta.isBongkarMasuk ? 'Borongan Bongkar — Langsung Cair Hari Itu' : `Rp ${tarif} / Kg (Dibagi ${nKru})`;
+    if (elTarif) elTarif.innerText = meta.isBongkarMasuk ? `Rp ${tarifBmModal} / Kg (Dibagi ${nDiv} org • Sudah Cair)` : `Rp ${tarif} / Kg (Dibagi ${nKru})`;
     let elJarak = document.getElementById('mutasi-modal-jarak');
     if (elJarak) elJarak.innerText = `${tr.jarak_tempuh_km || 0} Km`;
     let elCat = document.getElementById('mutasi-modal-catatan');
@@ -4698,7 +4811,8 @@ async function renderRekapPayrollAdmin(filterMode = currentAdminPayrollFilter) {
         let meta = getTripMetaInfo(tr);
         let kruIds = getTripKruIds(tr);
         if (kruIds.length === 0) return;
-        let porsiKg = Math.round((parseFloat(tr.total_kg) || 0) / kruIds.length);
+        let nDiv = getTripEffectiveDivisor(tr);
+        let porsiKg = Math.round((parseFloat(tr.total_kg) || 0) / nDiv);
         if (meta.isMutasi) {
             kruIds.forEach(uid => { mutasiRitMap[uid] = (mutasiRitMap[uid] || 0) + 1; });
         } else if (meta.isBongkarMasuk) {
@@ -4841,12 +4955,14 @@ async function renderRekapPayrollAdmin(filterMode = currentAdminPayrollFilter) {
                 let manifest = parseManifestSafe(tr);
                 let relList = [...new Set(manifest.map(m => m.relasi).filter(Boolean))];
                 let relText = relList.join(' + ') || tr.catatan || 'Konsumen';
+                let pakanAuditStr = manifest.filter(m => m && m.pakan).map(m => `${m.pakan} (${nf.format(parseFloat(m.qty) || 0)} Kg)`).join(', ');
                 let kg = parseFloat(tr.total_kg) || 0;
                 let tarif = (meta.isMutasi || meta.isBongkarMasuk) ? 0 : getTarifSharingKruPerKg(tr.tanggal);
                 let kruIds = getTripKruIds(tr);
+                let extraOLAdmin = meta.isBongkarMasuk ? (meta.orangLuarCount || 0) : 0;
                 let poolRp = (meta.tanpaKru || meta.isMutasi || meta.isBongkarMasuk) ? 0 : Math.round(kg * tarif);
                 let kruNames = kruIds.length > 0
-                    ? kruIds.map(id => userDict[id] || `Kru #${id}`).join(', ')
+                    ? kruIds.map(id => userDict[id] || `Kru #${id}`).join(', ') + (extraOLAdmin > 0 ? ` <span style="color:#0f766e; font-weight:800;">(+${extraOLAdmin} luar)</span>` : '')
                     : (meta.tanpaKru ? '<span style="color:#94a3b8;">Tanpa Kru (Rp 0)</span>' : '<span style="color:#d97706; font-weight:700;">Belum pilih kru</span>');
                 let penentuHtml = meta.kruSetBy
                     ? `<div style="font-size:9.5px; color:#64748b;">Oleh: <b>${meta.kruSetBy}</b>${meta.kruSetAt ? ` (${formatJamWibSafe(meta.kruSetAt)})` : ''}</div>`
@@ -4889,7 +5005,10 @@ async function renderRekapPayrollAdmin(filterMode = currentAdminPayrollFilter) {
                         <td style="padding:8px; font-weight:700; color:#1e293b; white-space:nowrap;">${tr.tanggal || '-'}${jamStr}</td>
                         <td style="padding:8px;">${getCabangBadgeHtml(meta.cabang)}${tipeTag}</td>
                         <td style="padding:8px; font-weight:700; color:#334155;">${formatArmadaShortLabel(tr.armada)}</td>
-                        <td style="padding:8px; font-weight:800; color:#1e3a8a;">${relText}</td>
+                        <td style="padding:8px; font-weight:800; color:#1e3a8a;">
+                            ${relText}
+                            ${pakanAuditStr ? `<div style="font-size:10px; font-weight:600; color:#475569; margin-top:2px;">${pakanAuditStr}</div>` : ''}
+                        </td>
                         <td style="padding:8px; text-align:right; font-weight:800; color:#15803d; white-space:nowrap;">${nf.format(kg)} Kg</td>
                         <td style="padding:8px; text-align:right; font-weight:800; color:#0f172a; white-space:nowrap;">
                             ${meta.isBongkarMasuk ? '<span style="color:#0f766e;">Langsung Cair</span>' : (meta.isMutasi ? '<span style="color:#7e22ce;">Rp 0 (Mutasi)</span>' : `Rp ${nf.format(poolRp)}<div style="font-size:9.5px; color:#64748b; font-weight:600;">@${tarif}/kg${kruIds.length > 0 ? ` ÷${kruIds.length}` : ''}</div>`)}
@@ -5031,7 +5150,8 @@ async function renderAdminRankingKinerjaKru() {
 
         let kg = parseFloat(tr.total_kg) || 0;
         let nKru = kruIds.length;
-        let porsiKg = Math.round(kg / nKru);
+        let nDiv = getTripEffectiveDivisor(tr);
+        let porsiKg = Math.round(kg / nDiv);
         let isMandiri = (tr.armada === 'Ambil Mandiri' || String(tr.armada || '').toLowerCase().includes('ambil'));
 
         if (meta.isBongkarMasuk) {
@@ -5539,9 +5659,14 @@ function bukaEditKruAdmin(tripId) {
     let manifest = parseManifestSafe(tr);
     let relList = [...new Set(manifest.map(m => m.relasi).filter(Boolean))];
     let relText = relList.join(' + ') || tr.catatan || 'Konsumen';
+    let pakanSummary = formatPakanSummaryClean(manifest);
 
     bukaModalPilihKruDO({
         mode: 'edit',
+        isBongkarMasuk: meta.isBongkarMasuk,
+        isMutasi: meta.isMutasi,
+        orangLuarCount: meta.orangLuarCount || 0,
+        pakanSummary: pakanSummary,
         tripIds: [tr.id],
         trips: [tr],
         relasiText: relText,
@@ -9353,6 +9478,9 @@ function toggleKruBongkarMasukChip(uid) {
 
 function resetKruBongkarMasukSelection() {
     window._selectedKruBongkarIds.clear();
+    window._orangLuarBongkarCount = 0;
+    let elOL = document.getElementById('val-orang-luar-bongkar');
+    if (elOL) elOL.innerText = '0';
     renderKruBongkarMasukChips();
 }
 
