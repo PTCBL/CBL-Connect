@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pakan-cbl-v102';
+const CACHE_NAME = 'pakan-cbl-v104';
 const urlsToCache = [
   './',
   './index.html',
@@ -39,9 +39,22 @@ self.addEventListener('message', event => {
   }
 });
 
-// Strategi: Jaringan Utama, Offline sebagai Cadangan (Network First)
+// Strategi: Jaringan Utama, Offline sebagai Cadangan (Network First + ignoreSearch agar ?v= tetap cocok di cache)
 self.addEventListener('fetch', event => {
+  if (event.request.method !== 'GET') return;
   event.respondWith(
-    fetch(event.request).catch(() => caches.match(event.request))
+    fetch(event.request)
+      .then(networkRes => {
+        if (networkRes && networkRes.ok && event.request.url.startsWith(self.location.origin)) {
+          const clone = networkRes.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone)).catch(() => {});
+        }
+        return networkRes;
+      })
+      .catch(async () => {
+        const cached = await caches.match(event.request, { ignoreSearch: true });
+        if (cached) return cached;
+        return new Response('', { status: 503, statusText: 'Offline' });
+      })
   );
 });

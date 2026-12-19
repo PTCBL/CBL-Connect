@@ -142,8 +142,9 @@ function getEligibleKruUsersList() {
     return users.filter(u => {
         if (!u || !u.id || !u.nama) return false;
         let r = String(u.role || '').trim().toLowerCase();
-        // Kecualikan akun admin kantor / jurnal murni
+        // Kecualikan akun admin kantor / jurnal murni & karyawan nonaktif / resign
         if (r === 'admin' || r === 'admin jurnal') return false;
+        if (r.includes('nonaktif') || r.includes('resign')) return false;
         return true;
     }).sort((a, b) => {
         let rank = (u) => {
@@ -703,7 +704,8 @@ async function initDriverPortal() {
         elBadge.innerText = roleDisplay;
     }
 
-    // Khusus Sopir yang punya akses Log Armada & Catat Bensin
+    // Khusus Sopir yang punya akses Log Armada & Dropdown Armada Bertugas.
+    // Tombol Laporan Bensin TETAP terbuka untuk semua kru (Opsi 1: siap untuk supir backup / beli bensin).
     let navArmada = document.getElementById('nav-driver-armada');
     let btnArmadaTop = document.getElementById('btn-driver-log-armada-top');
     let armadaInfoBox = document.getElementById('driver-armada-info-box');
@@ -713,14 +715,25 @@ async function initDriverPortal() {
     if (navArmada) navArmada.classList.toggle('hidden', !isSopirRole);
     if (btnArmadaTop) btnArmadaTop.classList.toggle('hidden', !isSopirRole);
     if (armadaInfoBox) armadaInfoBox.style.display = isSopirRole ? 'flex' : 'none';
-    if (quickOpsRow) quickOpsRow.style.display = isSopirRole ? 'flex' : 'none';
-    if (btnBensinDompet) btnBensinDompet.style.display = isSopirRole ? 'flex' : 'none';
+    if (quickOpsRow) quickOpsRow.style.display = 'flex';
+    if (btnBensinDompet) btnBensinDompet.style.display = 'flex';
 
-    // Default Armada awal (bisa diganti sesuai kebutuhan di Log Armada; tidak mengikat sopir ke nopol)
+    // Default suggest armada awal (bebas diubah lewat dropdown & tersimpan per akun di perangkat ini)
     let myNameLower = (activeUser || '').toLowerCase();
-    if (myNameLower.includes('adi')) window.tripState.currentArmada = 'D 8142 UK';
-    else if (myNameLower.includes('agus')) window.tripState.currentArmada = 'D 8749 UA';
-    else window.tripState.currentArmada = 'D 8707 UE';
+    let defaultSuggestArmada = 'D 8707 UE';
+    if (myNameLower.includes('ali') || myNameLower.includes('adi')) defaultSuggestArmada = 'D 8142 UK';
+    else if (myNameLower.includes('agus')) defaultSuggestArmada = 'D 8749 UA';
+    else if (myNameLower.includes('hilman')) defaultSuggestArmada = 'D 8707 UE';
+
+    let savedArmKey = `cbl_driver_armada_${String(activeUser || 'kru').toLowerCase().replace(/\s+/g, '_')}`;
+    let savedArmVal = '';
+    try { savedArmVal = localStorage.getItem(savedArmKey) || ''; } catch (e) {}
+    window.tripState.currentArmada = ['D 8707 UE', 'D 8142 UK', 'D 8749 UA'].includes(savedArmVal)
+        ? savedArmVal
+        : defaultSuggestArmada;
+
+    let elArmadaSel = document.getElementById('driver-portal-armada-select');
+    if (elArmadaSel) elArmadaSel.value = window.tripState.currentArmada;
 
     let elArmadaName = document.getElementById('driver-portal-armada-name');
     let elArmadaTag = document.getElementById('driver-portal-armada-tag');
@@ -750,6 +763,22 @@ async function initDriverPortal() {
                 refreshAntreanDriver(true);
             }
         }, 15000);
+    }
+}
+
+function gantiArmadaAktifDriver(armadaPlat) {
+    if (!armadaPlat) return;
+    window.tripState.currentArmada = armadaPlat;
+    try {
+        let savedArmKey = `cbl_driver_armada_${String(activeUser || 'kru').toLowerCase().replace(/\s+/g, '_')}`;
+        localStorage.setItem(savedArmKey, armadaPlat);
+    } catch (e) {}
+    let elArmadaName = document.getElementById('driver-portal-armada-name');
+    if (elArmadaName) elArmadaName.innerText = formatArmadaShortLabel(armadaPlat);
+    loadDriverMonthlyStats();
+    let viewArmada = document.getElementById('driver-view-armada');
+    if (viewArmada && !viewArmada.classList.contains('hidden') && typeof loadArmadaDriver === 'function') {
+        loadArmadaDriver();
     }
 }
 
@@ -3181,24 +3210,9 @@ async function loadArmadaDriver() {
     let user = (window.tripState.cachedUsers || []).find(u => u.nama === activeUser) || {};
     let uName = (user.nama || activeUser || '').toLowerCase();
     
-    let targetArmada = 'D 8707 UE';
-    let supirLabel = 'Hilman';
-    let armadaDesc = 'Suzuki Carry';
-
-    if (uName.includes('adi')) {
-        targetArmada = 'D 8142 UK';
-        supirLabel = 'Adi';
-        armadaDesc = 'Daihatsu Grand Max';
-    } else if (uName.includes('hilman')) {
-        targetArmada = 'D 8707 UE';
-        supirLabel = 'Hilman';
-        armadaDesc = 'Suzuki Carry';
-    } else {
-        // Kernek atau staf lain
-        targetArmada = window.tripState.currentArmada || 'D 8707 UE';
-        supirLabel = activeUser || '-';
-        armadaDesc = (targetArmada === 'D 8142 UK') ? 'Daihatsu Grand Max' : (targetArmada === 'D 8749 UA' ? 'Truk Colt Diesel' : 'Suzuki Carry');
-    }
+    // Mengikuti armada yang dipilih di dropdown sopir (fleksibel)
+    let targetArmada = window.tripState.currentArmada || 'D 8707 UE';
+    let armadaDesc = (targetArmada === 'D 8142 UK') ? 'Daihatsu Grand Max' : (targetArmada === 'D 8749 UA' ? 'Truk Colt Diesel' : 'Suzuki Carry');
 
     let titleEl = document.getElementById('driver-armada-title');
     let subEl = document.getElementById('driver-armada-subtitle');
@@ -9362,6 +9376,7 @@ window.bukaModalSelesaiDaruratGps = bukaModalSelesaiDaruratGps;
 window.tutupModalSelesaiDaruratGps = tutupModalSelesaiDaruratGps;
 window.cobaKunciGpsUlangDariModal = cobaKunciGpsUlangDariModal;
 window.eksekusiSelesaiDaruratTanpaGps = eksekusiSelesaiDaruratTanpaGps;
+window.gantiArmadaAktifDriver = gantiArmadaAktifDriver;
 
 
 
