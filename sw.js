@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pakan-cbl-v110';
+const CACHE_NAME = 'pakan-cbl-v120';
 const urlsToCache = [
   './',
   './index.html',
@@ -13,9 +13,8 @@ const urlsToCache = [
   './dompet_rembes_logic.js'
 ];
 
-// Install & paksa versi baru langsung aktif
+// Install cache versi baru (tunggu konfirmasi tombol "Perbarui & Restart" jika sudah ada SW aktif)
 self.addEventListener('install', event => {
-  self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then(cache => cache.addAll(urlsToCache))
   );

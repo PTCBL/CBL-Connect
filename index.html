@@ -2289,8 +2289,12 @@
 
             <div id="form-pakan">
                 <div class="sub-header"
-                    style="background:#FFFFF0; padding:8px; border-radius:8px; border:1px solid #DBE4C9;">Petugas Aktif:
-                    <b id="nama-petugas" style="color:#8AA624;"></b>
+                    style="background:#FFFFF0; padding:8px 10px; border-radius:8px; border:1px solid #DBE4C9; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                    <span>Petugas Aktif: <b id="nama-petugas" style="color:#8AA624;"></b></span>
+                    <button type="button" onclick="keluarAkunAplikasi()"
+                        style="background:#fff; border:1px solid #fecaca; color:#dc2626; border-radius:6px; padding:3px 8px; font-size:10.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
+                        <span class="material-symbols-outlined" style="font-size:14px;">logout</span> Keluar
+                    </button>
                 </div>
 
                 <div class="form-group">
@@ -2495,6 +2499,23 @@
                     </div>
                     <div style="font-size:10px; color:#0f766e; margin-top:6px;">
                         Hanya untuk catatan kinerja bongkar di Portal Kru (upah bongkar langsung cair hari ini, tidak masuk Dompet Tabungan). Pembagi tonase otomatis memperhitungkan kru internal + orang luar.
+                    </div>
+                </div>
+
+                <!-- PILIHAN KRU TERLIBAT MUAT / ANTAR BARANG KELUAR (OPSIONAL) -->
+                <div class="form-group hidden" id="group-kru-muat-keluar"
+                    style="margin-top: 10px; background: #eff6ff; padding: 10px 12px; border-radius: 8px; border: 1px solid #bfdbfe;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                        <span style="font-size:11.5px; font-weight:800; color:#1e40af; display:inline-flex; align-items:center; gap:4px;">
+                            <span class="material-symbols-outlined" style="font-size:15px;">groups</span>
+                            Kru Terlibat Muat / Antar (Opsional)
+                        </span>
+                        <button type="button" onclick="resetKruMuatKeluarSelection()"
+                            style="background:none; border:none; color:#64748b; font-size:10.5px; font-weight:700; cursor:pointer; text-decoration:underline;">Reset</button>
+                    </div>
+                    <div id="chips-kru-muat-keluar" style="display:flex; flex-wrap:wrap; gap:5px;"></div>
+                    <div style="font-size:10px; color:#1e40af; margin-top:6px;">
+                        Opsional: Jika dipilih di sini, daftar kru langsung terisi otomatis di Portal Kru (supir tinggal klik Mulai Antar). Kru tetap dapat mengubahnya dengan catatan log perubahan.
                     </div>
                 </div>
 
@@ -2747,6 +2768,46 @@
                         </button>
                     </div>
                     <div id="galeri-paket-body" style="padding:14px; overflow-y:auto; display:grid; grid-template-columns:repeat(auto-fit, minmax(250px, 1fr)); gap:12px;">
+                    </div>
+                </div>
+            </div>
+
+            <!-- MODAL PROSES PENCAIRAN UPAH GILING ADMIN (OPSIONAL UPLOAD BUKTI TF / KWITANSI) -->
+            <div id="modal-cair-giling-admin" class="hidden" onclick="if(event.target===this) tutupModalCairGilingAdmin()"
+                style="position:fixed; inset:0; background:rgba(15,23,42,0.75); backdrop-filter:blur(3px); z-index:10060; display:flex; justify-content:center; align-items:center; padding:16px; box-sizing:border-box;">
+                <div style="background:#ffffff; border-radius:14px; width:100%; max-width:410px; padding:18px; box-shadow:0 20px 40px rgba(0,0,0,0.35);">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                        <h3 style="margin:0; font-size:15px; font-weight:800; color:#0f172a; display:inline-flex; align-items:center; gap:6px;">
+                            <span class="material-symbols-outlined" style="font-size:19px; color:#1d4ed8;">payments</span>
+                            Proses Pencairan Upah Giling
+                        </h3>
+                        <button type="button" onclick="tutupModalCairGilingAdmin()" style="background:#f1f5f9; border:none; border-radius:8px; width:28px; height:28px; cursor:pointer; color:#475569; display:inline-flex; align-items:center; justify-content:center;">
+                            <span class="material-symbols-outlined" style="font-size:18px;">close</span>
+                        </button>
+                    </div>
+                    <div id="cair-giling-info-box" style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:10px 12px; margin-bottom:12px; font-size:11.5px; color:#1e3a8a;"></div>
+                    <div style="margin-bottom:10px;">
+                        <label style="font-size:11px; font-weight:800; color:#334155; display:block; margin-bottom:4px;">Bukti TF / Kwitansi Pembayaran (Opsional)</label>
+                        <input type="file" id="input-bukti-giling-admin" accept="image/*" onchange="previewBuktiGilingAdmin(this)"
+                            style="font-size:11.5px; padding:6px; border:1px solid #cbd5e1; border-radius:8px; width:100%; box-sizing:border-box; background:#fff;">
+                        <div id="preview-bukti-giling-wrap" class="hidden" style="margin-top:8px; text-align:center;">
+                            <img id="preview-bukti-giling-img" style="max-width:100%; max-height:180px; border-radius:8px; border:1px solid #cbd5e1;">
+                            <div style="margin-top:4px;">
+                                <button type="button" onclick="hapusBuktiGilingAdmin()" style="background:#fee2e2; color:#dc2626; border:none; border-radius:6px; padding:3px 9px; font-size:10.5px; font-weight:700; cursor:pointer;">Hapus Foto</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div style="margin-bottom:12px;">
+                        <label style="font-size:11px; font-weight:800; color:#334155; display:block; margin-bottom:4px;">Catatan Pembayaran (Opsional)</label>
+                        <input type="text" id="input-catatan-giling-admin" placeholder="Contoh: TF Seabank a/n Ruhimat"
+                            style="width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:12px; box-sizing:border-box;">
+                    </div>
+                    <div style="font-size:10.5px; color:#64748b; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:7px 9px; margin-bottom:12px;">
+                        Upah Giling termasuk <b>Operasional Kandang</b> (tidak dicatat ke Cashflow Pakan).
+                    </div>
+                    <div style="display:flex; gap:8px;">
+                        <button type="button" onclick="tutupModalCairGilingAdmin()" style="flex:1; padding:10px; border:1px solid #cbd5e1; border-radius:8px; background:#f8fafc; color:#475569; font-weight:700; font-size:12px; cursor:pointer;">Batal</button>
+                        <button type="button" id="btn-submit-cair-giling-admin" onclick="eksekusiCairGilingAdmin()" style="flex:2; padding:10px; border:none; border-radius:8px; background:#16a34a; color:#ffffff; font-weight:800; font-size:12px; cursor:pointer;">Setujui &amp; Cairkan</button>
                     </div>
                 </div>
             </div>
@@ -4256,6 +4317,19 @@
                         <span class="material-symbols-outlined">picture_as_pdf</span> Cetak PDF & Ajukan WA
                     </button>
                 </div>
+
+                <!-- RIWAYAT PENGAJUAN UPAH GILING SPN -->
+                <div style="margin-top:16px; background:#ffffff; border:1px solid #DBE4C9; border-radius:12px; padding:12px 14px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+                        <span style="font-size:12px; font-weight:800; color:#1a5c40; display:inline-flex; align-items:center; gap:5px;">
+                            <span class="material-symbols-outlined" style="font-size:16px;">receipt_long</span>
+                            Status Pengajuan Upah Giling
+                        </span>
+                        <button type="button" onclick="renderRiwayatPengajuanGiling()"
+                            style="background:#f1f5f9; border:1px solid #cbd5e1; color:#334155; border-radius:6px; padding:3px 8px; font-size:10px; font-weight:700; cursor:pointer;">Segarkan</button>
+                    </div>
+                    <div id="giling-claims-history-box" style="font-size:11.5px; color:#64748b;">Memuat riwayat pengajuan...</div>
+                </div>
             </div>
 
             <!-- TAB 2: KARTU HUTANG UPAH GILING (FIFO) -->
@@ -4272,6 +4346,82 @@
                 <div id="giling-hutang-loader" class="loader hidden">Menghitung Kartu Hutang Upah Giling (FIFO)...</div>
 
                 <div id="giling-hutang-content"></div>
+            </div>
+        </div>
+
+        <!-- ================= HALAMAN DOMPET PAK AGUS (UPAH PANGGUL + INSENTIF MUAT) ================= -->
+        <div id="page-dompet-agus" class="container hidden" style="padding-bottom:88px;">
+            <!-- Header Kartu Saldo Gabungan (Gaya Dompet Kru) -->
+            <div style="background:linear-gradient(135deg, #14532d 0%, #166534 55%, #15803d 100%); color:#ffffff; border-radius:16px; padding:18px 16px; margin-bottom:14px; box-shadow:0 10px 25px rgba(20,83,45,0.22);">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                    <div style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.6px; opacity:0.88; display:inline-flex; align-items:center; gap:5px;">
+                        <span class="material-symbols-outlined" style="font-size:16px;">account_balance_wallet</span>
+                        Dompet Tabungan Pak Agus
+                    </div>
+                    <button type="button" onclick="loadDompetPakAgus()"
+                        style="background:rgba(255,255,255,0.18); color:#ffffff; border:1px solid rgba(255,255,255,0.3); border-radius:8px; padding:4px 9px; font-size:10.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                        <span class="material-symbols-outlined" style="font-size:14px;">refresh</span> Segarkan
+                    </button>
+                </div>
+                <div style="font-size:11px; opacity:0.85; margin-top:8px;">Total Saldo Gabungan (Upah Panggul + Insentif Muat)</div>
+                <div id="agus-saldo-total" style="font-size:28px; font-weight:900; letter-spacing:-0.5px; margin-top:2px;">Rp 0</div>
+                <div style="font-size:10px; opacity:0.82; margin-top:3px;">Akumulasi cutoff mulai 01 Desember 2026 • Pengajuan pencairan dipisah per kantong</div>
+
+                <!-- 2 Kantong Terpisah -->
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-top:14px;">
+                    <!-- Kantong 1: Upah Panggul -->
+                    <div style="background:rgba(255,255,255,0.12); border:1px solid rgba(255,255,255,0.22); border-radius:12px; padding:11px 12px; backdrop-filter:blur(4px);">
+                        <div style="font-size:10px; font-weight:800; text-transform:uppercase; opacity:0.9; display:flex; align-items:center; gap:4px;">
+                            <span class="material-symbols-outlined" style="font-size:14px;">fitness_center</span> Upah Panggul (Rp 25/kg)
+                        </div>
+                        <div id="agus-saldo-panggul" style="font-size:18px; font-weight:900; margin-top:4px;">Rp 0</div>
+                        <div id="agus-meta-panggul" style="font-size:9.5px; opacity:0.86; margin-top:2px;">Hak: Rp 0 • Cair: Rp 0</div>
+                        <button type="button" id="btn-cair-agus-panggul" onclick="bukaModalAjukanCairAgus('UPAH_PANGGUL')"
+                            style="margin-top:9px; width:100%; background:#ffffff; color:#14532d; border:none; border-radius:8px; padding:7px 8px; font-size:11px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:4px;">
+                            <span class="material-symbols-outlined" style="font-size:15px;">payments</span> Ajukan Cair Panggul
+                        </button>
+                    </div>
+
+                    <!-- Kantong 2: Insentif Bantu Muat -->
+                    <div style="background:rgba(255,255,255,0.12); border:1px solid rgba(255,255,255,0.22); border-radius:12px; padding:11px 12px; backdrop-filter:blur(4px);">
+                        <div style="font-size:10px; font-weight:800; text-transform:uppercase; opacity:0.9; display:flex; align-items:center; gap:4px;">
+                            <span class="material-symbols-outlined" style="font-size:14px;">local_shipping</span> Insentif Bantu Muat
+                        </div>
+                        <div id="agus-saldo-muat" style="font-size:18px; font-weight:900; margin-top:4px;">Rp 0</div>
+                        <div id="agus-meta-muat" style="font-size:9.5px; opacity:0.86; margin-top:2px;">Hak: Rp 0 • Cair: Rp 0</div>
+                        <button type="button" id="btn-cair-agus-muat" onclick="bukaModalAjukanCairAgus('INSENTIF_MUAT')"
+                            style="margin-top:9px; width:100%; background:#fef08a; color:#713f12; border:none; border-radius:8px; padding:7px 8px; font-size:11px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:4px;">
+                            <span class="material-symbols-outlined" style="font-size:15px;">payments</span> Ajukan Cair Muat
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Filter Periode & Tombol Cetak Slip Panggul -->
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                <div style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                    <span style="font-size:12px; font-weight:800; color:#0f172a; display:inline-flex; align-items:center; gap:4px;">
+                        <span class="material-symbols-outlined" style="font-size:16px; color:#15803d;">receipt_long</span>
+                        Buku Mutasi & Pengajuan
+                    </span>
+                    <button type="button" onclick="cetakSlipUpahPanggulAgus()"
+                        style="background:#f3e8ff; color:#7e22ce; border:1px solid #d8b4fe; border-radius:7px; padding:5px 10px; font-size:10.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                        <span class="material-symbols-outlined" style="font-size:14px;">print</span> Cetak Slip Panggul
+                    </button>
+                </div>
+                <div style="display:inline-flex; gap:4px;">
+                    <button type="button" id="btn-agus-per-bulan_ini" onclick="setPeriodeDompetAgus('bulan_ini')"
+                        style="background:#15803d; color:#ffffff; border:none; border-radius:7px; padding:5px 9px; font-size:10.5px; font-weight:700; cursor:pointer;">Bulan Ini</button>
+                    <button type="button" id="btn-agus-per-bulan_lalu" onclick="setPeriodeDompetAgus('bulan_lalu')"
+                        style="background:#f1f5f9; color:#475569; border:1px solid #cbd5e1; border-radius:7px; padding:5px 9px; font-size:10.5px; font-weight:700; cursor:pointer;">Bulan Lalu</button>
+                    <button type="button" id="btn-agus-per-semua" onclick="setPeriodeDompetAgus('semua')"
+                        style="background:#f1f5f9; color:#475569; border:1px solid #cbd5e1; border-radius:7px; padding:5px 9px; font-size:10.5px; font-weight:700; cursor:pointer;">Semua</button>
+                </div>
+            </div>
+
+            <!-- Kontainer Daftar Mutasi / Rincian -->
+            <div id="agus-dompet-list-box" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; overflow:hidden; box-shadow:0 2px 6px rgba(15,23,42,0.04);">
+                <div style="padding:24px; text-align:center; color:#94a3b8; font-size:12px;">Memuat data dompet...</div>
             </div>
         </div>
 
@@ -4548,10 +4698,16 @@
                             style="margin: 3px 0 0 0; font-size: 20px; font-weight: 800; color: #ffffff;">Halo, Driver
                         </h2>
                     </div>
-                    <span id="driver-portal-role-badge"
-                        style="background: rgba(255,255,255,0.2); backdrop-filter: blur(4px); font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.3);">
-                        Sopir
-                    </span>
+                    <div style="display:flex; align-items:center; gap:6px;">
+                        <span id="driver-portal-role-badge"
+                            style="background: rgba(255,255,255,0.2); backdrop-filter: blur(4px); font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.3);">
+                            Sopir
+                        </span>
+                        <button type="button" onclick="keluarAkunAplikasi()" title="Keluar / Ganti Akun"
+                            style="background: rgba(255,255,255,0.16); color:#ffffff; border:1px solid rgba(255,255,255,0.35); font-size:10.5px; font-weight:700; padding:4px 9px; border-radius:20px; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
+                            <span class="material-symbols-outlined" style="font-size:14px;">logout</span> Keluar
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -8379,6 +8535,25 @@
             </div>
         </div>
 
+        <!-- MODAL PAKSA RESTART SAAT ADA UPDATE PWA BARU -->
+        <div id="modal-force-update-pwa" class="hidden"
+            style="position:fixed; inset:0; background:rgba(15,23,42,0.82); backdrop-filter:blur(4px); z-index:999999; display:flex; align-items:center; justify-content:center; padding:18px; box-sizing:border-box;">
+            <div style="background:#ffffff; border-radius:16px; width:100%; max-width:360px; padding:22px 20px; text-align:center; box-shadow:0 20px 45px rgba(0,0,0,0.4);">
+                <div style="width:54px; height:54px; border-radius:50%; background:#dcfce7; color:#15803d; display:flex; align-items:center; justify-content:center; margin:0 auto 12px;">
+                    <span class="material-symbols-outlined" style="font-size:30px;">system_update</span>
+                </div>
+                <h3 style="margin:0 0 6px; font-size:16px; font-weight:800; color:#0f172a;">Pembaruan Aplikasi Tersedia</h3>
+                <p style="margin:0 0 16px; font-size:12px; color:#475569; line-height:1.5;">
+                    Versi terbaru <b>CBL Connect</b> sudah siap digunakan. Silakan muat ulang aplikasi agar tidak nyangkut di versi lama. Akun Anda tetap login otomatis.
+                </p>
+                <button type="button" id="btn-force-update-pwa" onclick="terapkanUpdatePWA()"
+                    style="width:100%; padding:12px 14px; border:none; border-radius:10px; background:#15803d; color:#ffffff; font-size:13px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:6px; box-shadow:0 6px 14px rgba(21,128,61,0.28);">
+                    <span class="material-symbols-outlined" style="font-size:18px;">refresh</span>
+                    <span>Perbarui & Restart Sekarang</span>
+                </button>
+            </div>
+        </div>
+
         <div class="bottom-nav hidden" id="main-nav">
             <div class="nav-item active" id="nav-input" onclick="pindahMenu('input')">
                 <span class="material-symbols-outlined nav-icon">edit_document</span><span>Laporan</span>
@@ -8409,6 +8584,12 @@
             </div>
             <div class="nav-item" id="nav-jurnal" onclick="pindahMenu('jurnal')">
                 <span class="material-symbols-outlined nav-icon">menu_book</span><span>Jurnal</span>
+            </div>
+            <div class="nav-item hidden" id="nav-dompet-agus" onclick="pindahMenu('dompet-agus')">
+                <span class="material-symbols-outlined nav-icon">account_balance_wallet</span><span>Dompet</span>
+            </div>
+            <div class="nav-item" id="nav-logout" onclick="keluarAkunAplikasi()" style="color:#dc2626;">
+                <span class="material-symbols-outlined nav-icon" style="color:#dc2626;">logout</span><span>Keluar</span>
             </div>
         </div>
 
@@ -9022,7 +9203,7 @@
             </script>
             <script src="po_logic.js"></script>
             <script src="jurnal_logic.js"></script>
-            <script src="trip_logic.js?v=110"></script>
+            <script src="trip_logic.js?v=120"></script>
             <script src="bapera_logic.js?v=105"></script>
             <script src="pakan_analytic_logic.js"></script>
             <script src="lap_kapling_logic.js"></script>
@@ -10247,6 +10428,12 @@
 
                     // Khusus Ambil Mandiri di Gudang PM (Penjualan non-Mutasi): buat antrean bantu muat opsional di Portal Kru.
                     // Ambil Mandiri di SPN & RPH ditiadakan sesuai aturan.
+                    let kruMuatKeluarIds = (!isStatusMasuk && Array.isArray(pl.kru_muat_keluar_ids))
+                        ? [...new Set(pl.kru_muat_keluar_ids.map(Number).filter(n => !isNaN(n) && n > 0))]
+                        : [];
+                    let nowPrefillKeluarIso = new Date().toISOString();
+                    let penentuAwalKeluar = pl.petugas || activeUser || 'Petugas';
+
                     if (!createdTripId && !isStatusMasuk && targetArmada === 'Ambil Mandiri' && hasPakanItems && cabangStr === 'PM' && !isMutasiOrInternal) {
                         try {
                             let totalKgMandiri = 0;
@@ -10265,7 +10452,34 @@
                                     _alamat: pl.alamat || ''
                                 });
                             }
+                            if (kruMuatKeluarIds.length > 0 && manifestMandiri.length > 0) {
+                                manifestMandiri[0]._kru_ids = kruMuatKeluarIds;
+                                manifestMandiri[0]._kru_set_by = penentuAwalKeluar;
+                                manifestMandiri[0]._kru_set_at = nowPrefillKeluarIso;
+                                manifestMandiri[0]._kru_history = [{
+                                    aksi: 'tetapkan',
+                                    oleh: penentuAwalKeluar,
+                                    waktu: nowPrefillKeluarIso,
+                                    ke_ids: [...kruMuatKeluarIds]
+                                }];
+                            }
                             if (totalKgMandiri > 0) {
+                                let mandiriPayload = {
+                                    tanggal: tglTripBase,
+                                    cabang: 'PM',
+                                    armada: 'Ambil Mandiri',
+                                    urutan_rit: 0,
+                                    total_kg: totalKgMandiri,
+                                    jarak_tempuh_km: 0,
+                                    status_trip: 'MENUNGGU_KRU',
+                                    catatan: pl.catatan ? pl.catatan : `Ambil Mandiri (Gudang PM) - ${pl.relasi}`,
+                                    manifest_items: manifestMandiri
+                                };
+                                if (kruMuatKeluarIds.length > 0) {
+                                    mandiriPayload.sopir_user_id = kruMuatKeluarIds[0] || null;
+                                    mandiriPayload.kernek_1_user_id = kruMuatKeluarIds[1] || null;
+                                    mandiriPayload.kernek_2_user_id = kruMuatKeluarIds[2] || null;
+                                }
                                 let resMandiri = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman`, {
                                     method: 'POST',
                                     headers: {
@@ -10275,17 +10489,7 @@
                                         'Prefer': 'return=representation',
                                         'x-pin-karyawan': currentLoggedPin
                                     },
-                                    body: JSON.stringify({
-                                        tanggal: tglTripBase,
-                                        cabang: 'PM',
-                                        armada: 'Ambil Mandiri',
-                                        urutan_rit: 0,
-                                        total_kg: totalKgMandiri,
-                                        jarak_tempuh_km: 0,
-                                        status_trip: 'MENUNGGU_KRU',
-                                        catatan: pl.catatan ? pl.catatan : `Ambil Mandiri (Gudang PM) - ${pl.relasi}`,
-                                        manifest_items: manifestMandiri
-                                    })
+                                    body: JSON.stringify(mandiriPayload)
                                 });
                                 if (resMandiri.ok) {
                                     let createdM = await resMandiri.json();
@@ -10321,16 +10525,26 @@
                                 }
                             }
                             let tglTrip = tglTripBase;
-                            // Mutasi cukup tercatat langsung SELESAI (dengan kru jika dipilih petugas pasca pilih armada); Penjualan masuk antrean MENUNGGU_KRU
+                            // Mutasi cukup tercatat langsung SELESAI (dengan kru jika dipilih petugas); Penjualan masuk antrean MENUNGGU_KRU (Opsi A: kru prefill jika dipilih di form)
                             let initialTripStatus = isMutasiOrInternal ? 'SELESAI' : 'MENUNGGU_KRU';
                             let kruMutasiIds = (isMutasiOrInternal && Array.isArray(pl.kru_mutasi_ids))
                                 ? [...new Set(pl.kru_mutasi_ids.map(Number).filter(n => !isNaN(n) && n > 0))]
                                 : [];
+                            if (isMutasiOrInternal && kruMutasiIds.length === 0 && kruMuatKeluarIds.length > 0) {
+                                kruMutasiIds = [...kruMuatKeluarIds];
+                            }
+                            let prefillKruIds = isMutasiOrInternal ? kruMutasiIds : kruMuatKeluarIds;
                             let nowMutasiIso = new Date().toISOString();
-                            if (isMutasiOrInternal && kruMutasiIds.length > 0 && manifestItems.length > 0) {
-                                manifestItems[0]._kru_ids = kruMutasiIds;
-                                manifestItems[0]._kru_set_by = pl.petugas || activeUser || 'Petugas';
+                            if (prefillKruIds.length > 0 && manifestItems.length > 0) {
+                                manifestItems[0]._kru_ids = prefillKruIds;
+                                manifestItems[0]._kru_set_by = penentuAwalKeluar;
                                 manifestItems[0]._kru_set_at = nowMutasiIso;
+                                manifestItems[0]._kru_history = [{
+                                    aksi: 'tetapkan',
+                                    oleh: penentuAwalKeluar,
+                                    waktu: nowMutasiIso,
+                                    ke_ids: [...prefillKruIds]
+                                }];
                             }
 
                             let nextRit = 1;
@@ -10385,6 +10599,11 @@
                                         catatan: `(Multi-Armada ${new Intl.NumberFormat('id-ID').format(plan.kg)} Kg) [${plan.label || planArmada}] Antar ke ${pl.relasi}`,
                                         manifest_items: planManifest.length > 0 ? planManifest : manifestItems
                                     };
+                                    if (prefillKruIds.length > 0) {
+                                        tripPayload.sopir_user_id = prefillKruIds[0] || null;
+                                        tripPayload.kernek_1_user_id = prefillKruIds[1] || null;
+                                        tripPayload.kernek_2_user_id = prefillKruIds[2] || null;
+                                    }
 
                                     let resTrip = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman`, {
                                         method: 'POST',
@@ -10446,11 +10665,11 @@
                                     if (isMutasiOrInternal) {
                                         tripPayload.waktu_berangkat = nowMutasiIso;
                                         tripPayload.waktu_selesai = nowMutasiIso;
-                                        if (kruMutasiIds.length > 0) {
-                                            tripPayload.sopir_user_id = kruMutasiIds[0] || null;
-                                            tripPayload.kernek_1_user_id = kruMutasiIds[1] || null;
-                                            tripPayload.kernek_2_user_id = kruMutasiIds[2] || null;
-                                        }
+                                    }
+                                    if (prefillKruIds.length > 0) {
+                                        tripPayload.sopir_user_id = prefillKruIds[0] || null;
+                                        tripPayload.kernek_1_user_id = prefillKruIds[1] || null;
+                                        tripPayload.kernek_2_user_id = prefillKruIds[2] || null;
                                     }
 
                                     let resTrip = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman`, {
@@ -11261,8 +11480,15 @@
                 }
 
                 let newWorkerPWA = null;
+                let pwaRefreshingReload = false;
                 if ('serviceWorker' in navigator) {
                     navigator.serviceWorker.register('sw.js').then(reg => {
+                        // Jika sudah ada worker baru yang menunggu (misal app baru dibuka kembali)
+                        if (reg.waiting && navigator.serviceWorker.controller) {
+                            newWorkerPWA = reg.waiting;
+                            tampilkanBannerUpdatePWA();
+                        }
+
                         reg.addEventListener('updatefound', () => {
                             newWorkerPWA = reg.installing;
                             if (newWorkerPWA) {
@@ -11273,18 +11499,31 @@
                                 });
                             }
                         });
-                    });
 
-                    // Cek update berkala setiap aplikasi aktif kembali
+                        // Cek update berkala tiap 5 menit selama aplikasi terbuka
+                        setInterval(() => {
+                            if (navigator.onLine) reg.update().catch(() => {});
+                        }, 5 * 60 * 1000);
+                    }).catch(() => {});
+
+                    // Cek update berkala setiap aplikasi aktif kembali dari background
                     document.addEventListener('visibilitychange', () => {
-                        if (document.visibilityState === 'visible') {
+                        if (document.visibilityState === 'visible' && navigator.onLine) {
                             navigator.serviceWorker.getRegistration().then(reg => {
-                                if (reg) reg.update();
+                                if (!reg) return;
+                                if (reg.waiting && navigator.serviceWorker.controller) {
+                                    newWorkerPWA = reg.waiting;
+                                    tampilkanBannerUpdatePWA();
+                                } else {
+                                    reg.update().catch(() => {});
+                                }
                             });
                         }
                     });
 
                     navigator.serviceWorker.addEventListener('controllerchange', () => {
+                        if (pwaRefreshingReload) return;
+                        pwaRefreshingReload = true;
                         window.location.reload();
                     });
                 }
@@ -11433,10 +11672,129 @@
                     }
                 }
 
+                const CBL_SESSION_STORAGE_KEY = 'cbl_saved_session_v1';
+
+                async function aktivasiSesiPengguna(user, options = {}) {
+                    if (!user || !user.pin) return false;
+                    let roleLowCheck = String(user.role || '').trim().toLowerCase();
+                    if (roleLowCheck.includes('nonaktif') || roleLowCheck.includes('resign')) {
+                        localStorage.removeItem(CBL_SESSION_STORAGE_KEY);
+                        localStorage.removeItem('cbl_user_pin');
+                        if (!options.silent) {
+                            alert("Akun ini sudah dinonaktifkan (resign). Hubungi Admin jika ada kesalahan.");
+                        }
+                        return false;
+                    }
+
+                    currentLoggedPin = user.pin;
+                    window.currentLoggedPin = user.pin;
+                    window.activeUserId = user.id || null;
+                    localStorage.setItem('cbl_user_pin', user.pin);
+                    try {
+                        localStorage.setItem(CBL_SESSION_STORAGE_KEY, JSON.stringify({
+                            id: user.id || null,
+                            nama: user.nama || '',
+                            role: user.role || '',
+                            pin: user.pin,
+                            savedAt: Date.now()
+                        }));
+                    } catch (eSave) { }
+
+                    activeUser = user.nama;
+                    currentRole = user.role;
+                    let elNamaPet = document.getElementById('nama-petugas');
+                    if (elNamaPet) elNamaPet.innerText = activeUser;
+
+                    let loginScr = document.getElementById('login-screen');
+                    if (loginScr) loginScr.style.setProperty('display', 'none', 'important');
+                    let appScr = document.getElementById('app-screen');
+                    if (appScr) appScr.classList.remove('hidden');
+
+                    try {
+                        await bersihkanAntreanSudahMasukServer(true);
+                        let curAntrian = JSON.parse(localStorage.getItem('antrian_pakan') || '[]');
+                        kirimTelemetriStatusPerangkat(curAntrian.length, null, curAntrian);
+                    } catch (ePing) { }
+
+                    aturAksesMenu(user.role);
+                    if (typeof updateLivePricingDisplay === 'function') {
+                        updateLivePricingDisplay();
+                    }
+                    if (typeof prefetchTransaksiHarian === 'function') {
+                        prefetchTransaksiHarian(new Date().toISOString().split('T')[0]);
+                    }
+                    if (typeof updatePwaInstallVisibility === 'function') {
+                        updatePwaInstallVisibility();
+                    }
+                    return true;
+                }
+
+                async function verifikasiSesiBackground(savedUser) {
+                    if (!savedUser || !savedUser.pin || !navigator.onLine) return;
+                    try {
+                        let res = await fetch(`${SUPA_URL}/rest/v1/users_app?pin=eq.${encodeURIComponent(savedUser.pin)}&select=*`, {
+                            headers: {
+                                'apikey': SUPA_ANON_KEY,
+                                'Authorization': `Bearer ${SUPA_ANON_KEY}`
+                            }
+                        });
+                        if (!res.ok) return;
+                        let rows = await res.json();
+                        let fresh = Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+                        let freshRoleLow = String(fresh?.role || '').trim().toLowerCase();
+                        if (!fresh || freshRoleLow.includes('nonaktif') || freshRoleLow.includes('resign')) {
+                            localStorage.removeItem(CBL_SESSION_STORAGE_KEY);
+                            localStorage.removeItem('cbl_user_pin');
+                            alert("Sesi akun Anda berakhir (PIN diubah atau akun dinonaktifkan). Silakan masuk kembali.");
+                            window.location.reload();
+                            return;
+                        }
+                        if (fresh.nama !== savedUser.nama || fresh.role !== savedUser.role || fresh.id !== savedUser.id) {
+                            localStorage.setItem(CBL_SESSION_STORAGE_KEY, JSON.stringify({
+                                id: fresh.id || null,
+                                nama: fresh.nama || '',
+                                role: fresh.role || '',
+                                pin: fresh.pin,
+                                savedAt: Date.now()
+                            }));
+                            activeUser = fresh.nama;
+                            currentRole = fresh.role;
+                            window.activeUserId = fresh.id || null;
+                        }
+                    } catch (eVer) {
+                        // Offline atau jaringan lambat: biarkan tetap lanjut dengan sesi lokal
+                    }
+                }
+
+                async function cobaAutoLoginSesiTersimpan() {
+                    try {
+                        let raw = localStorage.getItem(CBL_SESSION_STORAGE_KEY);
+                        if (!raw) return false;
+                        let saved = JSON.parse(raw);
+                        if (!saved || !saved.pin || !saved.nama) return false;
+                        let ok = await aktivasiSesiPengguna(saved, { silent: true });
+                        if (ok) {
+                            verifikasiSesiBackground(saved);
+                            return true;
+                        }
+                    } catch (eAuto) {
+                        console.warn("Gagal auto-login sesi tersimpan:", eAuto);
+                    }
+                    return false;
+                }
+
+                function keluarAkunAplikasi() {
+                    if (!confirm(`Yakin ingin keluar dari akun "${activeUser || 'ini'}"?`)) return;
+                    localStorage.removeItem(CBL_SESSION_STORAGE_KEY);
+                    localStorage.removeItem('cbl_user_pin');
+                    window.location.reload();
+                }
+                window.keluarAkunAplikasi = keluarAkunAplikasi;
+
                 async function cekLogin() {
                     let pinInput = document.getElementById('pin').value;
 
-                    let res = await fetch(`${SUPA_URL}/rest/v1/users_app?pin=eq.${pinInput}&select=*`, {
+                    let res = await fetch(`${SUPA_URL}/rest/v1/users_app?pin=eq.${encodeURIComponent(pinInput)}&select=*`, {
                         headers: {
                             'apikey': SUPA_ANON_KEY,
                             'Authorization': `Bearer ${SUPA_ANON_KEY}`
@@ -11445,37 +11803,8 @@
                     let data = await res.json();
 
                     if (data.length > 0) {
-                        let user = data[0];
-                        let roleLowCheck = String(user.role || '').trim().toLowerCase();
-                        if (roleLowCheck.includes('nonaktif') || roleLowCheck.includes('resign')) {
-                            alert("Akun ini sudah dinonaktifkan (resign). Hubungi Admin jika ada kesalahan.");
-                            return;
-                        }
-                        currentLoggedPin = user.pin; // <--- BARIS INI WAJIB DITAMBAHKAN
-                        window.currentLoggedPin = user.pin;
-                        localStorage.setItem('cbl_user_pin', user.pin);
-                        activeUser = user.nama;
-                        currentRole = user.role; // gunakan role untuk membatasi menu, bukan mengecek string PIN
-                        document.getElementById('nama-petugas').innerText = activeUser;
-
-                        document.getElementById('login-screen').style.setProperty('display', 'none', 'important');
-                        document.getElementById('app-screen').classList.remove('hidden');
-                        try {
-                            await bersihkanAntreanSudahMasukServer(true);
-                            let curAntrian = JSON.parse(localStorage.getItem('antrian_pakan') || '[]');
-                            kirimTelemetriStatusPerangkat(curAntrian.length, null, curAntrian);
-                        } catch (ePing) { }
-
-                        aturAksesMenu(user.role);
-                        if (typeof updateLivePricingDisplay === 'function') {
-                            updateLivePricingDisplay();
-                        }
-                        if (typeof prefetchTransaksiHarian === 'function') {
-                            prefetchTransaksiHarian(new Date().toISOString().split('T')[0]);
-                        }
-                        if (typeof updatePwaInstallVisibility === 'function') {
-                            updatePwaInstallVisibility();
-                        }
+                        document.getElementById('login-error').style.display = 'none';
+                        await aktivasiSesiPengguna(data[0], { silent: false });
                     } else {
                         document.getElementById('login-error').style.display = 'block';
                     }
@@ -11540,6 +11869,9 @@
                     if (document.getElementById('sub-rekap-bbm')) document.getElementById('sub-rekap-bbm').classList.add('hidden');
                     if (document.getElementById('sub-rekap-bapera')) document.getElementById('sub-rekap-bapera').classList.add('hidden');
                     if (document.getElementById('nav-order-monitor')) document.getElementById('nav-order-monitor').classList.add('hidden');
+                    if (document.getElementById('nav-dompet-agus')) document.getElementById('nav-dompet-agus').classList.add('hidden');
+                    if (document.getElementById('nav-po')) document.getElementById('nav-po').classList.remove('hidden');
+                    if (document.getElementById('nav-stok')) document.getElementById('nav-stok').classList.remove('hidden');
                     if (document.getElementById('nav-jurnal')) document.getElementById('nav-jurnal').classList.remove('hidden');
 
                     let rLower = (role || '').toLowerCase();
@@ -11561,14 +11893,17 @@
                         if (document.getElementById('nav-jurnal')) document.getElementById('nav-jurnal').classList.remove('hidden');
                     }
                     else if (isAgus) {
-                        // Pak Agus: Sembunyikan Menu Jurnal & Log Perawatan Kendaraan, Munculkan Menu Order (Monitor Pengiriman Belum Terkirim)
+                        // Pak Agus (PIN 0000): Fokus Laporan, Order, Rekap Harian, dan Dompet (Upah Panggul + Insentif Muat). Sembunyikan Buku PO, Stok & Jurnal.
                         document.getElementById('nav-rekap-group').classList.remove('hidden');
                         document.getElementById('sub-rekap-harian').classList.remove('hidden');
-                        if (document.getElementById('sub-rekap-panggul')) document.getElementById('sub-rekap-panggul').classList.remove('hidden');
+                        if (document.getElementById('sub-rekap-panggul')) document.getElementById('sub-rekap-panggul').classList.add('hidden');
                         if (document.getElementById('sub-rekap-trip')) document.getElementById('sub-rekap-trip').classList.add('hidden');
                         if (document.getElementById('sub-rekap-bbm')) document.getElementById('sub-rekap-bbm').classList.add('hidden');
+                        if (document.getElementById('nav-po')) document.getElementById('nav-po').classList.add('hidden');
+                        if (document.getElementById('nav-stok')) document.getElementById('nav-stok').classList.add('hidden');
                         if (document.getElementById('nav-jurnal')) document.getElementById('nav-jurnal').classList.add('hidden');
                         if (document.getElementById('nav-order-monitor')) document.getElementById('nav-order-monitor').classList.remove('hidden');
+                        if (document.getElementById('nav-dompet-agus')) document.getElementById('nav-dompet-agus').classList.remove('hidden');
                     }
                     else if (role === 'petugas SPN') {
                         // Petugas SPN (Zulfi): Hanya Rekap Giling
@@ -11678,6 +12013,7 @@
 
                         // TRIGGER TARIK DATA OTOMATIS (MODE SILENT)
                         tarikDataGiling(true);
+                        if (typeof renderRiwayatPengajuanGiling === 'function') renderRiwayatPengajuanGiling();
                     }
 
                     if (menu === 'panggul') {
@@ -11690,9 +12026,12 @@
                     }
 
                     let isAgus = (typeof currentRole !== 'undefined' && currentRole.toLowerCase() === 'petugas pm') || (typeof activeUser !== 'undefined' && (activeUser || '').toLowerCase().includes('agus') && (typeof currentRole === 'undefined' || (currentRole.toLowerCase() !== 'sopir' && currentRole.toLowerCase() !== 'kernek')));
-                    if ((menu === 'jurnal' || menu === 'trip-bbm') && isAgus) {
+                    if ((menu === 'jurnal' || menu === 'trip-bbm' || menu === 'po' || menu === 'stok') && isAgus) {
                         alert("Akses Ditolak: Anda tidak memiliki akses ke menu ini.");
                         return;
+                    }
+                    if (menu === 'dompet-agus') {
+                        if (typeof loadDompetPakAgus === 'function') loadDompetPakAgus();
                     }
 
                     if (menu === 'order-monitor') {
@@ -17416,6 +17755,7 @@
                                 if (typeof renderKruBongkarMasukChips === 'function') renderKruBongkarMasukChips();
                             }
                         }
+                        document.getElementById('group-kru-muat-keluar')?.classList.add('hidden');
                         if (grpNopol) {
                             if (isLokasiKandang) grpNopol.classList.add('hidden');
                             else grpNopol.classList.remove('hidden');
@@ -17437,6 +17777,11 @@
                         document.getElementById('container-sj').classList.remove('hidden');
                         document.getElementById('group-bongkar').classList.add('hidden');
                         document.getElementById('group-kru-bongkar-masuk')?.classList.add('hidden');
+                        let grpKruKeluarSpn = document.getElementById('group-kru-muat-keluar');
+                        if (grpKruKeluarSpn) {
+                            grpKruKeluarSpn.classList.remove('hidden');
+                            if (typeof renderKruMuatKeluarChips === 'function') renderKruMuatKeluarChips();
+                        }
                         document.getElementById('group-nopol-masuk')?.classList.add('hidden');
                         document.getElementById('slot-foto-truk-masuk')?.classList.add('hidden');
                         if (document.getElementById('container-tarik-po')) document.getElementById('container-tarik-po').classList.add('hidden');
@@ -17449,6 +17794,15 @@
                         document.getElementById('container-sj').classList.add('hidden');
                         document.getElementById('group-bongkar').classList.add('hidden');
                         document.getElementById('group-kru-bongkar-masuk')?.classList.add('hidden');
+                        let grpKruKeluar = document.getElementById('group-kru-muat-keluar');
+                        if (grpKruKeluar) {
+                            if (status === 'Keluar' && !isLokasiKandang) {
+                                grpKruKeluar.classList.remove('hidden');
+                                if (typeof renderKruMuatKeluarChips === 'function') renderKruMuatKeluarChips();
+                            } else {
+                                grpKruKeluar.classList.add('hidden');
+                            }
+                        }
                         document.getElementById('group-nopol-masuk')?.classList.add('hidden');
                         document.getElementById('slot-foto-truk-masuk')?.classList.add('hidden');
                         if (document.getElementById('container-tarik-po')) document.getElementById('container-tarik-po').classList.add('hidden');
@@ -19513,6 +19867,7 @@
                         uangBongkar: document.getElementById('uangBongkar') ? document.getElementById('uangBongkar').checked : false,
                         kru_bongkar_ids: (statusPilihan === 'Masuk' && window._selectedKruBongkarIds) ? Array.from(window._selectedKruBongkarIds) : [],
                         orang_luar_bongkar: orangLuarBongkarVal,
+                        kru_muat_keluar_ids: (statusPilihan === 'Keluar' && !isKandang && window._selectedKruMuatKeluarIds) ? Array.from(window._selectedKruMuatKeluarIds) : [],
                         kru_mutasi_ids: (statusPilihan === 'Keluar' && Array.isArray(window.tempKruMutasiIds)) ? [...window.tempKruMutasiIds] : [],
                         po_id: window.currentLinkedPOId
                     };
@@ -19520,6 +19875,10 @@
                     if (window._selectedKruBongkarIds) {
                         window._selectedKruBongkarIds.clear();
                         if (typeof renderKruBongkarMasukChips === 'function') renderKruBongkarMasukChips();
+                    }
+                    if (window._selectedKruMuatKeluarIds) {
+                        window._selectedKruMuatKeluarIds.clear();
+                        if (typeof renderKruMuatKeluarChips === 'function') renderKruMuatKeluarChips();
                     }
                     window._orangLuarBongkarCount = 0;
                     let elOL = document.getElementById('val-orang-luar-bongkar');
@@ -20832,6 +21191,9 @@
                         return;
                     }
                     let pToken = params.get('token');
+                    if (!pToken) {
+                        cobaAutoLoginSesiTersimpan();
+                    }
 
                     if (pToken) {
                         window.isCustomerPortal = true;
@@ -22332,6 +22694,9 @@
 
                     let totalVol = totalRD + totalRL;
                     let totalUpah = totalVol * 100;
+                    if (totalUpah > 0 && typeof ajukanKlaimUpahGilingOtomatis === 'function') {
+                        ajukanKlaimUpahGilingOtomatis({ start, end, totalVol, totalUpah });
+                    }
 
                     document.getElementById('giling_total_vol').innerText = nf.format(totalVol) + " Kg";
                     document.getElementById('giling_rincian_vol').innerText = `(RD ${nf.format(totalRD)} Kg + RL ${nf.format(totalRL)} Kg)`;
@@ -22722,6 +23087,9 @@
 
                     let totalVol = totalRD + totalRL;
                     let totalUpah = totalVol * 100;
+                    if (totalUpah > 0 && typeof ajukanKlaimUpahGilingOtomatis === 'function') {
+                        ajukanKlaimUpahGilingOtomatis({ start, end, totalVol, totalUpah });
+                    }
 
                     let appScreen = document.getElementById('app-screen');
                     let bottomNav = document.querySelector('.bottom-nav');
@@ -24043,15 +24411,35 @@
                 // LOGIKA: PUSAT ANTREAN, RADAR PETUGAS & UPDATE PWA
                 // ========================================================
                 function tampilkanBannerUpdatePWA() {
+                    let modal = document.getElementById('modal-force-update-pwa');
+                    if (modal) {
+                        modal.classList.remove('hidden');
+                        return;
+                    }
                     let toast = document.getElementById('pwa-update-toast');
                     if (toast) toast.classList.remove('hidden');
                 }
 
                 function terapkanUpdatePWA() {
+                    let btn = document.getElementById('btn-force-update-pwa');
+                    if (btn) {
+                        btn.disabled = true;
+                        btn.innerHTML = `<span class="material-symbols-outlined icon-spin" style="font-size:18px;">sync</span><span>Memperbarui & Restart...</span>`;
+                    }
                     let toast = document.getElementById('pwa-update-toast');
                     if (toast) toast.innerHTML = `<span class="material-symbols-outlined icon-spin" style="font-size:16px;">sync</span> Memperbarui...`;
+
                     if (newWorkerPWA) {
-                        newWorkerPWA.postMessage({ action: 'skipWaiting' });
+                        try {
+                            newWorkerPWA.postMessage({ action: 'skipWaiting' });
+                        } catch (eMsg) { }
+                        // Fallback paksa reload jika browser menunda event controllerchange
+                        setTimeout(() => {
+                            if (!pwaRefreshingReload) {
+                                pwaRefreshingReload = true;
+                                window.location.reload();
+                            }
+                        }, 1500);
                     } else {
                         window.location.reload();
                     }
