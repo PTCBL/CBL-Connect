@@ -2928,11 +2928,6 @@
                             Gambar dari WA</b> </button>
                     <div id="cf_preview_container"
                         style="margin-top: 15px; display: none; text-align: center; position: relative;">
-                        <div id="cf_scan_badge" style="display:inline-flex; align-items:center; gap:6px; background:#f0fdf4; color:#15803d; border:1px solid #bbf7d0; padding:4px 10px; border-radius:20px; font-size:11px; font-weight:700; margin-bottom:8px;">
-                            <span class="material-symbols-outlined" style="font-size:14px; color:#16a34a;">auto_awesome</span>
-                            <span id="cf_scan_status_text">Auto-Scan Aktif (Dokumen Rapi)</span>
-                            <button type="button" id="btn-toggle-scan-cf" onclick="toggleScanCF()" style="background:#16a34a; color:#fff; border:none; padding:2px 8px; border-radius:12px; font-size:10px; font-weight:700; cursor:pointer; margin-left:4px;">Lihat Asli</button>
-                        </div>
                         <img id="cf_preview"
                             style="max-width: 100%; max-height: 250px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); display:block; margin:0 auto;">
                         <div style="display:flex; justify-content:center; align-items:center; gap:6px; margin-top:8px; flex-wrap:wrap;">
@@ -12837,16 +12832,19 @@
                     let bulanVal = document.getElementById('gl_bulan').value;
                     let bulan = bulanVal === 'ALL' ? 'ALL' : parseInt(bulanVal);
 
+                    window._analyticsRawMemCache = window._analyticsRawMemCache || {};
                     let cacheKey = `analytics_raw_data_supa_${tahun}`;
-                    let savedRaw = localStorage.getItem(cacheKey);
+                    let savedRawObj = window._analyticsRawMemCache[cacheKey] || null;
+                    let savedRaw = savedRawObj ? null : localStorage.getItem(cacheKey);
 
-                    // JIKA DATA 1 TAHUN SUDAH ADA DI HP (CACHE SUPABASE)
-                    if (savedRaw && !force) {
+                    // JIKA DATA 1 TAHUN SUDAH ADA DI MEMORI / HP (CACHE SUPABASE)
+                    if ((savedRawObj || savedRaw) && !force) {
                         document.getElementById('gl_loader').classList.remove('hidden');
                         document.getElementById('gl_loader').innerHTML = `<span class="material-symbols-outlined icon-spin" style="font-size:14px; vertical-align:middle;">sync</span> Merender visual...`;
 
                         setTimeout(() => {
-                            let rawData = JSON.parse(savedRaw);
+                            let rawData = savedRawObj || JSON.parse(savedRaw);
+                            window._analyticsRawMemCache[cacheKey] = rawData;
 
                             // 🔥 TRIK CERDAS: Ambil ringkasan Piutang dari Cache Menu Piutang
                             let ptgCache = JSON.parse(localStorage.getItem('piutang_ptcbl_cache') || "{}");
@@ -12963,15 +12961,26 @@
                                 if (tSehat > 0) rawKP.push({ nominal: tSehat, isTelat: false });
                             }
 
-                            // 4. BUNGKUS DAN RENDER (DENGAN TRY CATCH)
+                            // 4. BUNGKUS DAN RENDER (AMAN DARI QUOTA LOCALSTORAGE HP/SAFARI)
                             let finalRawData = { master: rawMaster, cf: rawCF, kp: rawKP };
+                            window._analyticsRawMemCache[cacheKey] = finalRawData;
 
                             try {
                                 localStorage.setItem(cacheKey, JSON.stringify(finalRawData));
                             } catch (e) {
-                                console.log("Memory Full. Menghapus Cache Lain...");
-                                localStorage.removeItem('data_relasi_cbl');
-                                localStorage.setItem(cacheKey, JSON.stringify(finalRawData));
+                                console.warn("localStorage penuh saat simpan analitik, membersihkan cache lama...", e);
+                                try {
+                                    // Hapus cache analitik tahun lain & cache non-krusial agar muat
+                                    Object.keys(localStorage).forEach(k => {
+                                        if ((k.startsWith('analytics_raw_data_') && k !== cacheKey) || k === 'data_relasi_cbl') {
+                                            localStorage.removeItem(k);
+                                        }
+                                    });
+                                    localStorage.setItem(cacheKey, JSON.stringify(finalRawData));
+                                } catch (e2) {
+                                    // Tetap lanjut render menggunakan RAM (_analyticsRawMemCache) tanpa gagalkan UI
+                                    console.warn("Kuota localStorage HP penuh, analitik tetap aktif di memori sesi ini.", e2);
+                                }
                             }
 
                             let processedData = mesinKalkulasiPWA(finalRawData, bulan, tahun);
@@ -18835,53 +18844,38 @@
                         if (container) container.style.display = 'block';
                         let preview = document.getElementById('cf_preview');
                         if (preview) preview.src = e.target.result;
-                        let text = document.getElementById('cf_scan_status_text');
-                        let btn = document.getElementById('btn-toggle-scan-cf');
-                        if (text) text.innerText = '⏳ Auto-Scan sedang merapikan struk...';
-                        if (btn) btn.style.display = 'none';
 
                         let img = new Image();
                         img.onload = async function () {
-                            let res = null;
-                            if (typeof CBLDocScanner !== 'undefined') {
-                                try { res = await CBLDocScanner.processImage(img); } catch (eScan) { console.warn("CBLDocScanner err:", eScan); }
-                            }
+                            let canvas = document.createElement('canvas');
+                            const MAX_WIDTH = 1100;
+                            let w = img.width;
+                            let h = img.height;
+                            if (w > MAX_WIDTH) { h *= MAX_WIDTH / w; w = MAX_WIDTH; }
+                            canvas.width = Math.max(1, Math.round(w));
+                            canvas.height = Math.max(1, Math.round(h));
+                            let ctx = canvas.getContext('2d');
+                            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                            let rawUrl = canvas.toDataURL('image/jpeg', 0.78);
+                            let comp = await kompresDataUrlAgarRamping(rawUrl);
 
-                            let finalDataUrl = null;
-                            if (res && res.scannedDataUrl) {
-                                window._scanCacheCF = {
-                                    scannedDataUrl: res.scannedDataUrl,
-                                    originalDataUrl: res.originalDataUrl,
-                                    base64Scanned: res.base64Scanned,
-                                    base64Original: res.base64Original,
-                                    corners: res.corners,
-                                    currentMode: 'scan'
-                                };
-                                if (preview) preview.src = res.scannedDataUrl;
-                                fileBase64_Global = res.base64Scanned;
-                                fileMime_Global = 'image/jpeg';
-                                finalDataUrl = res.scannedDataUrl;
-                                if (text) text.innerText = res.didCrop ? '✨ Auto-Scan: Tepi Dirapikan & Kontras' : '✨ Auto-Scan: Kontras & Background Bersih';
-                                if (btn) { btn.style.display = 'inline-block'; btn.innerText = 'Lihat Asli'; }
-                            } else {
-                                let canvas = document.createElement('canvas');
-                                const MAX_WIDTH = 1000;
-                                let width = img.width;
-                                let height = img.height;
-                                if (width > MAX_WIDTH) { height *= MAX_WIDTH / width; width = MAX_WIDTH; }
-                                canvas.width = width; canvas.height = height;
-                                let ctx = canvas.getContext('2d');
-                                ctx.drawImage(img, 0, 0, width, height);
-                                finalDataUrl = canvas.toDataURL('image/jpeg', 0.70);
-                                fileBase64_Global = finalDataUrl.split(',')[1];
-                                fileMime_Global = 'image/jpeg';
-                                if (text) text.innerText = 'Foto Kamera Tersimpan';
-                            }
-                            document.getElementById('paste-zone').innerHTML = "<b>✅ Struk siap & discan!</b>";
+                            window._scanCacheCF = {
+                                scannedDataUrl: comp.dataUrl,
+                                originalDataUrl: comp.dataUrl,
+                                base64Scanned: comp.base64,
+                                base64Original: comp.base64,
+                                corners: null,
+                                currentMode: 'original'
+                            };
+                            if (preview) preview.src = comp.dataUrl;
+                            fileBase64_Global = comp.base64;
+                            fileMime_Global = 'image/jpeg';
+                            let pz = document.getElementById('paste-zone');
+                            if (pz) pz.innerHTML = `<span class="material-symbols-outlined" style="font-size:17px; color:#15803d;">check_circle</span> <b>Foto bukti siap diunggah</b>`;
 
-                            // 🔥 TRIGGER AI PEMBACA NOMINAL DENGAN GAMBAR SCAN HASIL OPTIMASI 🔥
-                            if (finalDataUrl && typeof ekstrakNominalDariStruk === 'function') {
-                                ekstrakNominalDariStruk(finalDataUrl);
+                            // 🔥 TRIGGER AI PEMBACA NOMINAL DENGAN GAMBAR ASLI TERKOMPRES 🔥
+                            if (comp.dataUrl && typeof ekstrakNominalDariStruk === 'function') {
+                                ekstrakNominalDariStruk(comp.dataUrl);
                             }
                         };
                         img.src = e.target.result;
@@ -18970,22 +18964,21 @@
 
                 function bukaModalCropCF() {
                     if (typeof CBLDocScanner === 'undefined') return;
-                    CBLDocScanner.bukaModalCropManual('CF', function(res) {
+                    CBLDocScanner.bukaModalCropManual('CF', async function(res) {
                         if (res && res.scannedDataUrl) {
-                            window._scanCacheCF.scannedDataUrl = res.scannedDataUrl;
-                            window._scanCacheCF.base64Scanned = res.base64Scanned;
+                            let comp = await kompresDataUrlAgarRamping(res.scannedDataUrl);
+                            window._scanCacheCF.scannedDataUrl = comp.dataUrl;
+                            window._scanCacheCF.base64Scanned = comp.base64;
                             window._scanCacheCF.corners = res.corners;
                             window._scanCacheCF.currentMode = 'scan';
                             let img = document.getElementById('cf_preview');
-                            if (img) img.src = res.scannedDataUrl;
-                            fileBase64_Global = res.base64Scanned;
-                            let text = document.getElementById('cf_scan_status_text');
-                            if (text) text.innerText = '✂️ Sudut Disesuaikan Manual';
+                            if (img) img.src = comp.dataUrl;
+                            fileBase64_Global = comp.base64;
                             if (typeof ekstrakNominalDariStruk === 'function') {
-                                ekstrakNominalDariStruk(res.scannedDataUrl);
+                                ekstrakNominalDariStruk(comp.dataUrl);
                             }
                         }
-                    });
+                    }, { skipMagicFilter: true });
                 }
                 window.bukaModalCropCF = bukaModalCropCF;
 
