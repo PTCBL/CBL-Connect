@@ -9255,6 +9255,7 @@
             <script src="doc_scanner_logic.js?v=105"></script>
             <script src="dompet_rembes_logic.js"></script>
             <script src="piutang_chart_logic.js?v=123"></script>
+            <script src="analytics_growth_logic.js?v=124"></script>
             <script>
                 const APP_VERSION = "v6.5";
                 let isAuditUrl = window.location.search.includes('audit_');
@@ -13164,7 +13165,8 @@
                             };
                         }),
                         gudangData: gudangQty, isFiltered: isFiltered, lossGainData: lossGainArr,
-                        rankingPakan: arrProdFull, chartTrend: datasetsTrend
+                        rankingPakan: arrProdFull, chartTrend: datasetsTrend,
+                        growth: (typeof hitungAnalyticsGrowth === 'function') ? hitungAnalyticsGrowth(raw, fM, fY) : null
                     };
                 }
 
@@ -13186,6 +13188,7 @@
                     let yieldPerKg = safeNum(d.qty) > 0 ? (safeNum(d.profit) / safeNum(d.qty)) : 0;
                     document.getElementById('gl_val_yield').innerText = "Rp " + nf.format(yieldPerKg.toFixed(0));
                     document.getElementById('gl_val_qty').innerText = nf.format(safeNum(d.qty)) + " Kg";
+                    if (typeof renderAnalyticsGrowthBadges === 'function') renderAnalyticsGrowthBadges(d.growth);
                     document.getElementById('gl_val_masuk').innerText = "Rp " + nf.format(safeNum(d.masuk));
                     document.getElementById('gl_val_sehat').innerText = "Rp " + nf.format(safeNum(d.ptgSehat));
                     document.getElementById('gl_val_telat').innerText = "Rp " + nf.format(safeNum(d.ptgTelat));
@@ -14515,11 +14518,16 @@
                         }
                     }
 
+                    let dtdMixInfo = (mode === 'mom' && d.growth && d.growth.chartMixDtd) ? d.growth.chartMixDtd : null;
                     for (let i = 0; i < labels.length; i++) {
-                        let curr = qtyData[i];
-                        let prev = i === 0 ? 0 : qtyData[i - 1];
-                        let pct = prev === 0 ? (curr > 0 ? 100 : 0) : ((curr - prev) / prev) * 100;
-                        growthArr.push(pct);
+                        if (dtdMixInfo && i === dtdMixInfo.monthIdx) {
+                            growthArr.push(dtdMixInfo.pctDtd);
+                        } else {
+                            let curr = qtyData[i];
+                            let prev = i === 0 ? 0 : qtyData[i - 1];
+                            let pct = prev === 0 ? (curr > 0 ? 100 : 0) : ((curr - prev) / prev) * 100;
+                            growthArr.push(pct);
+                        }
                     }
 
                     let ctxMix = document.getElementById('chartMixGlobal').getContext('2d');
@@ -14552,7 +14560,11 @@
                                             if (c.dataset.yAxisID === 'yQty') return 'Volume: ' + nf.format(c.raw) + ' Kg';
                                             if (c.dataset.yAxisID === 'yGrowth') {
                                                 let sign = c.raw > 0 ? '+' : '';
-                                                return 'Growth: ' + sign + c.raw.toFixed(1) + '%';
+                                                if (dtdMixInfo && c.dataIndex === dtdMixInfo.monthIdx) {
+                                                    let mtmSign = dtdMixInfo.pctMtm > 0 ? '+' : '';
+                                                    return `Growth DtD (1-${dtdMixInfo.cutoffDay}): ${sign}${c.raw.toFixed(1)}% | MtM: ${mtmSign}${dtdMixInfo.pctMtm.toFixed(1)}%`;
+                                                }
+                                                return 'Growth MtM: ' + sign + c.raw.toFixed(1) + '%';
                                             }
                                             return '';
                                         }
