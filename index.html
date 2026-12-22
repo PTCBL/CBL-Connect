@@ -2737,6 +2737,14 @@
                             style="width:100%; padding:8px 10px; border:1px solid #93c5fd; border-radius:6px; font-size:12px; font-weight:700; box-sizing:border-box;">
                     </div>
 
+                    <div id="edit_lengkapi_masuk_shortcut" class="hidden" style="margin-bottom:12px;">
+                        <button type="button" onclick="bukaLengkapiMasukDariEditModal()"
+                            style="width:100%; padding:9px 10px; border-radius:8px; border:1px solid #86efac; background:#f0fdf4; color:#15803d; font-size:11.5px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px;">
+                            <span class="material-symbols-outlined" style="font-size:16px;">fact_check</span>
+                            Lengkapi Supplier, PO &amp; Foto Bukti
+                        </button>
+                    </div>
+
                     <label style="font-size:11px; font-weight:bold; color:#e65100;">Alasan Koreksi (Wajib):</label>
                     <input type="text" id="edit_alasan" placeholder="Cth: Typo, harusnya 400 Kg"
                         style="width:100%; padding:10px; margin-bottom:20px; border:1px solid #FEA405; border-radius:6px; font-size:12px; box-sizing:border-box;">
@@ -2746,6 +2754,141 @@
                             style="flex:1; padding:10px; border-radius:6px; border:none; background:#eee; color:#555; font-weight:bold; cursor:pointer;">Batal</button>
                         <button id="btn_simpan_edit_trx" onclick="simpanKoreksiTransaksi()"
                             style="flex:1; padding:10px; border-radius:6px; border:none; background:#e65100; color:white; font-weight:bold; cursor:pointer;">Simpan</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- MODAL LENGKAPI / EDIT DATA BARANG MASUK (KHUSUS ADMIN) -->
+            <div id="modal-lengkapi-masuk-admin" class="hidden" onclick="if(event.target===this) tutupModalLengkapiMasukAdmin()"
+                style="position:fixed; inset:0; background:rgba(15,23,42,0.72); backdrop-filter:blur(2px); z-index:10040; display:flex; justify-content:center; align-items:center; padding:14px; box-sizing:border-box;">
+                <div style="background:#ffffff; border-radius:14px; width:100%; max-width:520px; max-height:92vh; overflow:hidden; display:flex; flex-direction:column; box-shadow:0 20px 40px rgba(0,0,0,0.28);">
+                    <div style="padding:13px 16px; border-bottom:1px solid #e2e8f0; background:#f8fafc; display:flex; justify-content:space-between; align-items:center; gap:10px;">
+                        <div style="min-width:0;">
+                            <div style="font-size:14px; font-weight:800; color:#0f172a; display:flex; align-items:center; gap:6px;">
+                                <span class="material-symbols-outlined" style="font-size:19px; color:#15803d;">fact_check</span>
+                                Lengkapi / Edit Data Barang Masuk
+                            </div>
+                            <div id="lengkapi-masuk-subtitle" style="font-size:11px; color:#64748b; margin-top:2px;">Memuat detail transaksi...</div>
+                        </div>
+                        <button type="button" onclick="tutupModalLengkapiMasukAdmin()"
+                            style="border:1px solid #cbd5e1; background:#fff; color:#475569; border-radius:8px; width:30px; height:30px; display:flex; align-items:center; justify-content:center; cursor:pointer;">
+                            <span class="material-symbols-outlined" style="font-size:18px;">close</span>
+                        </button>
+                    </div>
+
+                    <div id="lengkapi-masuk-body" style="padding:14px 16px; overflow-y:auto; flex:1;">
+                        <div id="lengkapi-masuk-items-summary"
+                            style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:10px; padding:10px 12px; margin-bottom:12px; font-size:11.5px; color:#166534;">
+                        </div>
+
+                        <label id="lengkapi-masuk-siblings-wrap" class="hidden"
+                            style="display:flex; align-items:center; gap:8px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:8px 10px; margin-bottom:12px; cursor:pointer; font-size:11.5px; font-weight:700; color:#1e40af;">
+                            <input type="checkbox" id="lengkapi_masuk_apply_siblings" checked style="width:16px; height:16px; accent-color:#1d4ed8;">
+                            <span id="lengkapi-masuk-siblings-label">Terapkan ke semua item pakan dalam kedatangan ini</span>
+                        </label>
+
+                        <div style="margin-bottom:12px;">
+                            <label style="display:block; font-size:11.5px; font-weight:800; color:#334155; margin-bottom:4px;">
+                                Nama Supplier (disimpan di Catatan sebagai Supplier)
+                            </label>
+                            <input type="text" id="lengkapi_masuk_supplier" placeholder="Contoh: PT Mako / CV Sumber Jaya"
+                                style="width:100%; padding:9px 11px; border:1px solid #cbd5e1; border-radius:8px; font-size:12.5px; font-weight:600; box-sizing:border-box;">
+                        </div>
+
+                        <div style="margin-bottom:12px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; gap:6px;">
+                                <label style="font-size:11.5px; font-weight:800; color:#334155;">NOPOL Truk Ekspedisi</label>
+                                <button type="button" onclick="document.getElementById('lengkapi_masuk_nopol').value='D 8749 UA'"
+                                    style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; border-radius:6px; padding:2px 8px; font-size:10.5px; font-weight:700; cursor:pointer;">
+                                    Truk CBL (D 8749 UA)
+                                </button>
+                            </div>
+                            <input type="text" id="lengkapi_masuk_nopol" oninput="this.value=this.value.toUpperCase()" placeholder="Contoh: B 9123 XYZ"
+                                style="width:100%; padding:9px 11px; border:1px solid #cbd5e1; border-radius:8px; font-size:12.5px; font-weight:700; box-sizing:border-box;">
+                        </div>
+
+                        <div style="margin-bottom:14px;">
+                            <label style="display:block; font-size:11.5px; font-weight:800; color:#334155; margin-bottom:4px;">
+                                Tautkan Data PO (Buku PO)
+                            </label>
+                            <select id="lengkapi_masuk_po_id" onchange="onLengkapiMasukPOChange()"
+                                style="width:100%; padding:9px 11px; border:1px solid #cbd5e1; border-radius:8px; font-size:12px; font-weight:600; background:#fff; box-sizing:border-box;">
+                                <option value="">-- Tanpa PO --</option>
+                            </select>
+                            <div style="font-size:10.5px; color:#64748b; margin-top:4px;">
+                                Menautkan PO akan otomatis menghitung qty masuk &amp; menandai PO sebagai SELESAI di Buku PO.
+                            </div>
+                        </div>
+
+                        <!-- SLOT 1: FOTO SURAT JALAN -->
+                        <div style="border:1px solid #e2e8f0; border-radius:10px; padding:10px 12px; margin-bottom:10px; background:#f8fafc;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:6px;">
+                                <span style="font-size:11.5px; font-weight:800; color:#0f172a; display:flex; align-items:center; gap:5px;">
+                                    <span class="material-symbols-outlined" style="font-size:16px; color:#15803d;">description</span>
+                                    Slot 1: Foto Surat Jalan (SJ)
+                                </span>
+                                <span id="lengkapi_sj_badge" style="font-size:10px; font-weight:700; padding:2px 7px; border-radius:99px; background:#e2e8f0; color:#475569;">Belum ada</span>
+                            </div>
+                            <div id="lengkapi_sj_preview_wrap" class="hidden" style="margin-bottom:8px; text-align:center;">
+                                <img id="lengkapi_sj_preview_img" src="" alt="Preview SJ"
+                                    style="max-width:100%; max-height:160px; border-radius:8px; border:1px solid #cbd5e1; object-fit:contain; background:#fff; cursor:pointer;"
+                                    onclick="if(this.src) window.open(this.src, '_blank')">
+                            </div>
+                            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                <input type="file" id="lengkapi_sj_file" accept="image/*" class="hidden" onchange="handleLengkapiMasukFileChange('sj', this)">
+                                <button type="button" onclick="document.getElementById('lengkapi_sj_file').click()"
+                                    style="flex:1; min-width:130px; background:#15803d; color:#fff; border:none; border-radius:7px; padding:7px 10px; font-size:11.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:5px;">
+                                    <span class="material-symbols-outlined" style="font-size:15px;">upload</span> Pilih / Ganti SJ
+                                </button>
+                                <button type="button" id="btn_lengkapi_hapus_sj" onclick="tandaiHapusFotoLengkapiMasuk('sj')" class="hidden"
+                                    style="background:#fee2e2; color:#b91c1c; border:1px solid #fecaca; border-radius:7px; padding:7px 10px; font-size:11.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                                    <span class="material-symbols-outlined" style="font-size:15px;">delete</span> Hapus
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- SLOT 2: FOTO TRUK / NOPOL & MUATAN -->
+                        <div style="border:1px solid #e2e8f0; border-radius:10px; padding:10px 12px; margin-bottom:10px; background:#f8fafc;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:6px;">
+                                <span style="font-size:11.5px; font-weight:800; color:#0f172a; display:flex; align-items:center; gap:5px;">
+                                    <span class="material-symbols-outlined" style="font-size:16px; color:#1d4ed8;">local_shipping</span>
+                                    Slot 2: Foto Truk / Nopol &amp; Muatan
+                                </span>
+                                <span id="lengkapi_truk_badge" style="font-size:10px; font-weight:700; padding:2px 7px; border-radius:99px; background:#e2e8f0; color:#475569;">Belum ada</span>
+                            </div>
+                            <div id="lengkapi_truk_preview_wrap" class="hidden" style="margin-bottom:8px; text-align:center;">
+                                <img id="lengkapi_truk_preview_img" src="" alt="Preview Truk"
+                                    style="max-width:100%; max-height:160px; border-radius:8px; border:1px solid #cbd5e1; object-fit:contain; background:#fff; cursor:pointer;"
+                                    onclick="if(this.src) window.open(this.src, '_blank')">
+                            </div>
+                            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                <input type="file" id="lengkapi_truk_file" accept="image/*" class="hidden" onchange="handleLengkapiMasukFileChange('truk', this)">
+                                <button type="button" onclick="document.getElementById('lengkapi_truk_file').click()"
+                                    style="flex:1; min-width:130px; background:#1d4ed8; color:#fff; border:none; border-radius:7px; padding:7px 10px; font-size:11.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:5px;">
+                                    <span class="material-symbols-outlined" style="font-size:15px;">upload</span> Pilih / Ganti Foto Truk
+                                </button>
+                                <button type="button" id="btn_lengkapi_hapus_truk" onclick="tandaiHapusFotoLengkapiMasuk('truk')" class="hidden"
+                                    style="background:#fee2e2; color:#b91c1c; border:1px solid #fecaca; border-radius:7px; padding:7px 10px; font-size:11.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                                    <span class="material-symbols-outlined" style="font-size:15px;">delete</span> Hapus
+                                </button>
+                            </div>
+                        </div>
+
+                        <label style="display:flex; align-items:flex-start; gap:7px; font-size:10.5px; color:#475569; margin-top:6px; cursor:pointer;">
+                            <input type="checkbox" id="lengkapi_masuk_hapus_lama" checked style="margin-top:2px; accent-color:#15803d;">
+                            <span>Hapus otomatis file foto lama di Storage jika diganti/dihapus (aman: batal hapus jika masih dipakai gudang lain).</span>
+                        </label>
+                    </div>
+
+                    <div style="padding:12px 16px; border-top:1px solid #e2e8f0; background:#f8fafc; display:flex; gap:10px;">
+                        <button type="button" onclick="tutupModalLengkapiMasukAdmin()"
+                            style="flex:1; padding:10px; border-radius:8px; border:1px solid #cbd5e1; background:#fff; color:#475569; font-weight:700; font-size:12.5px; cursor:pointer;">
+                            Batal
+                        </button>
+                        <button type="button" id="btn_simpan_lengkapi_masuk" onclick="simpanLengkapiMasukAdmin()"
+                            style="flex:1.4; padding:10px; border-radius:8px; border:none; background:#15803d; color:#fff; font-weight:800; font-size:12.5px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:6px;">
+                            <span class="material-symbols-outlined" style="font-size:17px;">save</span> Simpan Perubahan
+                        </button>
                     </div>
                 </div>
             </div>
@@ -12585,7 +12728,7 @@
 
                     // 🚀 TEMBAK KE TABEL SUPABASE TAPI HANYA KOLOM YANG DIBUTUHKAN (SUPER CEPAT)
                     Promise.all([
-                        fetchSupabaseAll(`${SUPA_URL}/rest/v1/transaksi_pakan?tanggal=gte.${startDate}&tanggal=lte.${endDate}&select=tanggal,waktu_input,cabang,status,relasi,pakan,qty,catatan`),
+                        fetchSupabaseAll(`${SUPA_URL}/rest/v1/transaksi_pakan?tanggal=gte.${startDate}&tanggal=lte.${endDate}&select=id,tanggal,waktu_input,cabang,status,relasi,pakan,qty,catatan,armada,po_id`),
                         fetchSupabaseAll(`${SUPA_URL}/rest/v1/cashflow?tanggal=gte.${startDate}&tanggal=lte.${endDate}&select=tanggal,jenis,metode,kategori,relasi,nominal`)
                     ])
                         .then(([masterData, cfData]) => {
@@ -12626,7 +12769,7 @@
                                 }
 
                                 return {
-                                    tgl: row.tanggal, gudang: row.cabang, kat: cKat, catGroup: cGroup, status: row.status, relasi: row.relasi, pakan: row.pakan, qty: parseFloat(row.qty) || 0, isPending: false, timestamp: new Date(row.waktu_input || row.tanggal).getTime()
+                                    id: row.id, tgl: row.tanggal, gudang: row.cabang, kat: cKat, catGroup: cGroup, status: row.status, relasi: row.relasi, pakan: row.pakan, qty: parseFloat(row.qty) || 0, catatan: row.catatan || '', armada: row.armada || '', po_id: row.po_id || null, isPending: false, timestamp: new Date(row.waktu_input || row.tanggal).getTime()
                                 };
                             });
 
@@ -12719,7 +12862,7 @@
                             if (!globalDataBulan[row.tgl].items[row.kat][row.relasi]) globalDataBulan[row.tgl].items[row.kat][row.relasi] = [];
 
                             let exist = globalDataBulan[row.tgl].items[row.kat][row.relasi].find(x => x.pakan === row.pakan && x.isPending === row.isPending);
-                            if (exist) { exist.qty += row.qty; } else { globalDataBulan[row.tgl].items[row.kat][row.relasi].push({ pakan: row.pakan, qty: row.qty, isPending: row.isPending, timestamp: row.timestamp }); }
+                            if (exist) { exist.qty += row.qty; if (row.id && !exist.id) exist.id = row.id; } else { globalDataBulan[row.tgl].items[row.kat][row.relasi].push({ id: row.id || null, pakan: row.pakan, qty: row.qty, catatan: row.catatan || '', armada: row.armada || '', po_id: row.po_id || null, isPending: row.isPending, timestamp: row.timestamp }); }
                         });
                     }
                     renderMonthlySummary(summary, kategoriArr, currentBulan, currentTahun); renderCalendar(currentBulan, currentTahun, kategoriArr);
@@ -12811,7 +12954,12 @@
                             let colorCode = kat === "Masuk" ? "#FEA405" : (kat === "Pemakaian" ? "#4A90E2" : (kat === "Giling" ? "#9C27B0" : "#8AA624"));
                             html += `<div class="rekap-card" style="border-top: 4px solid ${colorCode};"><div class="rekap-title" style="font-size:15px; color:#333;">KATEGORI: ${kat.toUpperCase()}</div>`; textWA += `📌 *${kat.toUpperCase()}*\n`; let grandTotalKategori = 0;
                             for (let relasi in dayData.items[kat]) {
-                                html += `<div style="font-weight:bold; font-size:13px; margin-top:10px; color:#444;">${relasi}</div>`; textWA += `👤 ${relasi}\n`; let subTotal = 0;
+                                let relItems = dayData.items[kat][relasi] || [];
+                                let firstMasukId = (kat === "Masuk") ? (relItems.find(x => x.id && !x.isPending)?.id || null) : null;
+                                let btnLengkapiRekap = (kat === "Masuk" && currentRole === 'admin' && firstMasukId)
+                                    ? `<button type="button" onclick="bukaModalLengkapiMasukAdmin(${firstMasukId})" style="background:#f0fdf4; color:#15803d; border:1px solid #86efac; border-radius:6px; padding:3px 8px; font-size:10.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:4px;"><span class="material-symbols-outlined" style="font-size:13px;">fact_check</span> Lengkapi Data</button>`
+                                    : '';
+                                html += `<div style="font-weight:bold; font-size:13px; margin-top:10px; color:#444; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;"><span>${relasi}</span>${btnLengkapiRekap}</div>`; textWA += `👤 ${relasi}\n`; let subTotal = 0;
                                 dayData.items[kat][relasi].forEach(item => {
                                     let pendingStyle = item.isPending ? `background-color: #fff8e1; border-left: 3px solid #FEA405; padding-left: 5px; margin-bottom: 2px; border-radius: 4px;` : ``;
                                     let pendingText = item.isPending ? `<span style="font-size:10px; color:#FEA405; font-style:italic;"> (Menunggu Server ⏳)</span> <span class="material-symbols-outlined" style="font-size:14px; color:#c62828; vertical-align:middle; cursor:pointer; margin-left:5px;" onclick="hapusPendingData(${item.timestamp})">delete</span>` : '';
@@ -23740,8 +23888,10 @@
 
                     let nopolWrap = document.getElementById('edit_nopol_wrap');
                     let nopolInp = document.getElementById('edit_nopol_masuk');
+                    let lengkapiShortcut = document.getElementById('edit_lengkapi_masuk_shortcut');
+                    let isMasukEdit = String(t.status || '').toLowerCase() === 'masuk';
                     if (nopolWrap && nopolInp) {
-                        if (String(t.status || '').toLowerCase() === 'masuk') {
+                        if (isMasukEdit) {
                             nopolWrap.classList.remove('hidden');
                             nopolInp.value = String(t.armada || '').trim().toUpperCase();
                         } else {
@@ -23749,8 +23899,21 @@
                             nopolInp.value = '';
                         }
                     }
+                    if (lengkapiShortcut) {
+                        if (isMasukEdit && String(currentRole || '').toLowerCase() === 'admin') {
+                            lengkapiShortcut.classList.remove('hidden');
+                        } else {
+                            lengkapiShortcut.classList.add('hidden');
+                        }
+                    }
 
                     document.getElementById('modal-edit-transaksi').classList.remove('hidden');
+                }
+
+                function bukaLengkapiMasukDariEditModal() {
+                    let txId = document.getElementById('edit_trx_id').value;
+                    document.getElementById('modal-edit-transaksi').classList.add('hidden');
+                    if (txId) bukaModalLengkapiMasukAdmin(txId);
                 }
 
                 function hitungSelisihEdit() {
@@ -23984,6 +24147,485 @@
                         .finally(() => { btn.innerHTML = "Simpan"; btn.disabled = false; });
                 }
 
+                // ==========================================
+                // FITUR ADMIN: LENGKAPI / EDIT DATA BARANG MASUK
+                // ==========================================
+                window._lengkapiMasukState = null;
+
+                function ekstrakSupplierDariCatatan(catatanStr) {
+                    let m = String(catatanStr || '').match(/\(Supplier:\s*([^)]+)\)/i);
+                    return m && m[1] ? m[1].trim() : '';
+                }
+
+                function bangunCatatanLengkapiMasuk(catatanLama, opts) {
+                    let parsed = parseLinkDokumentasiMasuk(catatanLama || '');
+                    let base = String(parsed.cleanText || '')
+                        .replace(/\s*\(Supplier:\s*[^)]*\)/gi, '')
+                        .replace(/\s{2,}/g, ' ')
+                        .trim();
+
+                    let sup = String(opts.supplier || '').trim();
+                    if (sup) {
+                        base = base ? `${base} (Supplier: ${sup})` : `(Supplier: ${sup})`;
+                    }
+
+                    let parts = [];
+                    if (base) parts.push(base);
+                    if (opts.linkSJ) parts.push(`Link SJ: ${opts.linkSJ}`);
+                    if (opts.linkTruk) parts.push(`Link Foto Truk: ${opts.linkTruk}`);
+                    return parts.join('\n').trim();
+                }
+
+                function ekstrakFolderPaketDariUrl(urlStr) {
+                    let m = String(urlStr || '').match(/\/storage\/v1\/object\/public\/berkas_cbl\/(.+)\/[^/]+$/);
+                    if (m && m[1] && m[1].startsWith('bukti_masuk/')) {
+                        return decodeURIComponent(m[1]);
+                    }
+                    return '';
+                }
+
+                async function hapusFileStorageJikaAman(oldUrl, excludedTxIds) {
+                    if (!oldUrl) return false;
+                    let m = String(oldUrl).match(/\/storage\/v1\/object\/public\/berkas_cbl\/(.+)$/);
+                    if (!m || !m[1]) return false;
+                    let relPath = decodeURIComponent(m[1].split('?')[0]);
+                    if (!relPath) return false;
+
+                    try {
+                        let resCheck = await fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?catatan=ilike.*${encodeURIComponent(relPath)}*&select=id&limit=20`, {
+                            headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+                        });
+                        if (resCheck.ok) {
+                            let refs = await resCheck.json();
+                            let excludedSet = new Set((excludedTxIds || []).map(x => String(x)));
+                            let otherRefs = (Array.isArray(refs) ? refs : []).filter(r => !excludedSet.has(String(r.id)));
+                            if (otherRefs.length > 0) {
+                                console.log("Skip hapus storage karena masih dipakai transaksi lain:", relPath);
+                                return false;
+                            }
+                        }
+
+                        let resDel = await fetch(`${SUPA_URL}/storage/v1/object/berkas_cbl/${relPath}`, {
+                            method: 'DELETE',
+                            headers: {
+                                'apikey': SUPA_ANON_KEY,
+                                'Authorization': `Bearer ${SUPA_ANON_KEY}`
+                            }
+                        });
+                        return resDel.ok;
+                    } catch (e) {
+                        console.warn("Gagal hapus file lama di storage (non-fatal):", e);
+                        return false;
+                    }
+                }
+
+                function renderPreviewFotoLengkapiMasuk(slot) {
+                    let st = window._lengkapiMasukState;
+                    if (!st) return;
+                    let isSJ = slot === 'sj';
+                    let badgeEl = document.getElementById(isSJ ? 'lengkapi_sj_badge' : 'lengkapi_truk_badge');
+                    let wrapEl = document.getElementById(isSJ ? 'lengkapi_sj_preview_wrap' : 'lengkapi_truk_preview_wrap');
+                    let imgEl = document.getElementById(isSJ ? 'lengkapi_sj_preview_img' : 'lengkapi_truk_preview_img');
+                    let btnHapus = document.getElementById(isSJ ? 'btn_lengkapi_hapus_sj' : 'btn_lengkapi_hapus_truk');
+
+                    let newDataUrl = isSJ ? st.newSJDataUrl : st.newTrukDataUrl;
+                    let oldUrl = isSJ ? st.oldLinkSJ : st.oldLinkTruk;
+                    let isRemoved = isSJ ? st.removeSJ : st.removeTruk;
+
+                    if (newDataUrl) {
+                        badgeEl.innerText = 'Foto baru siap diunggah';
+                        badgeEl.style.background = '#dcfce7';
+                        badgeEl.style.color = '#166534';
+                        imgEl.src = newDataUrl;
+                        wrapEl.classList.remove('hidden');
+                        btnHapus.classList.remove('hidden');
+                    } else if (!isRemoved && oldUrl) {
+                        badgeEl.innerText = 'Sudah ada';
+                        badgeEl.style.background = '#dbeafe';
+                        badgeEl.style.color = '#1e40af';
+                        imgEl.src = oldUrl;
+                        wrapEl.classList.remove('hidden');
+                        btnHapus.classList.remove('hidden');
+                    } else {
+                        badgeEl.innerText = isRemoved && oldUrl ? 'Akan dihapus' : 'Belum ada';
+                        badgeEl.style.background = isRemoved && oldUrl ? '#fee2e2' : '#e2e8f0';
+                        badgeEl.style.color = isRemoved && oldUrl ? '#b91c1c' : '#475569';
+                        imgEl.src = '';
+                        wrapEl.classList.add('hidden');
+                        btnHapus.classList.add('hidden');
+                    }
+                }
+
+                async function handleLengkapiMasukFileChange(slot, inputEl) {
+                    if (!inputEl || !inputEl.files || !inputEl.files[0]) return;
+                    if (!window._lengkapiMasukState) return;
+                    let file = inputEl.files[0];
+                    let reader = new FileReader();
+                    reader.onload = async function (ev) {
+                        try {
+                            let rawDataUrl = ev.target.result;
+                            let compressed = (typeof kompresDataUrlAgarRamping === 'function')
+                                ? await kompresDataUrlAgarRamping(rawDataUrl, 380000)
+                                : rawDataUrl;
+                            if (slot === 'sj') {
+                                window._lengkapiMasukState.newSJDataUrl = compressed;
+                                window._lengkapiMasukState.removeSJ = false;
+                            } else {
+                                window._lengkapiMasukState.newTrukDataUrl = compressed;
+                                window._lengkapiMasukState.removeTruk = false;
+                            }
+                            renderPreviewFotoLengkapiMasuk(slot);
+                        } catch (err) {
+                            alert("Gagal memproses gambar: " + err.message);
+                        }
+                    };
+                    reader.readAsDataURL(file);
+                    inputEl.value = '';
+                }
+
+                function tandaiHapusFotoLengkapiMasuk(slot) {
+                    if (!window._lengkapiMasukState) return;
+                    if (slot === 'sj') {
+                        window._lengkapiMasukState.newSJDataUrl = null;
+                        window._lengkapiMasukState.removeSJ = true;
+                    } else {
+                        window._lengkapiMasukState.newTrukDataUrl = null;
+                        window._lengkapiMasukState.removeTruk = true;
+                    }
+                    renderPreviewFotoLengkapiMasuk(slot);
+                }
+
+                function onLengkapiMasukPOChange() {
+                    let st = window._lengkapiMasukState;
+                    if (!st) return;
+                    let selVal = document.getElementById('lengkapi_masuk_po_id').value;
+                    let supInput = document.getElementById('lengkapi_masuk_supplier');
+                    if (selVal && supInput && !supInput.value.trim()) {
+                        let poObj = (st.poList || []).find(p => String(p.id) === String(selVal));
+                        if (poObj && poObj.supplier) {
+                            supInput.value = poObj.supplier;
+                        }
+                    }
+                }
+
+                function tutupModalLengkapiMasukAdmin() {
+                    let modal = document.getElementById('modal-lengkapi-masuk-admin');
+                    if (modal) modal.classList.add('hidden');
+                    window._lengkapiMasukState = null;
+                }
+
+                async function bukaModalLengkapiMasukAdmin(txId) {
+                    if (currentRole !== 'admin') return alert("Fitur ini hanya tersedia untuk Admin Pusat.");
+                    if (!navigator.onLine) return alert("Wajib online untuk melengkapi data Barang Masuk.");
+                    if (!txId) return;
+
+                    let modal = document.getElementById('modal-lengkapi-masuk-admin');
+                    let subEl = document.getElementById('lengkapi-masuk-subtitle');
+                    let sumEl = document.getElementById('lengkapi-masuk-items-summary');
+                    let sibWrap = document.getElementById('lengkapi-masuk-siblings-wrap');
+                    let poSelect = document.getElementById('lengkapi_masuk_po_id');
+
+                    subEl.innerText = 'Menarik data transaksi & daftar PO...';
+                    sumEl.innerHTML = 'Memuat detail...';
+                    sibWrap.classList.add('hidden');
+                    poSelect.innerHTML = '<option value="">Memuat daftar PO...</option>';
+                    modal.classList.remove('hidden');
+
+                    try {
+                        let headers = { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` };
+                        let resTx = await fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?id=eq.${encodeURIComponent(txId)}&select=*`, { headers });
+                        if (!resTx.ok) throw new Error("Gagal mengambil transaksi.");
+                        let txRows = await resTx.json();
+                        if (!txRows || txRows.length === 0) throw new Error("Data transaksi tidak ditemukan.");
+                        let primaryRow = txRows[0];
+
+                        // Cari item sibling dalam kedatangan yang sama
+                        let resSameDay = await fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?status=eq.Masuk&tanggal=eq.${encodeURIComponent(primaryRow.tanggal)}&cabang=eq.${encodeURIComponent(primaryRow.cabang || '')}&relasi=eq.${encodeURIComponent(primaryRow.relasi || '')}&select=*&order=waktu_input.asc`, { headers });
+                        let sameDayRows = resSameDay.ok ? await resSameDay.json() : [primaryRow];
+
+                        let primaryHashPrefix = '';
+                        if (primaryRow.hash_str && String(primaryRow.hash_str).includes('_')) {
+                            let partsH = String(primaryRow.hash_str).split('_');
+                            partsH.pop();
+                            primaryHashPrefix = partsH.join('_');
+                        }
+                        let primaryTs = new Date(primaryRow.waktu_input || primaryRow.tanggal).getTime();
+
+                        let siblingRows = (Array.isArray(sameDayRows) ? sameDayRows : [primaryRow]).filter(r => {
+                            if (String(r.id) === String(primaryRow.id)) return true;
+                            if (primaryHashPrefix && r.hash_str && String(r.hash_str).startsWith(primaryHashPrefix + '_')) return true;
+                            let rTs = new Date(r.waktu_input || r.tanggal).getTime();
+                            return Math.abs(rTs - primaryTs) <= 120000;
+                        });
+                        if (siblingRows.length === 0) siblingRows = [primaryRow];
+
+                        // Tarik PO yang MENUNGGU + PO yang sudah tertaut (jika ada)
+                        let resPO = await fetch(`${SUPA_URL}/rest/v1/data_po?status=eq.MENUNGGU&order=tanggal_pesan.desc&limit=60`, { headers });
+                        let poList = resPO.ok ? await resPO.json() : [];
+                        if (!Array.isArray(poList)) poList = [];
+
+                        let currentPoId = primaryRow.po_id || siblingRows.map(r => r.po_id).find(Boolean) || null;
+                        if (currentPoId && !poList.some(p => String(p.id) === String(currentPoId))) {
+                            let resCurPO = await fetch(`${SUPA_URL}/rest/v1/data_po?id=eq.${encodeURIComponent(currentPoId)}&select=*`, { headers });
+                            if (resCurPO.ok) {
+                                let curPOArr = await resCurPO.json();
+                                if (curPOArr && curPOArr[0]) poList.unshift(curPOArr[0]);
+                            }
+                        }
+
+                        // Gabungkan info eksisting dari primaryRow / siblingRows
+                        let parsedPrimary = parseLinkDokumentasiMasuk(primaryRow.catatan || '');
+                        let existingLinkSJ = parsedPrimary.linkSJ || siblingRows.map(r => parseLinkDokumentasiMasuk(r.catatan || '').linkSJ).find(Boolean) || '';
+                        let existingLinkTruk = parsedPrimary.linkTruk || siblingRows.map(r => parseLinkDokumentasiMasuk(r.catatan || '').linkTruk).find(Boolean) || '';
+                        let existingSupplier = ekstrakSupplierDariCatatan(primaryRow.catatan || '') || siblingRows.map(r => ekstrakSupplierDariCatatan(r.catatan || '')).find(Boolean) || '';
+                        let existingNopol = String(primaryRow.armada || siblingRows.map(r => r.armada).find(Boolean) || '').trim().toUpperCase();
+
+                        window._lengkapiMasukState = {
+                            primaryRow,
+                            siblingRows,
+                            poList,
+                            oldPoId: currentPoId,
+                            oldLinkSJ: existingLinkSJ,
+                            oldLinkTruk: existingLinkTruk,
+                            newSJDataUrl: null,
+                            newTrukDataUrl: null,
+                            removeSJ: false,
+                            removeTruk: false
+                        };
+
+                        let tglIndo = primaryRow.tanggal ? primaryRow.tanggal.split('-').reverse().join('/') : '-';
+                        subEl.innerText = `${tglIndo} · ${primaryRow.cabang || '-'} · ${primaryRow.relasi || '-'}`;
+
+                        let nf = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
+                        let totalKg = siblingRows.reduce((acc, r) => acc + (parseFloat(r.qty) || 0), 0);
+                        let itemLines = siblingRows.map(r => `<li><b>${r.pakan}</b>: ${nf.format(parseFloat(r.qty) || 0)} ${r.satuan || 'Kg'}</li>`).join('');
+                        sumEl.innerHTML = `<div style="font-weight:800; margin-bottom:4px;">Item Pakan Kedatangan Ini (Total ${nf.format(totalKg)} Kg):</div><ul style="margin:0; padding-left:16px; line-height:1.5;">${itemLines}</ul>`;
+
+                        if (siblingRows.length > 1) {
+                            sibWrap.classList.remove('hidden');
+                            document.getElementById('lengkapi_masuk_apply_siblings').checked = true;
+                            document.getElementById('lengkapi-masuk-siblings-label').innerText = `Terapkan ke semua item pakan dalam kedatangan ini (${siblingRows.length} item)`;
+                        } else {
+                            sibWrap.classList.add('hidden');
+                        }
+
+                        document.getElementById('lengkapi_masuk_supplier').value = existingSupplier;
+                        document.getElementById('lengkapi_masuk_nopol').value = existingNopol;
+                        document.getElementById('lengkapi_masuk_hapus_lama').checked = true;
+
+                        let poOptionsHtml = `<option value="">-- Tanpa PO --</option>`;
+                        poList.forEach(po => {
+                            let itemsTxt = (Array.isArray(po.items) ? po.items : []).map(it => `${it.alias || it.nama_asli || ''} ${it.qty || ''}`).join(', ');
+                            let tglPo = po.tanggal_pesan ? String(po.tanggal_pesan).split('T')[0].split('-').reverse().join('/') : '';
+                            let statusTag = po.status === 'SELESAI' ? '[TERTAUT / SELESAI]' : '[MENUNGGU]';
+                            let selectedAttr = (currentPoId && String(po.id) === String(currentPoId)) ? 'selected' : '';
+                            poOptionsHtml += `<option value="${po.id}" ${selectedAttr}>${statusTag} ${po.kode_po || 'PO-' + po.id} · ${po.supplier || '-'} (${tglPo}) ${itemsTxt ? '- ' + itemsTxt.slice(0, 45) : ''}</option>`;
+                        });
+                        poSelect.innerHTML = poOptionsHtml;
+
+                        renderPreviewFotoLengkapiMasuk('sj');
+                        renderPreviewFotoLengkapiMasuk('truk');
+                    } catch (e) {
+                        console.error("Gagal buka modal lengkapi masuk:", e);
+                        alert("Gagal memuat detail Barang Masuk: " + e.message);
+                        tutupModalLengkapiMasukAdmin();
+                    }
+                }
+                window.bukaModalLengkapiMasukAdmin = bukaModalLengkapiMasukAdmin;
+
+                async function simpanLengkapiMasukAdmin() {
+                    let st = window._lengkapiMasukState;
+                    if (!st || !st.primaryRow) return;
+
+                    let btn = document.getElementById('btn_simpan_lengkapi_masuk');
+                    let origHtml = btn.innerHTML;
+                    btn.disabled = true;
+                    btn.innerHTML = `<span class="material-symbols-outlined icon-spin" style="font-size:17px;">sync</span> Menyimpan...`;
+
+                    try {
+                        let applySiblings = st.siblingRows.length > 1 && document.getElementById('lengkapi_masuk_apply_siblings').checked;
+                        let targetRows = applySiblings ? st.siblingRows : [st.primaryRow];
+
+                        let supplierVal = document.getElementById('lengkapi_masuk_supplier').value.trim();
+                        let nopolVal = document.getElementById('lengkapi_masuk_nopol').value.trim().toUpperCase();
+                        let poSelectVal = document.getElementById('lengkapi_masuk_po_id').value;
+                        let newPoId = poSelectVal ? (isNaN(Number(poSelectVal)) ? poSelectVal : Number(poSelectVal)) : null;
+                        let hapusLama = document.getElementById('lengkapi_masuk_hapus_lama').checked;
+
+                        // Tentukan folder penyimpanan paket foto
+                        let targetFolder = ekstrakFolderPaketDariUrl(st.oldLinkSJ) || ekstrakFolderPaketDariUrl(st.oldLinkTruk);
+                        if (!targetFolder) {
+                            let tglParts = String(st.primaryRow.tanggal || new Date().toISOString().split('T')[0]).split('-');
+                            let yyyy = tglParts[0] || new Date().getFullYear();
+                            let mm = tglParts[1] || '01';
+                            let dd = tglParts[2] || '01';
+                            let cleanCab = String(st.primaryRow.cabang || 'GUDANG').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 12);
+                            let cleanPkn = String(st.primaryRow.pakan || 'PAKAN').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 16);
+                            let cleanNpl = String(nopolVal || 'TANPANOPOL').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 12);
+                            let hhmm = new Date().toTimeString().slice(0, 5).replace(':', '');
+                            targetFolder = `bukti_masuk/${yyyy}-${mm}/${dd}_${cleanCab}_${cleanPkn}_${cleanNpl}_${hhmm}`;
+                        }
+
+                        // Upload foto baru jika dipilih
+                        let finalLinkSJ = st.removeSJ ? '' : (st.oldLinkSJ || '');
+                        let finalLinkTruk = st.removeTruk ? '' : (st.oldLinkTruk || '');
+                        let tsSuffix = Date.now();
+
+                        if (st.newSJDataUrl) {
+                            let base64SJ = st.newSJDataUrl.split(',')[1];
+                            finalLinkSJ = await uploadGambarKeSupabase(base64SJ, 'image/jpeg', targetFolder, `sj_${tsSuffix}.jpg`);
+                        }
+                        if (st.newTrukDataUrl) {
+                            let base64Truk = st.newTrukDataUrl.split(',')[1];
+                            finalLinkTruk = await uploadGambarKeSupabase(base64Truk, 'image/jpeg', targetFolder, `truk_muatan_${tsSuffix}.jpg`);
+                        }
+
+                        // Patch semua target rows di transaksi_pakan
+                        let updatedIds = [];
+                        let updatedMap = new Map();
+                        for (let row of targetRows) {
+                            let catatanBaru = bangunCatatanLengkapiMasuk(row.catatan || '', {
+                                supplier: supplierVal,
+                                linkSJ: finalLinkSJ,
+                                linkTruk: finalLinkTruk
+                            });
+
+                            let patchBody = {
+                                armada: nopolVal || null,
+                                po_id: newPoId,
+                                catatan: catatanBaru
+                            };
+
+                            let resPatch = await fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?id=eq.${encodeURIComponent(row.id)}`, {
+                                method: 'PATCH',
+                                headers: {
+                                    'apikey': SUPA_ANON_KEY,
+                                    'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                                    'Content-Type': 'application/json',
+                                    'Prefer': 'return=representation',
+                                    'x-pin-karyawan': currentLoggedPin || '1234'
+                                },
+                                body: JSON.stringify(patchBody)
+                            });
+
+                            if (!resPatch.ok) {
+                                let errTxt = await resPatch.text();
+                                throw new Error(`Gagal update baris #${row.id}: ${errTxt}`);
+                            }
+                            let resRows = await resPatch.json();
+                            if (Array.isArray(resRows) && resRows.length > 0) {
+                                updatedIds.push(row.id);
+                                updatedMap.set(String(row.id), resRows[0]);
+                            }
+                        }
+
+                        if (updatedIds.length === 0) {
+                            throw new Error("Update ditolak database (pastikan login sebagai Admin dengan PIN valid).");
+                        }
+
+                        // Hapus file lama di Storage secara aman jika diganti / dihapus
+                        let storageCleanedCount = 0;
+                        if (hapusLama) {
+                            if (st.oldLinkSJ && finalLinkSJ !== st.oldLinkSJ) {
+                                if (await hapusFileStorageJikaAman(st.oldLinkSJ, updatedIds)) storageCleanedCount++;
+                            }
+                            if (st.oldLinkTruk && finalLinkTruk !== st.oldLinkTruk) {
+                                if (await hapusFileStorageJikaAman(st.oldLinkTruk, updatedIds)) storageCleanedCount++;
+                            }
+                        }
+
+                        // Sinkronisasi Buku PO (data_po)
+                        if (newPoId && typeof cekUpdateStatusPOLinked === 'function') {
+                            let itemsMap = {};
+                            targetRows.forEach(r => {
+                                let pName = String(r.pakan || '').trim();
+                                if (pName) itemsMap[pName] = (itemsMap[pName] || 0) + (parseFloat(r.qty) || 0);
+                            });
+                            await cekUpdateStatusPOLinked([{
+                                status: 'Masuk',
+                                po_id: newPoId,
+                                tanggal: st.primaryRow.tanggal,
+                                items: itemsMap
+                            }]);
+                        }
+
+                        // Jika sebelumnya tertaut ke PO lama dan sekarang dilepas/diganti, cek apakah PO lama masih punya transaksi lain
+                        if (st.oldPoId && String(st.oldPoId) !== String(newPoId || '')) {
+                            try {
+                                let resRefPO = await fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?po_id=eq.${encodeURIComponent(st.oldPoId)}&select=id&limit=1`, {
+                                    headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+                                });
+                                let refPO = resRefPO.ok ? await resRefPO.json() : [];
+                                if (Array.isArray(refPO) && refPO.length === 0) {
+                                    await fetch(`${SUPA_URL}/rest/v1/data_po?id=eq.${encodeURIComponent(st.oldPoId)}`, {
+                                        method: 'PATCH',
+                                        headers: {
+                                            'apikey': SUPA_ANON_KEY,
+                                            'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                                            'Content-Type': 'application/json'
+                                        },
+                                        body: JSON.stringify({ status: 'MENUNGGU', tanggal_selesai: null })
+                                    });
+                                }
+                            } catch (ePo) {
+                                console.warn("Gagal reset PO lama:", ePo);
+                            }
+                        }
+
+                        // Sinkronkan state lokal Review Harian & Rekap
+                        if (Array.isArray(globalTransaksiHariIni) && globalTransaksiHariIni.length > 0) {
+                            globalTransaksiHariIni.forEach(t => {
+                                let u = updatedMap.get(String(t.id));
+                                if (u) {
+                                    t.armada = u.armada;
+                                    t.po_id = u.po_id;
+                                    t.catatan = u.catatan;
+                                }
+                            });
+                            let modalReview = document.getElementById('modal-review-harian');
+                            if (modalReview && !modalReview.classList.contains('hidden')) {
+                                renderListReviewHarian();
+                            }
+                        }
+
+                        if (Array.isArray(rawMasterGlobal) && rawMasterGlobal.length > 0) {
+                            rawMasterGlobal.forEach(r => {
+                                let u = updatedMap.get(String(r.id));
+                                if (u) {
+                                    r.armada = u.armada || '';
+                                    r.po_id = u.po_id || null;
+                                    r.catatan = u.catatan || '';
+                                }
+                            });
+                            // Hapus cache localStorage rekap bulan terkait agar refresh berikutnya segar
+                            if (st.primaryRow.tanggal) {
+                                let [yy, mm] = String(st.primaryRow.tanggal).split('-');
+                                if (yy && mm) localStorage.removeItem(`rekap_cbl_${yy}_${parseInt(mm, 10)}`);
+                            }
+                            let selectedCal = document.querySelector('.cal-day.selected');
+                            let selectedDateStr = selectedCal ? selectedCal.id.replace('cal-', '') : '';
+                            terapkanFilter();
+                            if (selectedDateStr && globalDataBulan[selectedDateStr]) {
+                                klikTanggalMaster(selectedDateStr);
+                            }
+                        }
+
+                        let infoMsg = `Data Barang Masuk berhasil diperbarui (${updatedIds.length} item).`;
+                        if (newPoId) infoMsg += `\nBuku PO otomatis disinkronkan.`;
+                        if (storageCleanedCount > 0) infoMsg += `\n${storageCleanedCount} file foto lama dibersihkan dari Storage.`;
+
+                        tutupModalLengkapiMasukAdmin();
+                        alert(infoMsg);
+                    } catch (e) {
+                        console.error("Gagal simpan lengkapi masuk:", e);
+                        alert("Gagal menyimpan perubahan: " + e.message);
+                    } finally {
+                        btn.disabled = false;
+                        btn.innerHTML = origHtml;
+                    }
+                }
+                window.simpanLengkapiMasukAdmin = simpanLengkapiMasukAdmin;
+
                 function getKategoriReview(row) {
                     let namaRelasi = String(row.relasi || "").toLowerCase().trim();
                     let catatanLengkap = String(row.catatan || "").toLowerCase();
@@ -24164,6 +24806,10 @@
                             ? `<span style="display:inline-flex; align-items:center; gap:3px; background:#eff6ff; color:#1e40af; border:1px solid #bfdbfe; font-size:9.5px; font-weight:800; padding:1px 6px; border-radius:5px; margin-left:5px;"><span class="material-symbols-outlined" style="font-size:12px;">local_shipping</span>${nopolMasukGrup}</span>`
                             : '';
 
+                        let btnLengkapiReview = (g.status === 'Masuk' && currentRole === 'admin' && g.items[0] && g.items[0].id)
+                            ? `<button type="button" onclick="bukaModalLengkapiMasukAdmin(${g.items[0].id})" style="background:#f0fdf4; color:#15803d; border:1px solid #86efac; border-radius:6px; padding:3px 8px; font-size:10.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:4px;"><span class="material-symbols-outlined" style="font-size:13px;">fact_check</span> Lengkapi Data</button>`
+                            : '';
+
                         html += `
         <div style="background:#fff; border:1px solid #DBE4C9; border-radius:8px; padding:10px; margin-bottom:10px; box-shadow:0 2px 4px rgba(0,0,0,0.02);">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px; border-bottom:2px solid #f4f7f0; padding-bottom:8px; gap:6px; flex-wrap:wrap;">
@@ -24172,7 +24818,10 @@
                     <strong style="font-size:14px; color:#333; margin-left:4px;">${g.relasi} <span style="font-size:10px; color:#888;">(${g.cabang})</span></strong>
                     ${nopolBadgeHtml}
                 </div>
-                <div style="font-size:11px; color:#888; font-weight:bold;">${g.waktu_awal}</div>
+                <div style="display:flex; align-items:center; gap:8px;">
+                    ${btnLengkapiReview}
+                    <div style="font-size:11px; color:#888; font-weight:bold;">${g.waktu_awal}</div>
+                </div>
             </div>
             <div>${itemHtml}</div>
             ${subt > 0 ? `<div style="margin-top:8px; border-top:1px dashed #eee; padding-top:8px; font-weight:bold; font-size:12px; color:#333;">Total: ${nf.format(subt)} Kg ${infoAvgUI}</div>` : ''}
