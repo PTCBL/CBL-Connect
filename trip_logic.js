@@ -127,10 +127,21 @@ function formatPakanSummaryClean(manifestItems) {
 }
 window.formatPakanSummaryClean = formatPakanSummaryClean;
 
+function isRoleDefaultIkutAntar(roleStr) {
+    let r = String(roleStr || '').trim().toLowerCase();
+    return r.includes('sopir') || r.includes('kernek') || r.includes('driver') || r.includes('kernet');
+}
+window.isRoleDefaultIkutAntar = isRoleDefaultIkutAntar;
+
 function getTripKruIds(tr) {
     if (!tr || tr.armada === KLAIM_KRU_ARMADA_SENTINEL) return [];
     let meta = getTripMetaInfo(tr);
     if (meta.tanpaKru) return [];
+    let colAntar = Array.isArray(tr.kru_antar_ids) ? tr.kru_antar_ids.map(Number).filter(n => !isNaN(n) && n > 0) : [];
+    let colMuat = Array.isArray(tr.kru_muat_saja_ids) ? tr.kru_muat_saja_ids.map(Number).filter(n => !isNaN(n) && n > 0) : [];
+    if (colAntar.length > 0 || colMuat.length > 0) {
+        return [...new Set([...colAntar, ...colMuat])];
+    }
     if (Array.isArray(meta.kruIdsExplicit) && meta.kruIdsExplicit.length > 0) {
         return meta.kruIdsExplicit;
     }
@@ -146,6 +157,52 @@ function getTripKruIds(tr) {
     return [...new Set(legacy.map(Number).filter(n => !isNaN(n) && n > 0))];
 }
 window.getTripKruIds = getTripKruIds;
+
+function getTripKruSplit(tr) {
+    if (!tr || tr.armada === KLAIM_KRU_ARMADA_SENTINEL) return { antarIds: [], muatSajaIds: [], allIds: [] };
+    let meta = getTripMetaInfo(tr);
+    if (meta.tanpaKru) return { antarIds: [], muatSajaIds: [], allIds: [] };
+
+    let colAntar = Array.isArray(tr.kru_antar_ids) ? [...new Set(tr.kru_antar_ids.map(Number).filter(n => !isNaN(n) && n > 0))] : [];
+    let colMuat = Array.isArray(tr.kru_muat_saja_ids) ? [...new Set(tr.kru_muat_saja_ids.map(Number).filter(n => !isNaN(n) && n > 0))] : [];
+    if (colAntar.length > 0 || colMuat.length > 0) {
+        let antarSet = new Set(colAntar);
+        let cleanMuat = colMuat.filter(id => !antarSet.has(id));
+        return { antarIds: colAntar, muatSajaIds: cleanMuat, allIds: [...colAntar, ...cleanMuat] };
+    }
+
+    let allIds = getTripKruIds(tr);
+    if (allIds.length === 0) return { antarIds: [], muatSajaIds: [], allIds: [] };
+
+    let isMandiri = (tr.armada === 'Ambil Mandiri' || String(tr.armada || '').toLowerCase().includes('ambil'));
+    if (meta.isBongkarMasuk || isMandiri) {
+        return { antarIds: [], muatSajaIds: allIds, allIds };
+    }
+
+    // Fallback pintar untuk data lama sebelum kolom kru_antar_ids diisi:
+    // Sopir & Kernek otomatis masuk antarIds; Petugas Gudang / Anak Kandang masuk muatSajaIds
+    let users = window.tripState?.cachedUsers || [];
+    let roleMap = {};
+    users.forEach(u => { if (u && u.id) roleMap[Number(u.id)] = u.role || ''; });
+
+    let antarIds = [];
+    let muatSajaIds = [];
+    allIds.forEach(uid => {
+        if (isRoleDefaultIkutAntar(roleMap[uid])) antarIds.push(uid);
+        else muatSajaIds.push(uid);
+    });
+    if (antarIds.length === 0) {
+        // Jika tidak ada satupun sopir/kernek (misal anak kandang jadi backup), semua dianggap ikut antar
+        return { antarIds: allIds, muatSajaIds: [], allIds };
+    }
+    return { antarIds, muatSajaIds, allIds };
+}
+window.getTripKruSplit = getTripKruSplit;
+
+function getTripKruAntarIds(tr) {
+    return getTripKruSplit(tr).antarIds;
+}
+window.getTripKruAntarIds = getTripKruAntarIds;
 
 function isTripLayakSharingKru(tr) {
     if (!tr || tr.armada === KLAIM_KRU_ARMADA_SENTINEL) return false;
@@ -965,7 +1022,8 @@ async function loadDriverMonthlyStats(mode = currentStatBulanMode) {
             } else {
                 totalKgMuat += porsiKg;
                 let isMandiri = (tr.armada === 'Ambil Mandiri' || String(tr.armada || '').toLowerCase().includes('ambil'));
-                if (!isMandiri) {
+                let ikutAntar = !isMandiri && getTripKruAntarIds(tr).includes(meUser.id);
+                if (ikutAntar) {
                     totalRit += 1;
                     if (meta.isMutasi) totalRitMutasi += 1;
                     totalKm += (parseFloat(tr.jarak_tempuh_km) || 0);
@@ -1652,6 +1710,9 @@ async function mulaiAntarLangsungDenganKruDO(groupKey, isMandiri = false) {
             ? await getCurrentGpsPosition().catch(() => ({ lat: LAT_GUDANG_CBL, lng: LNG_GUDANG_CBL }))
             : null;
         for (let tr of g.trips) {
+            let splitDefault = getTripKruSplit(tr);
+            let antarIdsArr = isMandiri ? [] : (splitDefault.antarIds.length > 0 ? splitDefault.antarIds : g.kruIds);
+            let muatIdsArr = isMandiri ? g.kruIds : splitDefault.muatSajaIds;
             let updatedManifest = applyKruMetaToManifest(
                 parseManifestSafe(tr),
                 g.kruIds,
@@ -1660,15 +1721,19 @@ async function mulaiAntarLangsungDenganKruDO(groupKey, isMandiri = false) {
                 { cabang: getTripMetaInfo(tr).cabang, _tanpa_kru: false }
             );
             let patchBody = {
-                sopir_user_id: g.kruIds[0] || null,
-                kernek_1_user_id: g.kruIds[1] || null,
-                kernek_2_user_id: g.kruIds[2] || null,
+                sopir_user_id: antarIdsArr[0] || g.kruIds[0] || null,
+                kernek_1_user_id: antarIdsArr[1] || g.kruIds[1] || null,
+                kernek_2_user_id: antarIdsArr[2] || g.kruIds[2] || null,
+                kru_antar_ids: antarIdsArr,
+                kru_muat_saja_ids: muatIdsArr,
+                berangkat_oleh: tr.berangkat_oleh || penentu,
                 manifest_items: updatedManifest,
                 waktu_berangkat: tr.waktu_berangkat || nowIso
             };
             if (isMandiri) {
                 patchBody.status_trip = 'SELESAI';
                 patchBody.waktu_selesai = nowIso;
+                patchBody.selesai_oleh = penentu;
             } else {
                 patchBody.status_trip = 'BERANGKAT';
                 if (gpsStart) {
@@ -1767,9 +1832,21 @@ async function bukaModalPilihKruDO(config) {
         if (r !== 'admin' && r !== 'admin jurnal') initIds.push(meUser.id);
     }
 
+    let userRoleMapInit = {};
+    (window.tripState.cachedUsers || []).forEach(u => { if (u && u.id) userRoleMapInit[Number(u.id)] = u.role || ''; });
+    let initMuatSaja = [];
+    if (Array.isArray(config.initialMuatSajaIds)) {
+        initMuatSaja = config.initialMuatSajaIds.map(Number).filter(n => n > 0);
+    } else if (config.trips && config.trips[0] && (Array.isArray(config.trips[0].kru_antar_ids) || Array.isArray(config.trips[0].kru_muat_saja_ids)) && ((config.trips[0].kru_antar_ids || []).length > 0 || (config.trips[0].kru_muat_saja_ids || []).length > 0)) {
+        initMuatSaja = getTripKruSplit(config.trips[0]).muatSajaIds;
+    } else {
+        initMuatSaja = initIds.filter(uid => !isRoleDefaultIkutAntar(userRoleMapInit[uid]));
+    }
+
     window._portalKruState.modalConfig = {
         ...config,
-        selectedKruIds: new Set(initIds)
+        selectedKruIds: new Set(initIds),
+        muatSajaKruIds: new Set(initMuatSaja)
     };
 
     let titleEl = document.getElementById('modal-kru-do-title');
@@ -1856,23 +1933,39 @@ function renderModalPilihKruChipsAndCalc() {
 
     let eligibleUsers = getEligibleKruUsersList();
     let selSet = cfg.selectedKruIds;
+    let muatSajaSet = cfg.muatSajaKruIds || new Set();
+    let isBongkarModeChips = (cfg.mode === 'bongkar_masuk' || Boolean(cfg.isBongkarMasuk));
+    let isMandiriModeChips = (cfg.mode === 'mandiri_pm' || Boolean(cfg.isMandiri));
+    let showAntarToggle = (!isBongkarModeChips && !isMandiriModeChips && cfg.mode !== 'mutasi_form');
 
     if (chipsBox) {
         if (eligibleUsers.length === 0) {
             chipsBox.innerHTML = `<div style="font-size:11px; color:#94a3b8;">Belum ada akun kru di database.</div>`;
         } else {
-            chipsBox.innerHTML = eligibleUsers.map(u => {
+            let chipsHtml = eligibleUsers.map(u => {
                 let isSel = selSet.has(u.id);
+                let isMuatSaja = muatSajaSet.has(u.id);
                 let roleTag = (u.role || 'kru').toLowerCase();
+                let modeToggleBtn = (isSel && showAntarToggle)
+                    ? `<span onclick="event.stopPropagation(); toggleModeAntarKruModal(${u.id})" title="Ketuk untuk ganti Ikut Antar / Muat Saja"
+                        style="margin-left:3px; padding:2px 6px; border-radius:10px; font-size:9px; font-weight:800; display:inline-flex; align-items:center; gap:2px; background:${isMuatSaja ? '#fef3c7' : '#dbeafe'}; color:${isMuatSaja ? '#b45309' : '#1d4ed8'}; border:1px solid ${isMuatSaja ? '#fcd34d' : '#93c5fd'};">
+                        <span class="material-symbols-outlined" style="font-size:11px;">${isMuatSaja ? 'inventory_2' : 'local_shipping'}</span>${isMuatSaja ? 'Muat Saja' : 'Ikut Antar'}
+                      </span>`
+                    : '';
                 return `
                     <button type="button" onclick="togglePilihKruChipModal(${u.id})"
-                        style="border:1.5px solid ${isSel ? '#16a34a' : '#cbd5e1'}; background:${isSel ? '#dcfce7' : '#ffffff'}; color:${isSel ? '#166534' : '#334155'}; padding:7px 11px; border-radius:20px; font-size:11.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:5px;">
+                        style="border:1.5px solid ${isSel ? '#16a34a' : '#cbd5e1'}; background:${isSel ? '#dcfce7' : '#ffffff'}; color:${isSel ? '#166534' : '#334155'}; padding:6px 10px; border-radius:20px; font-size:11.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:5px;">
                         <span class="material-symbols-outlined" style="font-size:15px; color:${isSel ? '#16a34a' : '#94a3b8'};">${isSel ? 'check_circle' : 'radio_button_unchecked'}</span>
                         <span>${u.nama}</span>
-                        <span style="font-size:9px; font-weight:700; opacity:0.75; text-transform:capitalize;">(${roleTag})</span>
+                        ${!isSel || !showAntarToggle ? `<span style="font-size:9px; font-weight:700; opacity:0.75; text-transform:capitalize;">(${roleTag})</span>` : ''}
+                        ${modeToggleBtn}
                     </button>
                 `;
             }).join('');
+            let helperToggleNote = showAntarToggle
+                ? `<div style="width:100%; font-size:10px; color:#64748b; margin-top:4px; line-height:1.4;">Ketuk label <b>Ikut Antar / Muat Saja</b> pada nama terpilih jika ada pengecualian. Insentif tetap dibagi rata; <b>Rit</b> hanya masuk ke kru yang Ikut Antar.</div>`
+                : '';
+            chipsBox.innerHTML = chipsHtml + helperToggleNote;
         }
     }
 
@@ -1916,6 +2009,11 @@ function renderModalPilihKruChipsAndCalc() {
             let perOrg = Math.floor(poolRp / n);
             if (perOrgEl) perOrgEl.innerText = `+Rp ${nf.format(perOrg)} / org`;
             if (subCalcEl) subCalcEl.innerText = `Pool Rp ${nf.format(poolRp)} dibagi rata ${n} orang`;
+        } else if (cfg.isMandiri) {
+            if (calcBox) { calcBox.style.background = '#f8fafc'; calcBox.style.borderColor = '#cbd5e1'; }
+            if (calcLabel) { calcLabel.innerText = 'Ambil Mandiri Tanpa Kru'; calcLabel.style.color = '#475569'; }
+            if (perOrgEl) { perOrgEl.innerText = `Rp 0 (Muat Sendiri)`; perOrgEl.style.color = '#64748b'; }
+            if (subCalcEl) { subCalcEl.innerText = `Tidak ada kru yang membantu — klik Simpan untuk menutup tanpa komisi`; subCalcEl.style.color = '#64748b'; }
         } else {
             if (perOrgEl) perOrgEl.innerText = `Rp 0 / org`;
             if (subCalcEl) subCalcEl.innerText = `Pilih minimal 1 kru yang terlibat`;
@@ -1927,10 +2025,32 @@ function togglePilihKruChipModal(userId) {
     let cfg = window._portalKruState.modalConfig;
     if (!cfg) return;
     let uid = Number(userId);
-    if (cfg.selectedKruIds.has(uid)) cfg.selectedKruIds.delete(uid);
-    else cfg.selectedKruIds.add(uid);
+    if (!cfg.muatSajaKruIds) cfg.muatSajaKruIds = new Set();
+    if (cfg.selectedKruIds.has(uid)) {
+        cfg.selectedKruIds.delete(uid);
+        cfg.muatSajaKruIds.delete(uid);
+    } else {
+        cfg.selectedKruIds.add(uid);
+        let uObj = (window.tripState?.cachedUsers || []).find(u => Number(u.id) === uid);
+        if (uObj && !isRoleDefaultIkutAntar(uObj.role)) {
+            cfg.muatSajaKruIds.add(uid);
+        } else {
+            cfg.muatSajaKruIds.delete(uid);
+        }
+    }
     renderModalPilihKruChipsAndCalc();
 }
+
+function toggleModeAntarKruModal(userId) {
+    let cfg = window._portalKruState.modalConfig;
+    if (!cfg) return;
+    let uid = Number(userId);
+    if (!cfg.muatSajaKruIds) cfg.muatSajaKruIds = new Set();
+    if (cfg.muatSajaKruIds.has(uid)) cfg.muatSajaKruIds.delete(uid);
+    else cfg.muatSajaKruIds.add(uid);
+    renderModalPilihKruChipsAndCalc();
+}
+window.toggleModeAntarKruModal = toggleModeAntarKruModal;
 
 function ubahOrangLuarModalKru(delta) {
     let cfg = window._portalKruState.modalConfig;
@@ -1948,6 +2068,7 @@ function resetPilihanKruModalDO() {
     let cfg = window._portalKruState.modalConfig;
     if (!cfg) return;
     cfg.selectedKruIds.clear();
+    if (cfg.muatSajaKruIds) cfg.muatSajaKruIds.clear();
     renderModalPilihKruChipsAndCalc();
 }
 
@@ -2024,6 +2145,10 @@ async function simpanPilihanKruModalDO() {
     let cfg = window._portalKruState.modalConfig;
     if (!cfg) return;
     let kruIds = Array.from(cfg.selectedKruIds);
+    let muatSajaSetSave = cfg.muatSajaKruIds || new Set();
+    let isBongkarOrMandiriSave = (cfg.mode === 'bongkar_masuk' || Boolean(cfg.isBongkarMasuk) || cfg.mode === 'mandiri_pm' || Boolean(cfg.isMandiri));
+    let kruAntarIdsSave = isBongkarOrMandiriSave ? [] : kruIds.filter(id => !muatSajaSetSave.has(id));
+    let kruMuatSajaIdsSave = isBongkarOrMandiriSave ? kruIds : kruIds.filter(id => muatSajaSetSave.has(id));
 
     // Mode mutasi_form: callback langsung ke form Laporan Barang Keluar (tanpa PATCH trip)
     if (cfg.mode === 'mutasi_form') {
@@ -2075,9 +2200,12 @@ async function simpanPilihanKruModalDO() {
             let gpsStart = await getCurrentGpsPosition().catch(() => ({ lat: LAT_GUDANG_CBL, lng: LNG_GUDANG_CBL }));
             let patchBody = {
                 total_kg: mergedKg,
-                sopir_user_id: kruIds[0] || null,
-                kernek_1_user_id: kruIds[1] || null,
-                kernek_2_user_id: kruIds[2] || null,
+                sopir_user_id: kruAntarIdsSave[0] || kruIds[0] || null,
+                kernek_1_user_id: kruAntarIdsSave[1] || kruIds[1] || null,
+                kernek_2_user_id: kruAntarIdsSave[2] || kruIds[2] || null,
+                kru_antar_ids: kruAntarIdsSave,
+                kru_muat_saja_ids: kruMuatSajaIdsSave,
+                berangkat_oleh: penentu,
                 status_trip: 'BERANGKAT',
                 waktu_berangkat: nowIso,
                 lat_start: gpsStart.lat,
@@ -2133,15 +2261,18 @@ async function simpanPilihanKruModalDO() {
                 );
 
                 let patchBody = {
-                    sopir_user_id: kruIds[0] || null,
-                    kernek_1_user_id: kruIds[1] || null,
-                    kernek_2_user_id: kruIds[2] || null,
+                    sopir_user_id: kruAntarIdsSave[0] || kruIds[0] || null,
+                    kernek_1_user_id: kruAntarIdsSave[1] || kruIds[1] || null,
+                    kernek_2_user_id: kruAntarIdsSave[2] || kruIds[2] || null,
+                    kru_antar_ids: kruAntarIdsSave,
+                    kru_muat_saja_ids: kruMuatSajaIdsSave,
                     manifest_items: updatedManifest
                 };
 
                 if (cfg.mode === 'antar') {
                     patchBody.status_trip = 'BERANGKAT';
                     patchBody.waktu_berangkat = nowIso;
+                    patchBody.berangkat_oleh = penentu;
                     if (gpsStart) {
                         patchBody.lat_start = gpsStart.lat;
                         patchBody.lng_start = gpsStart.lng;
@@ -2150,6 +2281,14 @@ async function simpanPilihanKruModalDO() {
                     patchBody.status_trip = 'SELESAI';
                     patchBody.waktu_berangkat = tr.waktu_berangkat || nowIso;
                     patchBody.waktu_selesai = nowIso;
+                    patchBody.berangkat_oleh = tr.berangkat_oleh || penentu;
+                    patchBody.selesai_oleh = penentu;
+                } else if (cfg.mode === 'edit' && cfg.isMandiri && (kruIds.length === 0 || tr.status_trip === 'MENUNGGU_KRU')) {
+                    patchBody.status_trip = 'SELESAI';
+                    patchBody.waktu_berangkat = tr.waktu_berangkat || nowIso;
+                    patchBody.waktu_selesai = tr.waktu_selesai || nowIso;
+                    patchBody.berangkat_oleh = tr.berangkat_oleh || penentu;
+                    patchBody.selesai_oleh = tr.selesai_oleh || penentu;
                 }
 
                 let resPatch = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?id=eq.${tr.id}`, {
@@ -2217,6 +2356,10 @@ async function tandaiAmbilMandiriTanpaKru(groupKey) {
                     sopir_user_id: null,
                     kernek_1_user_id: null,
                     kernek_2_user_id: null,
+                    kru_antar_ids: [],
+                    kru_muat_saja_ids: [],
+                    berangkat_oleh: penentu,
+                    selesai_oleh: penentu,
                     status_trip: 'SELESAI',
                     waktu_selesai: nowIso,
                     manifest_items: updatedManifest
@@ -2326,6 +2469,7 @@ async function eksekusiSelesaiDanClaimDO(groupKey, encodedDropRelasi = '') {
             if (allFinished) {
                 patchBody.status_trip = 'SELESAI';
                 patchBody.waktu_selesai = nowIso;
+                patchBody.selesai_oleh = activeUser || 'Kru';
             }
             let resPatch = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?id=eq.${tr.id}`, {
                 method: 'PATCH',
@@ -2348,6 +2492,7 @@ async function eksekusiSelesaiDanClaimDO(groupKey, encodedDropRelasi = '') {
                     body: JSON.stringify({
                         status_trip: 'SELESAI',
                         waktu_selesai: nowIso,
+                        selesai_oleh: activeUser || 'Kru',
                         lat_end: gpsEnd.lat,
                         lng_end: gpsEnd.lng,
                         jarak_tempuh_km: totalJarakKm
@@ -2508,6 +2653,7 @@ async function eksekusiSelesaiDaruratTanpaGps() {
             if (allFinished) {
                 patchBody.status_trip = 'SELESAI';
                 patchBody.waktu_selesai = nowIso;
+                patchBody.selesai_oleh = activeUser || 'Kru';
             }
             let resPatch = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?id=eq.${tr.id}`, {
                 method: 'PATCH',
@@ -2530,6 +2676,7 @@ async function eksekusiSelesaiDaruratTanpaGps() {
                     body: JSON.stringify({
                         status_trip: 'SELESAI',
                         waktu_selesai: nowIso,
+                        selesai_oleh: (activeUser || 'Kru') + ' (Darurat)',
                         manifest_items: manifest
                     })
                 });
@@ -2726,6 +2873,16 @@ async function loadDompetDriver(filterMode = currentDompetFilter) {
         let saldoTabunganAktif = Math.max(0, totalHakAll - totalSudahCair);
         let saldoBisaDiajukan = Math.max(0, saldoTabunganAktif - totalMenunggu);
 
+        // Cek kuota pengajuan mandiri kru: maksimal 1x per bulan (status MENUNGGU atau CAIR)
+        let ymNow = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        let klaimMandiriBulanIni = myClaims.filter(k => {
+            if (k.jenis_klaim === 'UPAH_PANGGUL' || k.jenis_klaim === 'UPAH_GILING') return false;
+            if (k.status !== 'MENUNGGU' && k.status !== 'CAIR') return false;
+            let tglK = String(k.tanggal || k.tanggal_pengajuan || '').slice(0, 7);
+            return tglK === ymNow;
+        });
+        let sudahAjukanBulanIni = klaimMandiriBulanIni.length > 0;
+
         window._dompetKruState = {
             ...window._dompetKruState,
             saldoTabunganAktif,
@@ -2733,7 +2890,8 @@ async function loadDompetDriver(filterMode = currentDompetFilter) {
             totalHakAll,
             totalSudahCair,
             totalMenunggu,
-            myClaims
+            myClaims,
+            sudahAjukanBulanIni
         };
 
         // A. UPDATE KARTU SALDO TABUNGAN UTAMA
@@ -2747,7 +2905,10 @@ async function loadDompetDriver(filterMode = currentDompetFilter) {
         if (pendingBanner) {
             if (totalMenunggu > 0) {
                 pendingBanner.classList.remove('hidden');
-                pendingBanner.innerHTML = `<span style="display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; justify-content:center;"><span class="material-symbols-outlined" style="font-size:15px;">hourglass_top</span>Ada pengajuan pencairan menunggu persetujuan Admin: <b>Rp ${nf.format(totalMenunggu)}</b> (Sisa bisa diajukan: Rp ${nf.format(saldoBisaDiajukan)})</span>`;
+                pendingBanner.innerHTML = `<span style="display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; justify-content:center;"><span class="material-symbols-outlined" style="font-size:15px;">hourglass_top</span>Ada pengajuan pencairan menunggu persetujuan Admin: <b>Rp ${nf.format(totalMenunggu)}</b> (Kuota pengajuan mandiri 1x/bulan sudah terpakai)</span>`;
+            } else if (sudahAjukanBulanIni) {
+                pendingBanner.classList.remove('hidden');
+                pendingBanner.innerHTML = `<span style="display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; justify-content:center;"><span class="material-symbols-outlined" style="font-size:15px;">event_available</span>Kuota pengajuan pencairan mandiri bulan ini (1x/bulan) sudah digunakan. Pengajuan berikutnya dibuka bulan depan, atau hubungi Admin.</span>`;
             } else {
                 pendingBanner.classList.add('hidden');
                 pendingBanner.innerHTML = '';
@@ -3103,6 +3264,9 @@ function bukaModalAjukanPencairanKru(targetAdminObj = null) {
     } else {
         let meUser = (window.tripState.cachedUsers || []).find(u => u.nama === activeUser);
         if (!meUser) return alert("Akun kru tidak ditemukan.");
+        if (window._dompetKruState?.sudahAjukanBulanIni) {
+            return alert("Pengajuan pencairan mandiri maksimal 1x dalam 1 bulan.\n\nKamu sudah mengajukan pencairan pada bulan ini. Pengajuan mandiri berikutnya bisa dilakukan bulan depan, atau hubungi Admin jika ada kebutuhan mendesak.");
+        }
         target = {
             userId: meUser.id,
             nama: meUser.nama,
@@ -3176,6 +3340,30 @@ async function simpanPengajuanPencairanKru() {
         let jenisKlaim = target.jenisKlaim || 'INSENTIF_MUAT';
         let isUpahPanggul = (jenisKlaim === 'UPAH_PANGGUL');
         let cashflowId = null;
+
+        // Validasi server-side kuota 1x/bulan khusus pengajuan mandiri kru (Admin direct bebas)
+        if (!isDirect && !isUpahPanggul) {
+            let ymCheck = tglToday.slice(0, 7);
+            let bulanStart = `${ymCheck}-01`;
+            let resCekKuota = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?armada=eq.${encodeURIComponent(KLAIM_KRU_ARMADA_SENTINEL)}&sopir_user_id=eq.${target.userId}&tanggal=gte.${bulanStart}&select=id,tanggal,status_klaim,manifest_items`, {
+                headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+            });
+            if (resCekKuota.ok) {
+                let existingMonthClaims = await resCekKuota.json();
+                let adaAktifBulanIni = (Array.isArray(existingMonthClaims) ? existingMonthClaims : []).some(row => {
+                    let metaK = parseManifestSafe(row)[0] || {};
+                    let jk = metaK.jenis_klaim || 'INSENTIF_MUAT';
+                    if (jk === 'UPAH_PANGGUL' || jk === 'UPAH_GILING') return false;
+                    let stK = String(metaK.status || row.status_klaim || '').toUpperCase();
+                    return (stK === 'MENUNGGU' || stK === 'CAIR') && String(row.tanggal || '').slice(0, 7) === ymCheck;
+                });
+                if (adaAktifBulanIni) {
+                    alert("Pengajuan pencairan mandiri maksimal 1x dalam 1 bulan.\n\nPengajuan bulan ini sudah tercatat. Pengajuan berikutnya tersedia bulan depan atau melalui Admin.");
+                    tutupModalAjukanPencairanKru();
+                    return;
+                }
+            }
+        }
 
         if (isDirect && !isUpahPanggul) {
             let chkCf = document.getElementById('chk-klaim-auto-cashflow');
@@ -5020,7 +5208,7 @@ async function renderRekapPayrollAdmin(filterMode = currentAdminPayrollFilter) {
         let nDiv = getTripEffectiveDivisor(tr);
         let porsiKg = Math.round((parseFloat(tr.total_kg) || 0) / nDiv);
         if (meta.isMutasi) {
-            kruIds.forEach(uid => { mutasiRitMap[uid] = (mutasiRitMap[uid] || 0) + 1; });
+            getTripKruAntarIds(tr).forEach(uid => { mutasiRitMap[uid] = (mutasiRitMap[uid] || 0) + 1; });
         } else if (meta.isBongkarMasuk) {
             kruIds.forEach(uid => { bongkarKgMap[uid] = (bongkarKgMap[uid] || 0) + porsiKg; });
         }
@@ -5186,11 +5374,20 @@ async function renderRekapPayrollAdmin(filterMode = currentAdminPayrollFilter) {
                 let pakanAuditStr = manifest.filter(m => m && m.pakan).map(m => `${m.pakan} (${nf.format(parseFloat(m.qty) || 0)} Kg)`).join(', ');
                 let kg = parseFloat(tr.total_kg) || 0;
                 let tarif = (meta.isMutasi || meta.isBongkarMasuk) ? 0 : getTarifSharingKruPerKg(tr.tanggal);
-                let kruIds = getTripKruIds(tr);
+                let kruSplit = getTripKruSplit(tr);
+                let kruIds = kruSplit.allIds;
+                let muatSajaSetAudit = new Set(kruSplit.muatSajaIds);
+                let isMandiriAudit = (tr.armada === 'Ambil Mandiri' || String(tr.armada || '').toLowerCase().includes('ambil'));
                 let extraOLAdmin = meta.isBongkarMasuk ? (meta.orangLuarCount || 0) : 0;
                 let poolRp = (meta.tanpaKru || meta.isMutasi || meta.isBongkarMasuk) ? 0 : Math.round(kg * tarif);
                 let kruNames = kruIds.length > 0
-                    ? kruIds.map(id => userDict[id] || `Kru #${id}`).join(', ') + (extraOLAdmin > 0 ? ` <span style="color:#0f766e; font-weight:800;">(+${extraOLAdmin} luar)</span>` : '')
+                    ? kruIds.map(id => {
+                        let nm = userDict[id] || `Kru #${id}`;
+                        if (!meta.isBongkarMasuk && !isMandiriAudit && muatSajaSetAudit.has(id)) {
+                            return `${nm} <span style="background:#fef3c7; color:#b45309; font-size:9px; font-weight:800; padding:0 4px; border-radius:4px;">Muat</span>`;
+                        }
+                        return nm;
+                    }).join(', ') + (extraOLAdmin > 0 ? ` <span style="color:#0f766e; font-weight:800;">(+${extraOLAdmin} luar)</span>` : '')
                     : (meta.tanpaKru ? '<span style="color:#94a3b8;">Tanpa Kru (Rp 0)</span>' : '<span style="color:#d97706; font-weight:700;">Belum pilih kru</span>');
                 let penentuHtml = meta.kruSetBy
                     ? `<div style="font-size:9.5px; color:#64748b;">Oleh: <b>${meta.kruSetBy}</b>${meta.kruSetAt ? ` (${formatJamWibSafe(meta.kruSetAt)})` : ''}</div>`
@@ -5198,9 +5395,18 @@ async function renderRekapPayrollAdmin(filterMode = currentAdminPayrollFilter) {
                 let historyAdminHtml = formatKruHistoryBadgeHtml(meta.kruHistory, userDict, true);
                 if (historyAdminHtml) penentuHtml += historyAdminHtml;
 
+                let berangkatLogHtml = tr.berangkat_oleh
+                    ? `<div style="font-size:9px; color:#2563eb; margin-top:2px;">Berangkat: <b>${tr.berangkat_oleh}</b></div>`
+                    : '';
+                let selesaiOlehVal = tr.selesai_oleh || (meta.selesaiDarurat && meta.daruratOleh ? `${meta.daruratOleh} (Darurat)` : '');
+                let selesaiLogHtml = selesaiOlehVal
+                    ? `<div style="font-size:9px; color:#15803d;">Selesai: <b>${selesaiOlehVal}</b></div>`
+                    : '';
+
                 let jamStr = (tr.waktu_berangkat || tr.waktu_selesai)
                     ? `<div style="font-size:9.5px; color:#0f766e;">${formatJamWibSafe(tr.waktu_berangkat)} → ${formatJamWibSafe(tr.waktu_selesai)}</div>`
                     : '';
+                jamStr += berangkatLogHtml + selesaiLogHtml;
 
                 let st = tr.status_trip || 'SELESAI';
                 let stBadge = st === 'SELESAI'
@@ -5209,52 +5415,56 @@ async function renderRekapPayrollAdmin(filterMode = currentAdminPayrollFilter) {
                         ? `<span style="background:#dbeafe; color:#1d4ed8; font-size:9.5px; font-weight:800; padding:2px 6px; border-radius:6px;">BERANGKAT</span>`
                         : `<span style="background:#fef3c7; color:#b45309; font-size:9.5px; font-weight:800; padding:2px 6px; border-radius:6px;">MENUNGGU KRU</span>`);
 
-                let tipeTag = meta.isBongkarMasuk
-                    ? `<div style="margin-top:2px;"><span style="background:#ccfbf1; color:#0f766e; font-size:9px; font-weight:800; padding:1px 5px; border-radius:4px;">Bongkar (Non-Dompet)</span></div>`
-                    : (meta.isMutasi
-                        ? `<div style="margin-top:2px;"><span style="background:#f3e8ff; color:#7e22ce; font-size:9px; font-weight:800; padding:1px 5px; border-radius:4px;">Mutasi (Rp 0)</span></div>`
-                        : '');
-
                 let firstRel = relList[0] || '';
                 let rData = window.tripState.cachedRelasiMap?.[firstRel] || {};
+                let tripEndLat = tr.lat_end ? parseFloat(tr.lat_end) : null;
+                let tripEndLng = tr.lng_end ? parseFloat(tr.lng_end) : null;
+                let mapLat = tripEndLat || (rData.lat ? parseFloat(rData.lat) : null);
+                let mapLng = tripEndLng || (rData.lng ? parseFloat(rData.lng) : null);
                 let daruratBadge = meta.selesaiDarurat
                     ? `<div style="margin-top:2px;"><span style="background:#fef3c7; color:#b45309; border:1px solid #fde68a; font-size:9px; font-weight:800; padding:1px 5px; border-radius:4px; display:inline-block;" title="Oleh: ${meta.daruratOleh || '-'}">Darurat: ${meta.daruratAlasan || 'Tanpa GPS'}</span></div>`
                     : '';
+                let safeRelEnc = encodeURIComponent(firstRel);
                 let gpsBadge = (meta.isMutasi || meta.isBongkarMasuk)
                     ? ''
-                    : (((rData.lat && rData.lng)
-                        ? `<div style="font-size:9.5px; color:#15803d; font-weight:700; margin-top:2px; display:inline-flex; align-items:center; gap:2px;"><span class="material-symbols-outlined" style="font-size:11px;">location_on</span>GPS Ada</div>`
+                    : (((mapLat && mapLng)
+                        ? `<div style="margin-top:2px; display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; justify-content:center;">
+                            <a href="https://www.google.com/maps?q=${mapLat},${mapLng}" target="_blank" title="Cek titik koordinat (${mapLat.toFixed(5)}, ${mapLng.toFixed(5)}) di Google Maps" style="font-size:9.5px; color:#15803d; font-weight:700; display:inline-flex; align-items:center; gap:2px; text-decoration:underline; cursor:pointer;"><span class="material-symbols-outlined" style="font-size:11px;">location_on</span>GPS Ada (Cek)</a>
+                            <button type="button" onclick="resetTitikGpsKonsumenAdmin('${safeRelEnc}', ${tr.id})" title="Reset & hapus titik GPS konsumen dan trip ini" style="background:#fef2f2; color:#dc2626; border:1px solid #fecaca; border-radius:4px; padding:1px 3px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;"><span class="material-symbols-outlined" style="font-size:11px;">wrong_location</span></button>
+                           </div>`
                         : `<div style="font-size:9.5px; color:#d97706; font-weight:700; margin-top:2px; display:inline-flex; align-items:center; gap:2px;"><span class="material-symbols-outlined" style="font-size:11px;">location_off</span>Belum GPS</div>`) + daruratBadge);
 
                 let overrideBtn = (st !== 'SELESAI')
-                    ? `<button type="button" onclick="overrideSelesaiTripAdmin(${tr.id})" title="Selesaikan paksa jika GPS/sinyal bermasalah" style="background:#16a34a; color:#fff; border:none; padding:4px 7px; border-radius:5px; font-size:10px; font-weight:800; cursor:pointer; margin-top:3px; display:inline-flex; align-items:center; gap:2px;"><span class="material-symbols-outlined" style="font-size:12px;">check_circle</span>Selesai</button>`
+                    ? `<button type="button" onclick="overrideSelesaiTripAdmin(${tr.id})" title="Selesaikan paksa jika GPS/sinyal bermasalah" style="background:#16a34a; color:#fff; border:none; width:28px; height:28px; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;"><span class="material-symbols-outlined" style="font-size:15px;">check_circle</span></button>`
                     : '';
 
                 return `
                     <tr style="border-bottom:1px solid #e2e8f0;">
                         <td style="padding:8px; font-weight:700; color:#1e293b; white-space:nowrap;">${tr.tanggal || '-'}${jamStr}</td>
-                        <td style="padding:8px;">${getCabangBadgeHtml(meta.cabang)}${tipeTag}</td>
+                        <td style="padding:8px;">${getCabangBadgeHtml(meta.cabang)}</td>
                         <td style="padding:8px; font-weight:700; color:#334155;">${formatArmadaShortLabel(tr.armada)}</td>
                         <td style="padding:8px; font-weight:800; color:#1e3a8a;">
                             ${relText}
                             ${pakanAuditStr ? `<div style="font-size:10px; font-weight:600; color:#475569; margin-top:2px;">${pakanAuditStr}</div>` : ''}
                         </td>
                         <td style="padding:8px; text-align:right; font-weight:800; color:#15803d; white-space:nowrap;">${nf.format(kg)} Kg</td>
-                        <td style="padding:8px; text-align:right; font-weight:800; color:#0f172a; white-space:nowrap;">
-                            ${meta.isBongkarMasuk ? '<span style="color:#0f766e;">Langsung Cair</span>' : (meta.isMutasi ? '<span style="color:#7e22ce;">Rp 0 (Mutasi)</span>' : `Rp ${nf.format(poolRp)}<div style="font-size:9.5px; color:#64748b; font-weight:600;">@${tarif}/kg${kruIds.length > 0 ? ` ÷${kruIds.length}` : ''}</div>`)}
+                        <td style="padding:8px; text-align:right; font-weight:800; color:#0f766e; white-space:nowrap;">
+                            ${meta.isBongkarMasuk ? '<span style="color:#0f766e;">Langsung Cair</span>' : (meta.isMutasi ? '<span style="color:#7e22ce;">Rp 0 (Mutasi)</span>' : `<span style="color:#0f172a;">Rp ${nf.format(poolRp)}</span><div style="font-size:9.5px; color:#64748b; font-weight:600;">@${tarif}/kg${kruIds.length > 0 ? ` ÷${kruIds.length}` : ''}</div>`)}
                         </td>
                         <td style="padding:8px;">${kruNames}${penentuHtml}</td>
                         <td style="padding:8px; text-align:center;">${stBadge}${gpsBadge}</td>
-                        <td style="padding:8px; text-align:center; white-space:nowrap;">
-                            <button type="button" onclick="bukaEditKruAdmin(${tr.id})"
-                                style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; padding:4px 8px; border-radius:6px; font-size:10px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
-                                <span class="material-symbols-outlined" style="font-size:12px;">edit</span>Edit Kru
-                            </button>
-                            <button type="button" onclick="hapusTripDariAuditAdmin(${tr.id})" title="Hapus baris trip ini"
-                                style="background:#fef2f2; color:#dc2626; border:1px solid #fecaca; padding:4px 6px; border-radius:6px; font-size:10px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; margin-left:3px;">
-                                <span class="material-symbols-outlined" style="font-size:13px;">delete</span>
-                            </button>
-                            ${overrideBtn}
+                        <td style="padding:8px; text-align:left; white-space:nowrap;">
+                            <div style="display:inline-flex; align-items:center; justify-content:flex-start; gap:4px;">
+                                <button type="button" onclick="bukaEditKruAdmin(${tr.id})" title="Edit Kru Terlibat"
+                                    style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; width:28px; height:28px; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;">
+                                    <span class="material-symbols-outlined" style="font-size:15px;">edit</span>
+                                </button>
+                                <button type="button" onclick="hapusTripDariAuditAdmin(${tr.id})" title="Hapus baris trip ini"
+                                    style="background:#fef2f2; color:#dc2626; border:1px solid #fecaca; width:28px; height:28px; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;">
+                                    <span class="material-symbols-outlined" style="font-size:15px;">delete</span>
+                                </button>
+                                ${overrideBtn}
+                            </div>
                         </td>
                     </tr>
                 `;
@@ -5375,7 +5585,9 @@ async function renderAdminRankingKinerjaKru() {
 
     selesaiTrips.forEach(tr => {
         let meta = getTripMetaInfo(tr);
-        let kruIds = getTripKruIds(tr);
+        let kruSplit = getTripKruSplit(tr);
+        let kruIds = kruSplit.allIds;
+        let antarSet = new Set(kruSplit.antarIds);
         if (kruIds.length === 0) return;
 
         let kg = parseFloat(tr.total_kg) || 0;
@@ -5393,7 +5605,7 @@ async function renderAdminRankingKinerjaKru() {
         } else if (meta.isMutasi) {
             kruIds.forEach(uid => {
                 if (!map[uid]) return;
-                map[uid].ritMutasi += 1;
+                if (antarSet.has(uid)) map[uid].ritMutasi += 1;
                 map[uid].kgMutasi += porsiKg;
             });
         } else {
@@ -5407,7 +5619,7 @@ async function renderAdminRankingKinerjaKru() {
             kruIds.forEach((uid, idx) => {
                 if (!map[uid]) return;
                 map[uid].kgMuat += porsiKg;
-                if (!isMandiri) map[uid].ritJual += 1;
+                if (!isMandiri && antarSet.has(uid)) map[uid].ritJual += 1;
                 if (layak && tarif > 0) {
                     map[uid].hakSharingRp += perOrg + (idx === nKru - 1 ? sisa : 0);
                 }
@@ -5895,10 +6107,13 @@ function bukaEditKruAdmin(tripId) {
     let relText = relList.join(' + ') || tr.catatan || 'Konsumen';
     let pakanSummary = formatPakanSummaryClean(manifest);
 
+    let isMandiriTr = (tr.armada === 'Ambil Mandiri' || String(tr.armada || '').toLowerCase().includes('ambil'));
+
     bukaModalPilihKruDO({
         mode: 'edit',
         isBongkarMasuk: meta.isBongkarMasuk,
         isMutasi: meta.isMutasi,
+        isMandiri: isMandiriTr,
         orangLuarCount: meta.orangLuarCount || 0,
         pakanSummary: pakanSummary,
         tripIds: [tr.id],
@@ -5924,6 +6139,41 @@ function bukaEditKruDariModalKelola() {
     bukaEditKruAdmin(tripId);
 }
 
+async function resetTitikGpsKonsumenAdmin(encodedRelasi, tripId) {
+    let relasiNama = encodedRelasi ? decodeURIComponent(encodedRelasi) : '';
+    let labelTarget = relasiNama || `Trip #${tripId}`;
+    if (!confirm(`Reset & hapus titik koordinat GPS untuk "${labelTarget}"?\n\nKoordinat di Master Relasi dan trip ini akan dikosongkan sehingga akan terkunci ulang saat pengantaran berikutnya.`)) {
+        return;
+    }
+
+    let headers = getSupaWriteHeaders('minimal');
+    try {
+        if (relasiNama) {
+            await fetch(`${SUPA_URL}/rest/v1/master_relasi?nama=eq.${encodeURIComponent(relasiNama)}`, {
+                method: 'PATCH',
+                headers,
+                body: JSON.stringify({ lat: null, lng: null })
+            });
+            if (window.tripState?.cachedRelasiMap && window.tripState.cachedRelasiMap[relasiNama]) {
+                window.tripState.cachedRelasiMap[relasiNama].lat = null;
+                window.tripState.cachedRelasiMap[relasiNama].lng = null;
+            }
+        }
+        if (tripId) {
+            await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?id=eq.${tripId}`, {
+                method: 'PATCH',
+                headers,
+                body: JSON.stringify({ lat_end: null, lng_end: null, jarak_tempuh_km: 0 })
+            });
+        }
+        await renderRekapPayrollAdmin();
+        alert(`Titik koordinat GPS untuk "${labelTarget}" berhasil direset (kosong kembali).`);
+    } catch (err) {
+        alert("Gagal mereset titik GPS: " + err.message);
+    }
+}
+window.resetTitikGpsKonsumenAdmin = resetTitikGpsKonsumenAdmin;
+
 async function overrideSelesaiTripAdmin(tripId) {
     let tr = (cachedAdminAllCutoffTrips || []).find(t => t.id == tripId);
     if (!tr) return alert("Data trip tidak ditemukan.");
@@ -5941,7 +6191,9 @@ async function overrideSelesaiTripAdmin(tripId) {
             body: JSON.stringify({
                 status_trip: 'SELESAI',
                 waktu_berangkat: tr.waktu_berangkat || nowIso,
-                waktu_selesai: nowIso
+                waktu_selesai: nowIso,
+                berangkat_oleh: tr.berangkat_oleh || (activeUser || 'Admin'),
+                selesai_oleh: (activeUser || 'Admin') + ' (Override)'
             })
         });
         if (!res.ok) throw new Error("Gagal menyelesaikan trip.");
@@ -5986,6 +6238,22 @@ async function cetakFormKlaimDariAdmin(userId, userNamaEncoded = '') {
 async function tutupPeriodeDanCairkanToples() {
     alert("Sistem sekarang menggunakan Tabungan Mandiri per-Kru. Gunakan tombol 'Cairkan' di baris masing-masing kru atau setujui pengajuan pencairan mereka.");
 }
+
+function switchAdminPayrollSubTab(subtab) {
+    let target = subtab || 'tabungan';
+    let tabs = ['tabungan', 'ranking', 'audit'];
+    tabs.forEach(t => {
+        let btn = document.getElementById(`subtab-pay-${t}`);
+        let panel = document.getElementById(`panel-pay-${t}`);
+        let isActive = (t === target);
+        if (panel) panel.classList.toggle('hidden', !isActive);
+        if (btn) {
+            btn.style.background = isActive ? '#15803d' : 'transparent';
+            btn.style.color = isActive ? '#ffffff' : '#475569';
+        }
+    });
+}
+window.switchAdminPayrollSubTab = switchAdminPayrollSubTab;
 
 function switchAdminTripTab(tab) {
     let viewPay = document.getElementById('view-adm-payroll');

@@ -5603,6 +5603,24 @@
 
             <!-- VIEW 1: SHARING TONASE PENJUALAN & TABUNGAN INSENTIF KRU -->
             <div id="view-adm-payroll" class="view-adm-content hidden">
+                <!-- SUB-TAB NAVIGASI SHARING TONASE (3 SUB-MENU) -->
+                <div style="display:flex; gap:6px; margin-bottom:14px; flex-wrap:wrap; background:#f8fafc; padding:5px; border-radius:11px; border:1px solid #e2e8f0;">
+                    <button type="button" id="subtab-pay-tabungan" onclick="switchAdminPayrollSubTab('tabungan')"
+                        style="flex:1; min-width:170px; padding:8px 12px; font-size:12px; font-weight:800; border-radius:8px; border:none; background:#15803d; color:#ffffff; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px;">
+                        <span class="material-symbols-outlined" style="font-size:17px;">account_balance_wallet</span> Tabungan &amp; Pencairan
+                    </button>
+                    <button type="button" id="subtab-pay-ranking" onclick="switchAdminPayrollSubTab('ranking')"
+                        style="flex:1; min-width:170px; padding:8px 12px; font-size:12px; font-weight:800; border-radius:8px; border:none; background:transparent; color:#475569; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px;">
+                        <span class="material-symbols-outlined" style="font-size:17px;">emoji_events</span> Ranking Kinerja Kru
+                    </button>
+                    <button type="button" id="subtab-pay-audit" onclick="switchAdminPayrollSubTab('audit')"
+                        style="flex:1; min-width:170px; padding:8px 12px; font-size:12px; font-weight:800; border-radius:8px; border:none; background:transparent; color:#475569; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px;">
+                        <span class="material-symbols-outlined" style="font-size:17px;">fact_check</span> Audit Pembagian Kru
+                    </button>
+                </div>
+
+                <!-- SUB-VIEW 1: TABUNGAN & PENCAIRAN -->
+                <div id="panel-pay-tabungan">
                 <div style="background:#ffffff; padding:16px; border-radius:12px; border:1px solid #e2e8f0; margin-bottom:14px; box-shadow:0 2px 4px rgba(0,0,0,0.03);">
                     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                         <div>
@@ -5671,8 +5689,10 @@
                         </table>
                     </div>
                 </div>
+                </div><!-- END SUB-VIEW 1: TABUNGAN & PENCAIRAN -->
 
-                <!-- PANEL 2B: RANKING KINERJA KRU (SISTEM POIN TRANSPARAN) -->
+                <!-- SUB-VIEW 2: RANKING KINERJA KRU (SISTEM POIN TRANSPARAN) -->
+                <div id="panel-pay-ranking" class="hidden">
                 <div style="background:#ffffff; border-radius:12px; border:1px solid #e2e8f0; overflow:hidden; margin-bottom:14px; box-shadow:0 2px 4px rgba(0,0,0,0.03);">
                     <div style="padding:12px 16px; background:#f8fafc; border-bottom:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                         <div>
@@ -5738,8 +5758,10 @@
                         </table>
                     </div>
                 </div>
+                </div><!-- END SUB-VIEW 2: RANKING KINERJA KRU -->
 
-                <!-- PANEL 3: AUDIT & KOREKSI PEMBAGIAN KRU PER TRIP/DO -->
+                <!-- SUB-VIEW 3: AUDIT & KOREKSI PEMBAGIAN KRU PER TRIP/DO -->
+                <div id="panel-pay-audit" class="hidden">
                 <div style="background:#ffffff; border-radius:12px; border:1px solid #e2e8f0; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.03);">
                     <div style="padding:12px 16px; background:#f8fafc; border-bottom:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                         <div>
@@ -5755,7 +5777,7 @@
                                 style="padding:5px 10px; font-size:11px; font-weight:700; border:none; border-radius:6px; cursor:pointer; background:transparent; color:#64748b;">Semua (Sejak Des '26)</button>
                         </div>
                     </div>
-                    <div style="overflow-x:auto; max-height:480px; overflow-y:auto;">
+                    <div style="overflow-x:auto;">
                         <table style="width:100%; border-collapse:collapse; font-size:11px; min-width:860px;">
                             <thead style="background:#1e293b; color:#ffffff; position:sticky; top:0; z-index:2;">
                                 <tr>
@@ -5767,13 +5789,14 @@
                                     <th style="padding:9px 8px; text-align:right;">Pool Komisi</th>
                                     <th style="padding:9px 8px; text-align:left;">Kru Terlibat & Penentu</th>
                                     <th style="padding:9px 8px; text-align:center;">Status & GPS</th>
-                                    <th style="padding:9px 8px; text-align:center;">Aksi</th>
+                                    <th style="padding:9px 8px; text-align:left;">Aksi</th>
                                 </tr>
                             </thead>
                             <tbody id="admin-audit-kru-trip-tbody"></tbody>
                         </table>
                     </div>
                 </div>
+                </div><!-- END SUB-VIEW 3: AUDIT PEMBAGIAN KRU -->
             </div>
 
             <!-- UNIFIED VIEW: LOG & PERAWATAN ARMADA -->
@@ -9386,7 +9409,7 @@
             </script>
             <script src="po_logic.js"></script>
             <script src="jurnal_logic.js"></script>
-            <script src="trip_logic.js?v=120"></script>
+            <script src="trip_logic.js?v=131"></script>
             <script src="bapera_logic.js?v=105"></script>
             <script src="pakan_analytic_logic.js"></script>
             <script src="lap_kapling_logic.js"></script>
