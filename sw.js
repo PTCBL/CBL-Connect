@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pakan-cbl-v120';
+const CACHE_NAME = 'pakan-cbl-v123';
 const urlsToCache = [
   './',
   './index.html',
@@ -10,7 +10,8 @@ const urlsToCache = [
   './po_logic.js',
   './trip_logic.js',
   './doc_scanner_logic.js',
-  './dompet_rembes_logic.js'
+  './dompet_rembes_logic.js',
+  './piutang_chart_logic.js'
 ];
 
 // Install cache versi baru (tunggu konfirmasi tombol "Perbarui & Restart" jika sudah ada SW aktif)

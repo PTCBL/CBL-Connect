@@ -6206,23 +6206,65 @@
 
             <!-- TABS MENU PIUTANG -->
             <div class="analytics-tabs" style="margin-bottom: 15px;">
-                <button class="tab-btn active" id="tab-piutang-dashboard"
-                    onclick="switchTabPiutang('dashboard')">DASHBOARD AGING</button>
-                <button class="tab-btn" id="tab-piutang-invoice" onclick="switchTabPiutang('invoice')">MANAJEMEN
+                <button class="tab-btn active" id="tab-piutang-invoice" onclick="switchTabPiutang('invoice')">MANAJEMEN
                     INVOICE</button>
+                <button class="tab-btn" id="tab-piutang-dashboard"
+                    onclick="switchTabPiutang('dashboard')">DASHBOARD AGING</button>
             </div>
 
             <!-- TAB 1: DASHBOARD AGING & REMINDER -->
-            <div id="view-piutang-dashboard">
+            <div id="view-piutang-dashboard" class="hidden">
                 <div class="rekap-card">
                     <div class="rekap-title"><span class="material-symbols-outlined"
                             style="font-size:18px;">stacked_bar_chart</span> Rasio Kesehatan Piutang</div>
                     <div style="height: 120px; position: relative;"><canvas id="chartAgingPiutang"></canvas></div>
                 </div>
 
+                <!-- RINGKASAN ARUS & DELTA PIUTANG -->
+                <div class="rekap-card" style="padding:12px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+                        <div class="rekap-title" style="margin:0;"><span class="material-symbols-outlined"
+                                style="font-size:18px;">trending_up</span> Arus &amp; Delta Piutang</div>
+                        <div style="display:flex; gap:4px; background:#f1f5f9; padding:3px; border-radius:8px;">
+                            <button type="button" id="btn-delta-15" onclick="setPeriodeDeltaPiutang(15)"
+                                style="border:none; padding:4px 10px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; background:transparent; color:#64748b;">15 Hari</button>
+                            <button type="button" id="btn-delta-30" onclick="setPeriodeDeltaPiutang(30)"
+                                style="border:none; padding:4px 10px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; background:#1a5c40; color:#fff;">30 Hari</button>
+                        </div>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:7px 10px; margin-bottom:10px;">
+                        <span style="font-size:10px; font-weight:600; color:#475569;">Custom Tanggal:</span>
+                        <input type="date" id="delta-tgl-mulai" style="padding:4px 6px; border:1px solid #cbd5e1; border-radius:6px; font-size:11px; margin:0; width:auto; background:#fff;">
+                        <span style="font-size:11px; color:#64748b;">s.d.</span>
+                        <input type="date" id="delta-tgl-akhir" style="padding:4px 6px; border:1px solid #cbd5e1; border-radius:6px; font-size:11px; margin:0; width:auto; background:#fff;">
+                        <button type="button" id="btn-delta-custom-apply" onclick="terapkanCustomDeltaGlobal()" style="border:none; background:#1a5c40; color:#fff; padding:5px 10px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer;">Terapkan</button>
+                    </div>
+                    <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-bottom:10px;">
+                        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
+                            <div style="font-size:10px; color:#64748b; font-weight:600;">Tagihan Baru</div>
+                            <div id="delta_sum_tagihan" style="font-size:12px; font-weight:bold; color:#334155; margin-top:2px;">Rp 0</div>
+                        </div>
+                        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
+                            <div style="font-size:10px; color:#64748b; font-weight:600;">Uang Masuk</div>
+                            <div id="delta_sum_bayar" style="font-size:12px; font-weight:bold; color:#2e7d32; margin-top:2px;">Rp 0</div>
+                        </div>
+                        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px; text-align:center;">
+                            <div style="font-size:10px; color:#64748b; font-weight:600;">Delta Total</div>
+                            <div id="delta_sum_net" style="font-size:12px; font-weight:bold; color:#334155; margin-top:2px;">Rp 0</div>
+                        </div>
+                    </div>
+                    <div id="delta_sum_banner" style="font-size:11px; padding:8px 10px; border-radius:8px; background:#f1f5f9; color:#475569; line-height:1.4;">
+                        Memuat ringkasan arus piutang...
+                    </div>
+                </div>
+
                 <div class="rekap-card" style="padding:0; overflow:hidden;">
-                    <div style="background:#1a5c40; padding:12px; color:white; text-align:center;">
+                    <div style="background:#1a5c40; padding:10px 12px; color:white; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
                         <h3 style="margin:0; font-size:14px;">Aging Schedule Piutang Aktif</h3>
+                        <button type="button" id="btn-sort-aging" onclick="toggleSortAgingPiutang()"
+                            style="background:rgba(255,255,255,0.16); color:#fff; border:1px solid rgba(255,255,255,0.35); padding:4px 9px; border-radius:6px; font-size:10px; font-weight:bold; cursor:pointer;">
+                            Urut: Total Piutang
+                        </button>
                     </div>
                     <div style="overflow-x:auto;">
                         <table style="width:100%; border-collapse:collapse; font-size:11px; white-space:nowrap;">
@@ -6232,6 +6274,9 @@
                                     </th>
                                     <th style="padding:10px; border:1px solid #DBE4C9; text-align:right;">Total Piutang
                                     </th>
+                                    <th id="th-delta-piutang"
+                                        style="padding:10px; border:1px solid #DBE4C9; text-align:right; color:#1a5c40;">
+                                        Delta (30H)</th>
                                     <th
                                         style="padding:10px; border:1px solid #DBE4C9; text-align:right; color:#2e7d32;">
                                         Piutang Sehat</th>
@@ -6244,7 +6289,7 @@
                                     <th
                                         style="padding:10px; border:1px solid #DBE4C9; text-align:right; color:#c62828;">
                                         Terlambat >60 Hari</th>
-                                    <th style="padding:10px; border:1px solid #DBE4C9; text-align:center;">Reminder</th>
+                                    <th style="padding:10px; border:1px solid #DBE4C9; text-align:center;">Aksi</th>
                                 </tr>
                             </thead>
                             <tbody id="tbody-aging-piutang"></tbody>
@@ -6255,7 +6300,7 @@
             </div>
 
             <!-- TAB 2: MANAJEMEN KARTU INVOICE -->
-            <div id="view-piutang-invoice" class="hidden">
+            <div id="view-piutang-invoice">
                 <div style="display:flex; gap:10px; margin-bottom:15px;">
                     <div style="position:relative; flex:1;">
                         <span class="material-symbols-outlined"
@@ -9209,6 +9254,7 @@
             <script src="lap_kapling_logic.js"></script>
             <script src="doc_scanner_logic.js?v=105"></script>
             <script src="dompet_rembes_logic.js"></script>
+            <script src="piutang_chart_logic.js?v=123"></script>
             <script>
                 const APP_VERSION = "v6.5";
                 let isAuditUrl = window.location.search.includes('audit_');
@@ -11996,7 +12042,7 @@
                     if (menu === 'po') { document.getElementById('po-tanggal').valueAsDate = new Date(); muatDaftarPO('MENUNGGU'); }
                     if (menu === 'rekap') tarikDataRekapDB(false);
                     if (menu === 'analytics' && !cacheDataGlobal) tarikDataGlobal(false);
-                    if (menu === 'piutang') tarikDataPiutang();
+                    if (menu === 'piutang') { switchTabPiutang('invoice'); tarikDataPiutang(); }
                     if (menu === 'stok') tarikDataStokPWA();
                     if (menu === 'jurnal') initTanggalJurnal();
                     if (menu === 'bapera') {
@@ -14537,6 +14583,9 @@
 
                 function toggleDetail(id) { document.getElementById(id).classList.toggle('hidden'); }
 
+                let periodeDeltaPiutang = 30; // Default 30 hari (opsi: 15 atau 30)
+                let sortAgingMode = 'sisa'; // 'sisa' atau 'delta'
+
                 function switchTabPiutang(tab) {
                     document.getElementById('tab-piutang-dashboard').classList.remove('active');
                     document.getElementById('tab-piutang-invoice').classList.remove('active');
@@ -14545,6 +14594,48 @@
 
                     document.getElementById('tab-piutang-' + tab).classList.add('active');
                     document.getElementById('view-piutang-' + tab).classList.remove('hidden');
+
+                    if (tab === 'dashboard' && typeof dataPiutangLokal !== 'undefined' && Object.keys(dataPiutangLokal).length > 0) {
+                        renderAgingDashboard();
+                    }
+                }
+
+                function setPeriodeDeltaPiutang(hari) {
+                    window._customDeltaGlobal = null;
+                    periodeDeltaPiutang = hari === 15 ? 15 : 30;
+                    let btn15 = document.getElementById('btn-delta-15');
+                    let btn30 = document.getElementById('btn-delta-30');
+                    if (btn15 && btn30) {
+                        btn15.style.background = periodeDeltaPiutang === 15 ? '#1a5c40' : 'transparent';
+                        btn15.style.color = periodeDeltaPiutang === 15 ? '#fff' : '#64748b';
+                        btn30.style.background = periodeDeltaPiutang === 30 ? '#1a5c40' : 'transparent';
+                        btn30.style.color = periodeDeltaPiutang === 30 ? '#fff' : '#64748b';
+                    }
+                    renderAgingDashboard();
+                }
+
+                function toggleSortAgingPiutang() {
+                    sortAgingMode = sortAgingMode === 'sisa' ? 'delta' : 'sisa';
+                    let btnSort = document.getElementById('btn-sort-aging');
+                    if (btnSort) {
+                        btnSort.innerText = sortAgingMode === 'delta' ? 'Urut: Delta Terbesar' : 'Urut: Total Piutang';
+                    }
+                    renderAgingDashboard();
+                }
+
+                function getDeltaKonsumen(d, hari, namaKonsumen) {
+                    if (window._customDeltaGlobal && namaKonsumen && window._customDeltaGlobal.map) {
+                        return window._customDeltaGlobal.map[namaKonsumen] || { tagihan: 0, bayar: 0, net: 0, rawNet: 0 };
+                    }
+                    let key = hari === 15 ? 'd15' : 'd30';
+                    let raw = (d && d.delta && d.delta[key]) ? d.delta[key] : { tagihan: 0, bayar: 0, net: 0 };
+                    let rawNet = (raw.tagihan || 0) - (raw.bayar || 0);
+                    let saldoAkhir = (d && d.total_sisa !== undefined) ? d.total_sisa : ((d && d.total) || 0);
+                    let saldoAwal = saldoAkhir - rawNet;
+                    let piutangAkhir = Math.max(0, saldoAkhir);
+                    let piutangAwal = Math.max(0, saldoAwal);
+                    let netEfektif = piutangAkhir - piutangAwal;
+                    return { tagihan: raw.tagihan || 0, bayar: raw.bayar || 0, net: netEfektif, rawNet: rawNet };
                 }
 
                 let chartAgingPiutang;
@@ -14561,6 +14652,7 @@
                                 total_telat: item.total_telat,
                                 total_sehat: item.total_sehat,
                                 aging: item.aging,
+                                delta: item.delta,
                                 dates: item.dates,
                                 riwayat: (item.riwayat || []).map(b => ({
                                     tgl: b.tgl,
@@ -14591,6 +14683,7 @@
                                         total_telat: item.total_telat,
                                         total_sehat: item.total_sehat,
                                         aging: item.aging,
+                                        delta: item.delta,
                                         dates: item.dates,
                                         riwayat: (item.riwayat || []).slice(0, 3).map(b => ({
                                             tgl: b.tgl,
@@ -14615,10 +14708,13 @@
                     let cached = localStorage.getItem('piutang_ptcbl_cache');
                     if (cached && !forceSync) {
                         try {
-                            dataPiutangLokal = JSON.parse(cached);
+                            let parsedCache = JSON.parse(cached);
+                            let keysCache = Object.keys(parsedCache || {});
+                            let hasDeltaCache = keysCache.length === 0 || keysCache.some(k => parsedCache[k] && parsedCache[k].delta);
+                            dataPiutangLokal = parsedCache;
                             renderAgingDashboard();
                             renderListPiutang();
-                            return;
+                            if (hasDeltaCache || !navigator.onLine) return;
                         } catch (e) {
                             console.warn("Gagal parse cache piutang, reload dari server...", e);
                         }
@@ -14716,12 +14812,38 @@
 
                                 serverData[namaRelasi] = {
                                     total_sisa: sisaPiutangDB, alamat: d.alamat || "-", isLoaded: true, dates: {}, riwayat: [],
-                                    aging: { sehat: 0, t15: 0, t30: 0, t60: 0, total_telat: 0 }
+                                    aging: { sehat: 0, t15: 0, t30: 0, t60: 0, total_telat: 0 },
+                                    delta: {
+                                        d15: { tagihan: 0, bayar: 0, net: 0 },
+                                        d30: { tagihan: 0, bayar: 0, net: 0 }
+                                    }
                                 };
 
                                 if (mutasiGrouped[namaRelasi]) {
                                     let listTagihan = mutasiGrouped[namaRelasi].tagihan;
                                     let listBayar = mutasiGrouped[namaRelasi].bayar;
+
+                                    // Hitung Delta Piutang (15 Hari & 30 Hari terakhir) dari mutasi lengkap
+                                    let todayDelta = new Date(); todayDelta.setHours(0, 0, 0, 0);
+                                    let hitungUmurHari = (tglStr) => {
+                                        let p = String(tglStr || '').split('-');
+                                        if (p.length !== 3) return 9999;
+                                        let dt = new Date(p[0], p[1] - 1, p[2]);
+                                        dt.setHours(0, 0, 0, 0);
+                                        return Math.floor((todayDelta.getTime() - dt.getTime()) / (1000 * 60 * 60 * 24));
+                                    };
+                                    listTagihan.forEach(item => {
+                                        let umur = hitungUmurHari(item.tgl);
+                                        if (umur <= 15) serverData[namaRelasi].delta.d15.tagihan += item.nominal;
+                                        if (umur <= 30) serverData[namaRelasi].delta.d30.tagihan += item.nominal;
+                                    });
+                                    listBayar.forEach(item => {
+                                        let umur = hitungUmurHari(item.tgl);
+                                        if (umur <= 15) serverData[namaRelasi].delta.d15.bayar += item.nominal;
+                                        if (umur <= 30) serverData[namaRelasi].delta.d30.bayar += item.nominal;
+                                    });
+                                    serverData[namaRelasi].delta.d15.net = serverData[namaRelasi].delta.d15.tagihan - serverData[namaRelasi].delta.d15.bayar;
+                                    serverData[namaRelasi].delta.d30.net = serverData[namaRelasi].delta.d30.tagihan - serverData[namaRelasi].delta.d30.bayar;
 
                                     let groupedNota = {};
                                     listTagihan.forEach(item => {
@@ -15651,13 +15773,35 @@
                     let nf = new Intl.NumberFormat('id-ID');
                     let tbody = document.getElementById('tbody-aging-piutang');
                     let tfoot = document.getElementById('tfoot-aging-piutang');
+                    let thDelta = document.getElementById('th-delta-piutang');
+                    let customDelta = window._customDeltaGlobal || null;
+                    if (thDelta) {
+                        thDelta.innerText = customDelta ? `Delta (${customDelta.shortLabel})` : `Delta (${periodeDeltaPiutang}H)`;
+                    }
+                    // Sinkronkan input tanggal saat mode preset (15H / 30H)
+                    if (!customDelta) {
+                        let inpM = document.getElementById('delta-tgl-mulai');
+                        let inpA = document.getElementById('delta-tgl-akhir');
+                        if (inpM && inpA) {
+                            let tEnd = new Date(); tEnd.setHours(0, 0, 0, 0);
+                            let tStart = new Date(tEnd); tStart.setDate(tEnd.getDate() - periodeDeltaPiutang);
+                            let toYmd = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+                            inpM.value = toYmd(tStart);
+                            inpA.value = toYmd(tEnd);
+                        }
+                    }
 
                     let html = "";
                     let tSisa = 0, tSehat = 0, t15 = 0, t30 = 0, t60 = 0;
+                    let tDeltaTagihan = 0, tDeltaBayar = 0, tDeltaNet = 0;
 
-                    // KODE BARU: Munculkan SEMUA, dan Sort dari Terbesar ke Terkecil
+                    // Sort: default Total Piutang terbesar, atau Delta terbesar
                     let keys = Object.keys(dataPiutangLokal);
-                    keys.sort((a, b) => (dataPiutangLokal[b]?.total_sisa || 0) - (dataPiutangLokal[a]?.total_sisa || 0));
+                    if (sortAgingMode === 'delta') {
+                        keys.sort((a, b) => getDeltaKonsumen(dataPiutangLokal[b], periodeDeltaPiutang, b).net - getDeltaKonsumen(dataPiutangLokal[a], periodeDeltaPiutang, a).net);
+                    } else {
+                        keys.sort((a, b) => (dataPiutangLokal[b]?.total_sisa || 0) - (dataPiutangLokal[a]?.total_sisa || 0));
+                    }
 
                     keys.forEach(k => {
                         let d = dataPiutangLokal[k];
@@ -15670,36 +15814,94 @@
                         let dt30 = aging.t30 || 0;
                         let dt60 = aging.t60 || 0;
 
+                        let dlt = getDeltaKonsumen(d, periodeDeltaPiutang, k);
+                        tDeltaTagihan += dlt.tagihan;
+                        tDeltaBayar += dlt.bayar;
+                        tDeltaNet += dlt.net;
+
                         tSisa += dSisa; tSehat += dSehat; t15 += dt15; t30 += dt30; t60 += dt60;
 
-                        let btnRemind = dTelat > 0 ? `<button onclick="reminderCepatWA('${k.replace(/'/g, "\\'")}')" style="background:#2196F3; color:white; border:none; padding:4px 8px; border-radius:4px; font-size:10px; font-weight:bold; cursor:pointer; display:flex; align-items:center; gap:2px; margin:auto;"><span class="material-symbols-outlined" style="font-size:12px;">send_to_mobile</span> WA</button>` : `<span style="color:#8AA624; font-size:10px; font-weight:bold;">Aman</span>`;
+                        let btnRemind = dTelat > 0
+                            ? `<button type="button" onclick="reminderCepatWA('${k.replace(/'/g, "\\'")}')" style="background:#2196F3; color:white; border:none; padding:4px 8px; border-radius:4px; font-size:10px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:2px;"><span class="material-symbols-outlined" style="font-size:12px;">send_to_mobile</span> WA</button>`
+                            : `<span style="color:#8AA624; font-size:10px; font-weight:bold; padding:0 4px;">Aman</span>`;
+                        let btnGrafik = `<button type="button" onclick="bukaGrafikPiutangKonsumen('${k.replace(/'/g, "\\'")}', event)" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; padding:3px 7px; border-radius:4px; font-size:10px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:2px;" title="Lihat grafik arus & saldo piutang"><span class="material-symbols-outlined" style="font-size:12px;">monitoring</span> Grafik</button>`;
+                        let aksiCell = `<div style="display:inline-flex; align-items:center; justify-content:center; gap:5px;">${btnRemind}${btnGrafik}</div>`;
 
                         let warnaSisa = dSisa < 0 ? '#8AA624' : (dSisa === 0 ? '#888' : '#000');
                         let displaySisa = dSisa < 0 ? `- Rp ${nf.format(Math.abs(dSisa))}` : `Rp ${nf.format(dSisa)}`;
 
+                        let warnaDelta = dlt.net > 0 ? '#c62828' : (dlt.net < 0 ? '#2e7d32' : '#888');
+                        let displayDelta = dlt.net > 0 ? `+Rp ${nf.format(Math.round(dlt.net))}` : (dlt.net < 0 ? `-Rp ${nf.format(Math.round(Math.abs(dlt.net)))}` : `Rp 0`);
+                        let titleDelta = `Pengambilan ${periodeDeltaPiutang}H: Rp ${nf.format(Math.round(dlt.tagihan))} | Uang Masuk: Rp ${nf.format(Math.round(dlt.bayar))}`;
+                        let fmtRingkas = (v) => {
+                            let a = Math.abs(v || 0);
+                            if (a >= 1e9) return (a / 1e9).toFixed(1).replace(/\.0$/, '') + 'M';
+                            if (a >= 1e6) return (a / 1e6).toFixed(1).replace(/\.0$/, '') + 'jt';
+                            if (a >= 1e3) return Math.round(a / 1e3) + 'rb';
+                            return Math.round(a);
+                        };
+                        let subDeltaHtml = (dlt.tagihan > 0 || dlt.bayar > 0)
+                            ? `<div style="font-size:9px; font-weight:normal; color:#64748b; margin-top:2px;">Ambil ${fmtRingkas(dlt.tagihan)} · Masuk ${fmtRingkas(dlt.bayar)}</div>`
+                            : '';
+
                         html += `<tr style="border-bottom:1px solid #eee; background:#fff;">
                     <td style="padding:8px 10px; font-weight:bold; color:#333;">${k}</td>
                     <td style="padding:8px 10px; text-align:right; font-weight:bold; color:${warnaSisa};">${displaySisa}</td>
+                    <td style="padding:8px 10px; text-align:right; font-weight:bold; color:${warnaDelta};" title="${titleDelta}">${displayDelta}${subDeltaHtml}</td>
                     <td style="padding:8px 10px; text-align:right; color:#2e7d32;">Rp ${nf.format(dSehat)}</td>
                     <td style="padding:8px 10px; text-align:right; color:#f57c00;">Rp ${nf.format(dt15)}</td>
                     <td style="padding:8px 10px; text-align:right; color:#e65100;">Rp ${nf.format(dt30)}</td>
                     <td style="padding:8px 10px; text-align:right; color:#c62828;">Rp ${nf.format(dt60)}</td>
-                    <td style="padding:8px 10px; text-align:center;">${btnRemind}</td>
+                    <td style="padding:8px 10px; text-align:center;">${aksiCell}</td>
                 </tr>`;
                     });
 
-                    if (html === "") html = `<tr><td colspan="7" style="text-align:center; padding:15px; color:#888;">Tidak ada piutang aktif.</td></tr>`;
+                    if (html === "") html = `<tr><td colspan="8" style="text-align:center; padding:15px; color:#888;">Tidak ada piutang aktif.</td></tr>`;
                     tbody.innerHTML = html;
+
+                    let warnaTotalDelta = tDeltaNet > 0 ? '#c62828' : (tDeltaNet < 0 ? '#2e7d32' : '#333');
+                    let displayTotalDelta = tDeltaNet > 0 ? `+Rp ${nf.format(Math.round(tDeltaNet))}` : (tDeltaNet < 0 ? `-Rp ${nf.format(Math.round(Math.abs(tDeltaNet)))}` : `Rp 0`);
 
                     tfoot.innerHTML = `<tr>
                 <td style="padding:10px; text-align:left;">TOTAL KESELURUHAN</td>
                 <td style="padding:10px; text-align:right; color:#000;">Rp ${nf.format(tSisa)}</td>
+                <td style="padding:10px; text-align:right; color:${warnaTotalDelta};">${displayTotalDelta}</td>
                 <td style="padding:10px; text-align:right; color:#2e7d32;">Rp ${nf.format(tSehat)}</td>
                 <td style="padding:10px; text-align:right; color:#f57c00;">Rp ${nf.format(t15)}</td>
                 <td style="padding:10px; text-align:right; color:#e65100;">Rp ${nf.format(t30)}</td>
                 <td style="padding:10px; text-align:right; color:#c62828;">Rp ${nf.format(t60)}</td>
                 <td></td>
             </tr>`;
+
+                    // Update Card Ringkasan Arus & Delta Piutang
+                    let elSumTagihan = document.getElementById('delta_sum_tagihan');
+                    let elSumBayar = document.getElementById('delta_sum_bayar');
+                    let elSumNet = document.getElementById('delta_sum_net');
+                    let elBanner = document.getElementById('delta_sum_banner');
+
+                    if (elSumTagihan) elSumTagihan.innerText = `Rp ${nf.format(Math.round(tDeltaTagihan))}`;
+                    if (elSumBayar) elSumBayar.innerText = `Rp ${nf.format(Math.round(tDeltaBayar))}`;
+                    if (elSumNet) {
+                        elSumNet.innerText = displayTotalDelta;
+                        elSumNet.style.color = warnaTotalDelta;
+                    }
+                    if (elBanner) {
+                        let rasioBayar = tDeltaTagihan > 0 ? Math.round((tDeltaBayar / tDeltaTagihan) * 100) : (tDeltaBayar > 0 ? 100 : 0);
+                        let teksPeriodeGlobal = customDelta ? `periode ${customDelta.fullLabel}` : `${periodeDeltaPiutang} hari terakhir`;
+                        if (tDeltaNet > 0) {
+                            elBanner.style.background = '#ffebee';
+                            elBanner.style.color = '#b71c1c';
+                            elBanner.innerHTML = `<b>Minimal uang masuk Rp ${nf.format(Math.round(tDeltaNet))}</b> lagi agar total piutang ${teksPeriodeGlobal} tidak bertambah (rasio bayar: <b>${rasioBayar}%</b>).`;
+                        } else if (tDeltaNet < 0) {
+                            elBanner.style.background = '#e8f5e9';
+                            elBanner.style.color = '#1b5e20';
+                            elBanner.innerHTML = `Total piutang <b>menyusut Rp ${nf.format(Math.round(Math.abs(tDeltaNet)))}</b> pada ${teksPeriodeGlobal} — uang masuk melampaui tagihan baru (rasio bayar: <b>${rasioBayar}%</b>).`;
+                        } else {
+                            elBanner.style.background = '#f1f5f9';
+                            elBanner.style.color = '#475569';
+                            elBanner.innerHTML = `Arus piutang <b>impas (seimbang)</b> pada ${teksPeriodeGlobal}.`;
+                        }
+                    }
 
                     if (chartAgingPiutang) chartAgingPiutang.destroy();
                     let ctx = document.getElementById('chartAgingPiutang').getContext('2d');
