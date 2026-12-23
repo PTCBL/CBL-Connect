@@ -1738,6 +1738,109 @@
                 display: none !important;
             }
         }
+        /* LIVE ARMADA TRACKER ANIMATIONS (ALA GOJEK) */
+        @keyframes cblPulseDot {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.45); opacity: 0.45; }
+        }
+        @keyframes cblTruckDrive {
+            0%, 100% { transform: translateY(0px) rotate(0deg); }
+            50% { transform: translateY(-1.8px) rotate(-1.5deg); }
+        }
+        @keyframes cblRoadScroll {
+            0% { background-position: 0 0; }
+            100% { background-position: -24px 0; }
+        }
+        .cbl-live-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #22c55e;
+            display: inline-block;
+            animation: cblPulseDot 1.6s infinite ease-in-out;
+        }
+        .cbl-road-track {
+            position: relative;
+            height: 26px;
+            display: flex;
+            align-items: center;
+            margin: 6px 0 4px 0;
+        }
+        .cbl-road-line {
+            width: 100%;
+            height: 4px;
+            border-radius: 99px;
+            background: repeating-linear-gradient(90deg, #93c5fd 0px, #93c5fd 8px, #e2e8f0 8px, #e2e8f0 14px);
+            background-size: 24px 4px;
+            animation: cblRoadScroll 1.1s linear infinite;
+        }
+        .cbl-road-progress {
+            position: absolute;
+            left: 0;
+            top: 50%;
+            transform: translateY(-50%);
+            height: 4px;
+            border-radius: 99px;
+            background: linear-gradient(90deg, #16a34a, #2563eb);
+            transition: width 0.8s ease;
+        }
+        .cbl-truck-mover {
+            position: absolute;
+            top: 50%;
+            transform: translate(-50%, -56%);
+            transition: left 0.8s ease;
+            z-index: 2;
+            background: #eff6ff;
+            border: 1.5px solid #2563eb;
+            color: #1d4ed8;
+            border-radius: 99px;
+            padding: 2px 5px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
+        }
+        .cbl-truck-mover .material-symbols-outlined {
+            font-size: 16px;
+            animation: cblTruckDrive 0.55s infinite ease-in-out;
+        }
+        .cbl-top-status-bar {
+            display: flex;
+            align-items: stretch;
+            gap: 8px;
+            flex-wrap: nowrap;
+            margin-bottom: 6px;
+        }
+        .cbl-top-status-bar #koneksi-badge {
+            flex: 0 0 30%;
+            width: 30%;
+            min-width: 0;
+            margin: 0 !important;
+            padding: 7px 6px;
+            box-sizing: border-box;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .cbl-top-petugas-box {
+            flex: 1;
+            min-width: 0;
+            background: #FFFFF0;
+            padding: 6px 10px;
+            border-radius: 8px;
+            border: 1px solid #DBE4C9;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            font-size: 11.5px;
+            color: #334155;
+            box-sizing: border-box;
+        }
     </style>
 </head>
 
@@ -2263,8 +2366,17 @@
                 <span class="material-symbols-outlined" style="font-size:26px;">edit_document</span> Laporan Harian
             </h2>
 
-            <div id="koneksi-badge" onclick="bukaModalPusatDarurat()" style="cursor:pointer;"
-                title="Klik untuk cek status antrean & cadangan"></div>
+            <div class="cbl-top-status-bar">
+                <div id="koneksi-badge" onclick="bukaModalPusatDarurat()" style="cursor:pointer;"
+                    title="Klik untuk cek status antrean & cadangan"></div>
+                <div class="cbl-top-petugas-box">
+                    <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;">Petugas: <b id="nama-petugas" style="color:#15803d;"></b></span>
+                    <button type="button" onclick="keluarAkunAplikasi()"
+                        style="background:#fff; border:1px solid #fecaca; color:#dc2626; border-radius:6px; padding:2px 7px; font-size:10.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:3px; flex-shrink:0;">
+                        <span class="material-symbols-outlined" style="font-size:13px;">logout</span> Keluar
+                    </button>
+                </div>
+            </div>
             <div id="error-sync-banner" class="hidden" onclick="bukaModalPusatDarurat()"
                 style="margin-top:8px; background:#fef2f2; border:1.5px solid #ef4444; color:#b91c1c; padding:10px 12px; border-radius:10px; font-size:12px; font-weight:700; cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:8px; box-shadow:0 2px 6px rgba(239,68,68,0.15);">
                 <div style="display:flex; align-items:center; gap:8px;">
@@ -2288,13 +2400,14 @@
             </div>
 
             <div id="form-pakan">
-                <div class="sub-header"
-                    style="background:#FFFFF0; padding:8px 10px; border-radius:8px; border:1px solid #DBE4C9; display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                    <span>Petugas Aktif: <b id="nama-petugas" style="color:#8AA624;"></b></span>
-                    <button type="button" onclick="keluarAkunAplikasi()"
-                        style="background:#fff; border:1px solid #fecaca; color:#dc2626; border-radius:6px; padding:3px 8px; font-size:10.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
-                        <span class="material-symbols-outlined" style="font-size:14px;">logout</span> Keluar
-                    </button>
+                <!-- LIVE MONITOR ARMADA SEDANG MENGANTAR & ANTREAN MENUNGGU -->
+                <div id="live-armada-tracker-box"
+                    style="background:#ffffff; border:1px solid #DBE4C9; border-radius:10px; padding:9px 11px; margin-bottom:12px; box-shadow:0 1px 4px rgba(15,23,42,0.04);">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:11px; color:#64748b;">
+                        <span style="display:inline-flex; align-items:center; gap:6px; font-weight:800; color:#334155;">
+                            <span class="cbl-live-dot"></span> Memuat status armada...
+                        </span>
+                    </div>
                 </div>
 
                 <div class="form-group">
@@ -9409,7 +9522,7 @@
             </script>
             <script src="po_logic.js"></script>
             <script src="jurnal_logic.js"></script>
-            <script src="trip_logic.js?v=131"></script>
+            <script src="trip_logic.js?v=132"></script>
             <script src="bapera_logic.js?v=105"></script>
             <script src="pakan_analytic_logic.js"></script>
             <script src="lap_kapling_logic.js"></script>
@@ -10384,7 +10497,7 @@
                             badge.style.background = "#dc2626";
                             badge.classList.remove('offline-badge');
                         } else if (antrian.length === 0) {
-                            badge.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px; vertical-align:middle;">wifi</span> ONLINE: Sinkronisasi Aktif`;
+                            badge.innerHTML = `<span class="material-symbols-outlined" style="font-size:15px; vertical-align:middle;">wifi</span> Online`;
                             badge.style.background = "#8AA624";
                             badge.classList.remove('offline-badge');
                         }
@@ -11866,7 +11979,7 @@
                 function updateStatusKoneksi() {
                     let badge = document.getElementById('koneksi-badge');
                     if (navigator.onLine) {
-                        badge.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px; vertical-align:middle;">wifi</span> ONLINE: Sinkronisasi Aktif`;
+                        badge.innerHTML = `<span class="material-symbols-outlined" style="font-size:15px; vertical-align:middle;">wifi</span> Online`;
                         badge.style.background = "#8AA624"; badge.classList.remove('offline-badge');
                         if (typeof updateErrorSyncBanner === 'function') updateErrorSyncBanner();
                         if (typeof sinkronisasiAntrianLokal === 'function') sinkronisasiAntrianLokal();
@@ -12163,6 +12276,7 @@
                     gantiLokasi();
                     if (typeof updateKategoriCashflow === 'function') updateKategoriCashflow();
                     fetchMasterRelasi();
+                    if (typeof loadLiveArmadaTrackerLaporan === 'function') loadLiveArmadaTrackerLaporan(true);
 
                     // 4. Pindah ke halaman Jurnal jika role adalah admin jurnal (karena menu input di-hide)
                     if (role === 'admin jurnal') {
@@ -23777,6 +23891,7 @@
                         if (typeof refreshAntreanDriver === 'function') refreshAntreanDriver();
                         if (typeof loadDompetDriver === 'function') loadDompetDriver();
                         if (typeof loadMonitoringArmadaAdmin === 'function') loadMonitoringArmadaAdmin();
+                        if (typeof loadLiveArmadaTrackerLaporan === 'function') loadLiveArmadaTrackerLaporan(true);
                     }
 
                     // SINKRON STOK KANDANG ANTAR DEVICE SECARA REAL-TIME!

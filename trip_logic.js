@@ -1748,6 +1748,15 @@ async function mulaiAntarLangsungDenganKruDO(groupKey, isMandiri = false) {
             });
             if (!resPatch.ok) throw new Error("Gagal memulai pengantaran.");
         }
+        if (typeof broadcastRealtimeUpdate === 'function') {
+            broadcastRealtimeUpdate({
+                tipe: 'TRIP_UPDATE',
+                relasi: g.relasiText || 'Pengantaran',
+                status: isMandiri ? 'SELESAI' : 'BERANGKAT',
+                petugas: penentu,
+                timestamp: Date.now()
+            });
+        }
         await refreshAntreanDriver(true);
         await loadDriverMonthlyStats();
     } catch (err) {
@@ -10007,6 +10016,298 @@ window.eksekusiSelesaiDaruratTanpaGps = eksekusiSelesaiDaruratTanpaGps;
 window.gantiArmadaAktifDriver = gantiArmadaAktifDriver;
 
 // ====================================================================
+// ====================================================================
+// LIVE ARMADA TRACKER DI MENU LAPORAN (ANIMASI MOBIL + ETA + MENUNGGU)
+// ====================================================================
+window._liveArmadaTrackerState = {
+    openWaiting: false,
+    lastFetchAt: 0,
+    timerId: null,
+    activeGroups: [],
+    waitingGroups: []
+};
+
+function toggleLiveTrackerWaitingList() {
+    window._liveArmadaTrackerState.openWaiting = !window._liveArmadaTrackerState.openWaiting;
+    let el = document.getElementById('live-tracker-waiting-panel');
+    if (el) el.classList.toggle('hidden', !window._liveArmadaTrackerState.openWaiting);
+}
+window.toggleLiveTrackerWaitingList = toggleLiveTrackerWaitingList;
+
+function formatJamDariDate(dObj) {
+    if (!dObj || isNaN(dObj.getTime())) return '-';
+    return `${String(dObj.getHours()).padStart(2, '0')}.${String(dObj.getMinutes()).padStart(2, '0')}`;
+}
+
+async function loadLiveArmadaTrackerLaporan(force = false) {
+    let box = document.getElementById('live-armada-tracker-box');
+    if (!box) return;
+    if (!navigator.onLine) {
+        box.innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; color:#92400e;">
+                <span style="display:inline-flex; align-items:center; gap:5px; font-weight:700;">
+                    <span class="material-symbols-outlined" style="font-size:15px;">wifi_off</span> Status armada offline (menunggu koneksi)
+                </span>
+            </div>
+        `;
+        return;
+    }
+
+    let nowMs = Date.now();
+    if (!force && (nowMs - window._liveArmadaTrackerState.lastFetchAt) < 12000) return;
+    window._liveArmadaTrackerState.lastFetchAt = nowMs;
+
+    try {
+        if (!window.tripState?.cachedUsers || window.tripState.cachedUsers.length === 0 || !window.tripState?.cachedRelasiMap || Object.keys(window.tripState.cachedRelasiMap).length === 0) {
+            await loadMasterDataTrip();
+        }
+
+        let supaHeaders = { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` };
+        let res = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?tanggal=gte.${CUTOFF_SHARING_KRU_DATE}&status_trip=in.(MENUNGGU_KRU,BERANGKAT)&order=tanggal.desc,created_at.desc`, {
+            headers: supaHeaders
+        });
+        if (!res.ok) return;
+        let rows = await res.json();
+        let filtered = (Array.isArray(rows) ? rows : []).filter(tr => {
+            if (!tr || tr.armada === KLAIM_KRU_ARMADA_SENTINEL) return false;
+            let meta = getTripMetaInfo(tr);
+            if (meta.isBongkarMasuk) return false;
+            let isMandiri = (tr.armada === 'Ambil Mandiri' || String(tr.armada || '').toLowerCase().includes('ambil'));
+            if (isMandiri && (meta.cabang === 'SPN' || meta.cabang === 'RPH')) return false;
+            return true;
+        });
+
+        let berangkatTrips = filtered.filter(t => t.status_trip === 'BERANGKAT');
+        let menungguTrips = filtered.filter(t => t.status_trip === 'MENUNGGU_KRU');
+
+        let activeGroups = groupTripsIntoDOs(berangkatTrips);
+        let waitingGroups = groupTripsIntoDOs(menungguTrips);
+        window._liveArmadaTrackerState.activeGroups = activeGroups;
+        window._liveArmadaTrackerState.waitingGroups = waitingGroups;
+
+        renderLiveArmadaTrackerUI();
+
+        // Auto-refresh setiap 60 detik agar menit berjalan & posisi mobil terus update
+        if (!window._liveArmadaTrackerState.timerId) {
+            window._liveArmadaTrackerState.timerId = setInterval(() => {
+                let pageInput = document.getElementById('page-input');
+                if (pageInput && !pageInput.classList.contains('hidden') && !document.hidden && navigator.onLine) {
+                    loadLiveArmadaTrackerLaporan(true);
+                }
+            }, 60000);
+        }
+    } catch (e) {
+        console.warn("Gagal memuat live armada tracker:", e);
+    }
+}
+window.loadLiveArmadaTrackerLaporan = loadLiveArmadaTrackerLaporan;
+
+function renderLiveArmadaTrackerUI() {
+    let box = document.getElementById('live-armada-tracker-box');
+    if (!box) return;
+
+    let activeGroups = window._liveArmadaTrackerState.activeGroups || [];
+    let waitingGroups = window._liveArmadaTrackerState.waitingGroups || [];
+    let nf = new Intl.NumberFormat('id-ID');
+    let userDict = {};
+    (window.tripState?.cachedUsers || []).forEach(u => { userDict[u.id] = u.nama; });
+
+    // Cek armada kantor mana saja yang sedang standby di gudang
+    let armadaKantor = [
+        { key: '8707', label: 'Carry (8707)' },
+        { key: '8142', label: 'Grand Max (8142)' },
+        { key: '8749', label: 'Truk (8749)' }
+    ];
+    let activeArmadaStr = activeGroups.map(g => String(g.armadaText || '').toUpperCase()).join(' | ');
+    let standbyList = armadaKantor.filter(a => !activeArmadaStr.includes(a.key));
+
+    let waitingBtnHtml = waitingGroups.length > 0
+        ? `<button type="button" onclick="toggleLiveTrackerWaitingList()"
+            style="background:#fef3c7; color:#b45309; border:1px solid #fcd34d; border-radius:99px; padding:3px 9px; font-size:10.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+            <span class="material-symbols-outlined" style="font-size:13px;">schedule</span> Menunggu (${waitingGroups.length})
+           </button>`
+        : '';
+
+    let waitingPanelHtml = '';
+    if (waitingGroups.length > 0) {
+        let rowsW = waitingGroups.map(g => {
+            let kruTxt = (g.kruIds && g.kruIds.length > 0)
+                ? g.kruIds.map(id => userDict[id] || `Kru #${id}`).join(', ')
+                : 'Belum pilih kru';
+            return `
+                <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:7px 9px; margin-top:6px; font-size:10.5px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+                        <b style="color:#0f172a;">${g.relasiText} <span style="color:#15803d;">(${nf.format(g.totalKg)} Kg)</span></b>
+                        <span style="background:#fff; border:1px solid #fcd34d; color:#92400e; padding:1px 6px; border-radius:5px; font-size:9.5px; font-weight:800;">${g.armadaText}</span>
+                    </div>
+                    ${g.pakanSummary ? `<div style="color:#475569; margin-top:2px;">${g.pakanSummary}</div>` : ''}
+                    <div style="color:#64748b; margin-top:2px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                        <span>Gudang ${g.cabang || 'PM'}</span> • <span>Kru: <b>${kruTxt}</b></span>
+                    </div>
+                </div>
+            `;
+        }).join('');
+        waitingPanelHtml = `
+            <div id="live-tracker-waiting-panel" class="${window._liveArmadaTrackerState.openWaiting ? '' : 'hidden'}"
+                style="margin-top:8px; padding-top:8px; border-top:1px dashed #e2e8f0;">
+                <div style="font-size:10.5px; font-weight:800; color:#92400e; display:flex; justify-content:space-between; align-items:center;">
+                    <span>Daftar DO Menunggu Berangkat (${waitingGroups.length})</span>
+                    <button type="button" onclick="toggleLiveTrackerWaitingList()" style="background:none; border:none; color:#92400e; font-size:10px; font-weight:700; cursor:pointer; text-decoration:underline;">Tutup</button>
+                </div>
+                ${rowsW}
+            </div>
+        `;
+    }
+
+    if (activeGroups.length === 0) {
+        let standbyTxt = standbyList.map(s => s.label).join(', ');
+        box.style.background = '#f0fdf4';
+        box.style.borderColor = '#bbf7d0';
+        box.innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                <div style="display:flex; align-items:center; gap:7px; font-size:11.5px; color:#166534; font-weight:700;">
+                    <span class="cbl-live-dot"></span>
+                    <span>Semua Armada Standby: <b>${standbyTxt}</b></span>
+                </div>
+                <div style="display:flex; align-items:center; gap:6px;">
+                    ${waitingBtnHtml}
+                    <button type="button" onclick="loadLiveArmadaTrackerLaporan(true)" title="Segarkan status armada"
+                        style="background:#fff; border:1px solid #bbf7d0; color:#15803d; border-radius:6px; width:26px; height:26px; display:inline-flex; align-items:center; justify-content:center; cursor:pointer;">
+                        <span class="material-symbols-outlined" style="font-size:15px;">refresh</span>
+                    </button>
+                </div>
+            </div>
+            ${waitingPanelHtml}
+        `;
+        return;
+    }
+
+    // Ada armada yang sedang dalam pengantaran (BERANGKAT)
+    box.style.background = '#ffffff';
+    box.style.borderColor = '#bfdbfe';
+
+    let nowDate = new Date();
+    let activeCardsHtml = activeGroups.map(g => {
+        let brktDate = g.waktuBerangkat ? new Date(g.waktuBerangkat) : nowDate;
+        let elapsedMin = Math.max(0, Math.round((nowDate.getTime() - brktDate.getTime()) / 60000));
+        let jamBrktStr = formatJamDariDate(brktDate);
+
+        let kruNames = (g.kruIds && g.kruIds.length > 0)
+            ? g.kruIds.map(id => userDict[id] || `Kru #${id}`).join(', ')
+            : '-';
+
+        // Hitung estimasi waktu tiba & kembali jika koordinat konsumen sudah terdaftar
+        let firstRel = (g.relasiList && g.relasiList[0]) ? g.relasiList[0] : '';
+        let rData = window.tripState?.cachedRelasiMap?.[firstRel] || {};
+        let hasGps = !!(rData.lat && rData.lng);
+
+        let progressPct = 48; // default di tengah jalan bila belum ada GPS
+        let etaHtml = `<span style="color:#64748b;">Di jalan <b>${elapsedMin} mnt</b> · GPS konsumen belum tercatat</span>`;
+        let elapsedBadgeStyle = 'background:#dbeafe; color:#1d4ed8;';
+        let elapsedBadgeTxt = `${elapsedMin} mnt`;
+
+        if (hasGps) {
+            let straightKm = hitungHaversineKm(LAT_GUDANG_CBL, LNG_GUDANG_CBL, parseFloat(rData.lat), parseFloat(rData.lng));
+            let estRoadKm = Math.max(1.5, straightKm * 1.28);
+            // Kecepatan rata-rata mobil pakan 30 km/jam
+            let oneWayMin = Math.max(8, Math.round((estRoadKm / 30) * 60));
+            let bongkarMin = Math.max(10, 10 + Math.round(((parseFloat(g.totalKg) || 0) / 1000) * 10));
+            let totalRoundMin = (oneWayMin * 2) + bongkarMin;
+
+            let etaTibaDate = new Date(brktDate.getTime() + oneWayMin * 60000);
+            let etaKembaliDate = new Date(brktDate.getTime() + totalRoundMin * 60000);
+
+            progressPct = Math.max(10, Math.min(92, Math.round((elapsedMin / oneWayMin) * 90)));
+
+            if (elapsedMin > oneWayMin + bongkarMin) {
+                let lewatMin = elapsedMin - (oneWayMin + bongkarMin);
+                elapsedBadgeStyle = 'background:#fef3c7; color:#b45309; border:1px solid #fcd34d;';
+                elapsedBadgeTxt = `Lewat +${lewatMin} mnt`;
+            }
+
+            etaHtml = `
+                <span style="color:#15803d; font-weight:800;">Est. Tiba ~${formatJamDariDate(etaTibaDate)}</span>
+                <span style="color:#94a3b8;">•</span>
+                <span style="color:#1d4ed8; font-weight:800;">Est. Kembali ~${formatJamDariDate(etaKembaliDate)}</span>
+                <span style="color:#64748b;">(~${Math.round(estRoadKm * 10) / 10} km)</span>
+            `;
+        }
+
+        return `
+            <div style="background:#f8fafc; border:1px solid #dbeafe; border-radius:9px; padding:8px 10px; margin-top:7px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+                    <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap; font-size:11.5px;">
+                        <span style="background:#1d4ed8; color:#fff; font-size:10px; font-weight:800; padding:2px 6px; border-radius:5px;">${g.armadaText}</span>
+                        <b style="color:#0f172a;">${g.relasiText}</b>
+                        <span style="color:#15803d; font-weight:800;">(${nf.format(g.totalKg)} Kg)</span>
+                    </div>
+                    <span style="${elapsedBadgeStyle} font-size:10px; font-weight:800; padding:2px 7px; border-radius:99px;">${elapsedBadgeTxt}</span>
+                </div>
+
+                <!-- ANIMASI MOBIL JALAN ALA GOJEK -->
+                <div style="display:flex; align-items:center; gap:8px; margin-top:5px;">
+                    <div style="font-size:9.5px; font-weight:700; color:#475569; white-space:nowrap; text-align:left;">
+                        <div>Gudang ${g.cabang || 'PM'}</div>
+                        <div style="color:#2563eb; font-weight:800;">${jamBrktStr}</div>
+                    </div>
+                    <div style="flex:1; min-width:90px;">
+                        <div class="cbl-road-track">
+                            <div class="cbl-road-line"></div>
+                            <div class="cbl-road-progress" style="width:${progressPct}%;"></div>
+                            <div class="cbl-truck-mover" style="left:${progressPct}%;">
+                                <span class="material-symbols-outlined">local_shipping</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div style="font-size:9.5px; font-weight:700; color:#0f172a; white-space:nowrap; text-align:right; max-width:95px; overflow:hidden; text-overflow:ellipsis;">
+                        <div style="display:inline-flex; align-items:center; gap:2px;">
+                            <span class="material-symbols-outlined" style="font-size:12px; color:${hasGps ? '#16a34a' : '#94a3b8'};">${hasGps ? 'location_on' : 'location_off'}</span>
+                            <span>${firstRel || 'Tujuan'}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-top:4px; font-size:10.5px;">
+                    <span style="color:#475569; display:inline-flex; align-items:center; gap:3px;">
+                        <span class="material-symbols-outlined" style="font-size:13px; color:#64748b;">groups</span>
+                        <b>${kruNames}</b>
+                    </span>
+                    <div style="display:inline-flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                        ${etaHtml}
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    let standbyChipsHtml = standbyList.length > 0
+        ? `<div style="margin-top:6px; font-size:10px; color:#15803d; display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+            <span style="font-weight:800;">Standby di Gudang:</span>
+            ${standbyList.map(s => `<span style="background:#dcfce7; color:#166534; padding:1px 6px; border-radius:99px; font-weight:700;">${s.label}</span>`).join('')}
+           </div>`
+        : '';
+
+    box.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+            <div style="display:flex; align-items:center; gap:6px; font-size:11.5px; font-weight:800; color:#1e3a8a;">
+                <span class="cbl-live-dot" style="background:#2563eb;"></span>
+                <span>Sedang Dalam Pengiriman (${activeGroups.length} Armada)</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:6px;">
+                ${waitingBtnHtml}
+                <button type="button" onclick="loadLiveArmadaTrackerLaporan(true)" title="Segarkan status armada"
+                    style="background:#eff6ff; border:1px solid #bfdbfe; color:#1d4ed8; border-radius:6px; width:26px; height:26px; display:inline-flex; align-items:center; justify-content:center; cursor:pointer;">
+                    <span class="material-symbols-outlined" style="font-size:15px;">refresh</span>
+                </button>
+            </div>
+        </div>
+        ${activeCardsHtml}
+        ${standbyChipsHtml}
+        ${waitingPanelHtml}
+    `;
+}
+window.renderLiveArmadaTrackerUI = renderLiveArmadaTrackerUI;
+
 // DOMPET PAK AGUS (1 SALDO GABUNGAN: UPAH PANGGUL Rp 25/kg + INSENTIF MUAT)
 // Pengajuan & Pencairan Dipisah • Cutoff mulai 01 Desember 2026
 // Upah Panggul = Operasional Kandang (tidak masuk Cashflow Pakan)
