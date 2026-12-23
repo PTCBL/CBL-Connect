@@ -4853,9 +4853,14 @@ async function syncSolarTrukToCashflow(tripId, armada, tanggal, jumlahTitik, rel
                         await window.hapusSyncDompetByCashflowId(er.id);
                     }
                 }
+                let pinDelSolar = (typeof window !== 'undefined' && window.currentLoggedPin) ? window.currentLoggedPin : ((typeof currentLoggedPin !== 'undefined' && currentLoggedPin) ? currentLoggedPin : '');
                 await fetch(`${SUPA_URL}/rest/v1/cashflow?keterangan=like.*${encodeURIComponent(tag)}*`, {
                     method: 'DELETE',
-                    headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+                    headers: {
+                        'apikey': SUPA_ANON_KEY,
+                        'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                        'x-pin-karyawan': pinDelSolar
+                    }
                 });
             }
             return;
@@ -6013,13 +6018,37 @@ function cetakPdfRaporKinerjaKru() {
 }
 
 async function hapusTripDariAuditAdmin(tripId) {
-    if (!confirm("Hapus baris trip/catatan ini dari tabel trip_pengiriman?\n\n(Data penjualan/stok di tabel transaksi_pakan tetap aman.)")) return;
+    if (!confirm("Hapus baris trip/catatan ini dari tabel trip_pengiriman?\n\n(Biaya solar truk terkait di Cashflow & Dompet Rembes jika ada juga akan ikut dibersihkan. Data penjualan/stok di tabel transaksi_pakan tetap aman.)")) return;
     try {
+        let headers = getSupaWriteHeaders('minimal');
         let res = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?id=eq.${tripId}`, {
             method: 'DELETE',
-            headers: getSupaWriteHeaders('minimal')
+            headers
         });
         if (!res.ok) throw new Error("Gagal menghapus baris trip.");
+
+        // Ikut bersihkan entri Uang Jalan Solar Truk [TRIP:<id>] di cashflow & dompet_rembes jika ada
+        let tag = `[TRIP:${tripId}]`;
+        try {
+            let resCf = await fetch(`${SUPA_URL}/rest/v1/cashflow?keterangan=like.*${encodeURIComponent(tag)}*&select=id`, {
+                headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+            });
+            let cfRows = resCf.ok ? await resCf.json() : [];
+            if (Array.isArray(cfRows) && cfRows.length > 0) {
+                for (let er of cfRows) {
+                    if (er && er.id && typeof window.hapusSyncDompetByCashflowId === 'function') {
+                        await window.hapusSyncDompetByCashflowId(er.id);
+                    }
+                }
+                await fetch(`${SUPA_URL}/rest/v1/cashflow?keterangan=like.*${encodeURIComponent(tag)}*`, {
+                    method: 'DELETE',
+                    headers
+                });
+            }
+        } catch (eClean) {
+            console.warn("Gagal bersihkan cashflow solar truk terkait trip:", eClean);
+        }
+
         await renderRekapPayrollAdmin();
     } catch (err) {
         alert("Gagal menghapus trip: " + err.message);

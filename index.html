@@ -9522,12 +9522,12 @@
             </script>
             <script src="po_logic.js"></script>
             <script src="jurnal_logic.js"></script>
-            <script src="trip_logic.js?v=132"></script>
+            <script src="trip_logic.js?v=134"></script>
             <script src="bapera_logic.js?v=105"></script>
             <script src="pakan_analytic_logic.js"></script>
             <script src="lap_kapling_logic.js"></script>
             <script src="doc_scanner_logic.js?v=105"></script>
-            <script src="dompet_rembes_logic.js"></script>
+            <script src="dompet_rembes_logic.js?v=134"></script>
             <script src="piutang_chart_logic.js?v=123"></script>
             <script src="analytics_growth_logic.js?v=124"></script>
             <script>
@@ -20633,7 +20633,18 @@
                         let tglFormatWA = ("0" + dObj.getDate()).slice(-2) + "/" + ("0" + (dObj.getMonth() + 1)).slice(-2) + "/" + dObj.getFullYear();
                         let infoAlamat = payload.alamat ? payload.alamat : (payload.ekor > 0 ? payload.ekor + " Ekor" : "-");
 
+                        let usersListWA = (window.tripState && Array.isArray(window.tripState.cachedUsers)) ? window.tripState.cachedUsers : [];
+                        let userMapWA = {};
+                        usersListWA.forEach(u => { if (u && u.id) userMapWA[Number(u.id)] = u.nama; });
+                        let formatNamaKruWA = (idsArr, olCount = 0) => {
+                            let names = (Array.isArray(idsArr) ? idsArr : []).map(id => userMapWA[Number(id)] || '').filter(Boolean);
+                            let olNum = Math.max(0, parseInt(olCount || 0, 10) || 0);
+                            if (olNum > 0) names.push(`+${olNum} Orang Luar`);
+                            return names.join(', ');
+                        };
+
                         if (payload.status === 'Masuk') {
+                            let infoKruMasukWA = formatNamaKruWA(payload.kru_bongkar_ids, payload.orang_luar_bongkar);
                             teksWA = `*LAPORAN PAKAN MASUK, ${tglFormatWA}*\n`;
                             let suppInfo = payload.ongkir ? `Supplier: ${payload.ongkir}` : `Gudang: ${payload.relasi}`;
                             teksWA += `*GUDANG ${locLabel} | ${suppInfo}*\n`;
@@ -20641,6 +20652,7 @@
                             if (infoAlamat !== "-") teksWA += `Alamat: ${infoAlamat}\n`;
                             teksWA += `${ringkasanItem}`;
                             teksWA += `Total: ${Number(grandTotal).toLocaleString('id-ID')} Kg\n\n`;
+                            if (infoKruMasukWA) teksWA += `Kru: ${infoKruMasukWA}\n`;
                             teksWA += `Petugas: ${payload.petugas}\n`;
 
                             let paketLinkWA = buatLinkPaketWA(predictedUrlSJ, predictedUrlTruk, payload.nopol_masuk || '');
@@ -20657,14 +20669,19 @@
                             if (arrBawah.length > 0) teksWA += `\n${arrBawah.join(' | ')}`;
 
                         } else {
+                            let kruKeluarIdsWA = (Array.isArray(payload.kru_muat_keluar_ids) && payload.kru_muat_keluar_ids.length > 0)
+                                ? payload.kru_muat_keluar_ids
+                                : (Array.isArray(payload.kru_mutasi_ids) ? payload.kru_mutasi_ids : []);
+                            let infoKruKeluarWA = formatNamaKruWA(kruKeluarIdsWA, 0);
                             let relasiLabel = payload.status === 'Keluar' ? 'Konsumen' : 'Relasi';
                             teksWA = `*LAPORAN PAKAN ${payload.status.toUpperCase()}, ${tglFormatWA}*\n`;
                             teksWA += `*GUDANG ${locLabel} | ${relasiLabel}: ${payload.relasi}*\n`;
                             if (infoAlamat !== "-") teksWA += `Alamat: ${infoAlamat}\n`;
-                            if (infoArmadaWA) teksWA += `Armada: ${infoArmadaWA}\n`;
                             if (cekOngkir > 0) teksWA += `Ongkir: ${payload.ongkir}\n`;
                             teksWA += `${ringkasanItem}`;
                             teksWA += `Total: ${Number(grandTotal).toLocaleString('id-ID')} Kg\n\n`;
+                            if (infoArmadaWA) teksWA += `_Armada: ${infoArmadaWA}_\n`;
+                            if (infoKruKeluarWA) teksWA += `Kru: ${infoKruKeluarWA}\n`;
                             teksWA += `Petugas: ${payload.petugas}\n`;
 
                             let linkNama = (payload.status === 'Keluar' && payload.lokasi === '/spn') ? 'Lampiran Giling' : 'Lampiran SJ';

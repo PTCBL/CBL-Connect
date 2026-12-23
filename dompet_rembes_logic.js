@@ -1124,6 +1124,7 @@ async function simpanTransaksiDompet() {
                 petugas: petName
             };
 
+            let activePinCf = (typeof window !== 'undefined' && window.currentLoggedPin) ? window.currentLoggedPin : ((typeof currentLoggedPin !== 'undefined' && currentLoggedPin) ? currentLoggedPin : '');
             if (cashflowId) {
                 // Update baris cashflow yang sudah ada (tidak bikin duplikat)
                 await fetch(`${sUrl}/rest/v1/cashflow?id=eq.${cashflowId}`, {
@@ -1131,7 +1132,8 @@ async function simpanTransaksiDompet() {
                     headers: {
                         'apikey': sKey,
                         'Authorization': `Bearer ${sKey}`,
-                        'Content-Type': 'application/json'
+                        'Content-Type': 'application/json',
+                        'x-pin-karyawan': activePinCf
                     },
                     body: JSON.stringify(payloadCF)
                 });
@@ -1143,7 +1145,8 @@ async function simpanTransaksiDompet() {
                         'apikey': sKey,
                         'Authorization': `Bearer ${sKey}`,
                         'Content-Type': 'application/json',
-                        'Prefer': 'return=representation'
+                        'Prefer': 'return=representation',
+                        'x-pin-karyawan': activePinCf
                     },
                     body: JSON.stringify(payloadCF)
                 });
@@ -1157,9 +1160,10 @@ async function simpanTransaksiDompet() {
             }
         } else if (cashflowId) {
             // User mematikan centang cashflow pada transaksi yang sebelumnya tersinkron -> bersihkan dari cashflow
+            let activePinCfDel = (typeof window !== 'undefined' && window.currentLoggedPin) ? window.currentLoggedPin : ((typeof currentLoggedPin !== 'undefined' && currentLoggedPin) ? currentLoggedPin : '');
             await fetch(`${sUrl}/rest/v1/cashflow?id=eq.${cashflowId}`, {
                 method: 'DELETE',
-                headers: { 'apikey': sKey, 'Authorization': `Bearer ${sKey}` }
+                headers: { 'apikey': sKey, 'Authorization': `Bearer ${sKey}`, 'x-pin-karyawan': activePinCfDel }
             }).catch(() => {});
             cashflowId = null;
         }
@@ -1259,16 +1263,27 @@ async function konfirmasiHapusDompet(id) {
         let sUrl = typeof SUPA_URL !== 'undefined' ? SUPA_URL : 'https://hwpbkdmaeqovhxttkrmj.supabase.co';
         let sKey = typeof SUPA_ANON_KEY !== 'undefined' ? SUPA_ANON_KEY : '';
 
+        let activePinHapus = (typeof window !== 'undefined' && window.currentLoggedPin) ? window.currentLoggedPin : ((typeof currentLoggedPin !== 'undefined' && currentLoggedPin) ? currentLoggedPin : '');
+
         await fetch(`${sUrl}/rest/v1/dompet_rembes?id=eq.${id}`, {
             method: 'DELETE',
-            headers: { 'apikey': sKey, 'Authorization': `Bearer ${sKey}` }
+            headers: { 'apikey': sKey, 'Authorization': `Bearer ${sKey}`, 'x-pin-karyawan': activePinHapus }
         });
 
         if (item.cashflow_id) {
             await fetch(`${sUrl}/rest/v1/cashflow?id=eq.${item.cashflow_id}`, {
                 method: 'DELETE',
-                headers: { 'apikey': sKey, 'Authorization': `Bearer ${sKey}` }
+                headers: { 'apikey': sKey, 'Authorization': `Bearer ${sKey}`, 'x-pin-karyawan': activePinHapus }
             }).catch(() => {});
+        } else if (item.keterangan) {
+            // Fallback untuk data lama tanpa cashflow_id yang punya tag [TRIP:ID]
+            let tripTagMatch = String(item.keterangan).match(/\[TRIP:\d+\]/);
+            if (tripTagMatch && tripTagMatch[0]) {
+                await fetch(`${sUrl}/rest/v1/cashflow?keterangan=like.*${encodeURIComponent(tripTagMatch[0])}*`, {
+                    method: 'DELETE',
+                    headers: { 'apikey': sKey, 'Authorization': `Bearer ${sKey}`, 'x-pin-karyawan': activePinHapus }
+                }).catch(() => {});
+            }
         }
 
         dompetCheckedIds.delete(id);
@@ -1314,9 +1329,10 @@ function bukaUploadStrukSusulan(id) {
                 });
 
                 if (item.cashflow_id) {
+                    let activePinStruk = (typeof window !== 'undefined' && window.currentLoggedPin) ? window.currentLoggedPin : ((typeof currentLoggedPin !== 'undefined' && currentLoggedPin) ? currentLoggedPin : '');
                     await fetch(`${sUrl}/rest/v1/cashflow?id=eq.${item.cashflow_id}`, {
                         method: 'PATCH',
-                        headers: { 'apikey': sKey, 'Authorization': `Bearer ${sKey}`, 'Content-Type': 'application/json' },
+                        headers: { 'apikey': sKey, 'Authorization': `Bearer ${sKey}`, 'Content-Type': 'application/json', 'x-pin-karyawan': activePinStruk },
                         body: JSON.stringify({ bukti_url: uploadedUrl })
                     }).catch(() => {});
                 }
