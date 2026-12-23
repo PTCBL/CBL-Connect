@@ -1757,6 +1757,16 @@ async function mulaiAntarLangsungDenganKruDO(groupKey, isMandiri = false) {
                 timestamp: Date.now()
             });
         }
+        if (!isMandiri && typeof window.kirimPushNotifCBL === 'function') {
+            let nfP = new Intl.NumberFormat('id-ID');
+            window.kirimPushNotifCBL({
+                targetRoles: ['admin'],
+                excludeUserId: window.activeUserId || null,
+                title: `Armada Berangkat: ${g.relasiText || 'Konsumen'}`,
+                body: `${g.armadaText || '-'} (${nfP.format(g.totalKg || 0)} Kg) · Dikonfirmasi oleh ${penentu}`,
+                tag: `admin-berangkat-${g.groupKey}`
+            });
+        }
         await refreshAntreanDriver(true);
         await loadDriverMonthlyStats();
     } catch (err) {
@@ -2327,6 +2337,16 @@ async function simpanPilihanKruModalDO() {
         if (typeof broadcastRealtimeUpdate === 'function') {
             broadcastRealtimeUpdate({ tipe: 'TRIP_UPDATE', relasi: savedRelasi, status: savedMode, petugas: penentu, timestamp: Date.now() });
         }
+        if ((savedMode === 'antar' || savedMode === 'multidrop') && typeof window.kirimPushNotifCBL === 'function') {
+            let nfP2 = new Intl.NumberFormat('id-ID');
+            window.kirimPushNotifCBL({
+                targetRoles: ['admin'],
+                excludeUserId: window.activeUserId || null,
+                title: `Armada Berangkat: ${savedRelasi || 'Konsumen'}`,
+                body: `${cfg.armadaText || '-'} (${nfP2.format(cfg.totalKg || 0)} Kg) · Dikonfirmasi oleh ${penentu}`,
+                tag: `admin-berangkat-${Date.now()}`
+            });
+        }
 
         if (typeof onSavedCb === 'function') {
             await onSavedCb();
@@ -2432,6 +2452,30 @@ async function eksekusiSelesaiDanClaimDO(groupKey, encodedDropRelasi = '') {
             });
             return;
         }
+
+        // Pengaman Anomali Durasi (< 3 menit sejak klik Berangkat):
+        // Cegah titik GPS salah terkunci jika kru lupa klik berangkat lalu langsung klik selesai di tempat lain
+        if (g.waktuBerangkat) {
+            let durasiMs = Date.now() - new Date(g.waktuBerangkat).getTime();
+            if (!isNaN(durasiMs) && durasiMs >= 0 && durasiMs < 180000) {
+                let yakinDiKandang = confirm(
+                    `PERHATIAN: Durasi berangkat ke selesai kurang dari 3 menit!\n\nApakah kamu benar-benar sedang berada di kandang "${targetRelasi}" sekarang?\n\n• OK = Ya, sedang di kandang (Kunci titik GPS sekarang)\n• Batal = Lupa klik berangkat/selesai (Selesaikan TANPA mengunci titik GPS)`
+                );
+                if (!yakinDiKandang) {
+                    bukaModalSelesaiDaruratGps({
+                        groupKey,
+                        encodedDropRelasi,
+                        targetRelasi,
+                        group: g,
+                        reasonType: 'near_gudang',
+                        gpsErrCode: 0,
+                        isInsecure: false,
+                        jarakMeter: Math.round(jarakDariGudangKm * 1000)
+                    });
+                    return;
+                }
+            }
+        }
     }
 
     let nowIso = new Date().toISOString();
@@ -2515,6 +2559,16 @@ async function eksekusiSelesaiDanClaimDO(groupKey, encodedDropRelasi = '') {
             let nKru = Math.max(1, g.kruIds.length);
             let perOrang = Math.floor(g.poolRp / nKru);
             tampilkanModalSelebrasi(g.relasiText, perOrang, totalJarakKm, true);
+            if (typeof window.kirimPushNotifCBL === 'function') {
+                let nfPs = new Intl.NumberFormat('id-ID');
+                window.kirimPushNotifCBL({
+                    targetRoles: ['admin'],
+                    excludeUserId: window.activeUserId || null,
+                    title: `Pengantaran Selesai: ${g.relasiText}`,
+                    body: `${g.armadaText || '-'} (${nfPs.format(g.totalKg || 0)} Kg) · Oleh ${activeUser || 'Kru'} · GPS tercatat`,
+                    tag: `admin-selesai-${g.groupKey}`
+                });
+            }
         } else {
             alert(`Drop di ${targetRelasi} selesai! GPS tercatat. Lanjutkan ke titik konsumen berikutnya.`);
         }
@@ -2699,6 +2753,15 @@ async function eksekusiSelesaiDaruratTanpaGps() {
             let nKru = Math.max(1, g.kruIds.length);
             let perOrang = Math.floor(g.poolRp / nKru);
             tampilkanModalSelebrasi(g.relasiText, perOrang, 0, false);
+            if (typeof window.kirimPushNotifCBL === 'function') {
+                window.kirimPushNotifCBL({
+                    targetRoles: ['admin'],
+                    excludeUserId: window.activeUserId || null,
+                    title: `Selesai Darurat (Tanpa GPS): ${g.relasiText}`,
+                    body: `${g.armadaText || '-'} · Oleh ${activeUser || 'Kru'} · Alasan: ${alasan}`,
+                    tag: `admin-darurat-${g.groupKey}`
+                });
+            }
         } else {
             alert(`Drop di ${ctx.targetRelasi} ditandai Selesai Darurat (tanpa simpan GPS). Lanjutkan ke titik berikutnya.`);
         }
@@ -3368,7 +3431,17 @@ async function simpanPengajuanPencairanKru() {
                 });
                 if (adaAktifBulanIni) {
                     alert("Pengajuan pencairan mandiri maksimal 1x dalam 1 bulan.\n\nPengajuan bulan ini sudah tercatat. Pengajuan berikutnya tersedia bulan depan atau melalui Admin.");
-                    tutupModalAjukanPencairanKru();
+                    if (!isDirect && typeof window.kirimPushNotifCBL === 'function') {
+            let nfKlaim = new Intl.NumberFormat('id-ID');
+            window.kirimPushNotifCBL({
+                targetRoles: ['admin'],
+                excludeUserId: window.activeUserId || null,
+                title: `Pengajuan Cair: ${target.nama}`,
+                body: `Rp ${nfKlaim.format(nominal)} (${labelJenis})${catatan ? ' · ' + catatan : ''}`,
+                tag: `admin-klaim-${Date.now()}`
+            });
+        }
+        tutupModalAjukanPencairanKru();
                     return;
                 }
             }
@@ -3420,6 +3493,16 @@ async function simpanPengajuanPencairanKru() {
             throw new Error(errTxt || 'Gagal menyimpan pencairan.');
         }
 
+        if (!isDirect && typeof window.kirimPushNotifCBL === 'function') {
+            let nfKlaim = new Intl.NumberFormat('id-ID');
+            window.kirimPushNotifCBL({
+                targetRoles: ['admin'],
+                excludeUserId: window.activeUserId || null,
+                title: `Pengajuan Cair: ${target.nama}`,
+                body: `Rp ${nfKlaim.format(nominal)} (${labelJenis})${catatan ? ' · ' + catatan : ''}`,
+                tag: `admin-klaim-${Date.now()}`
+            });
+        }
         tutupModalAjukanPencairanKru();
         let nf = new Intl.NumberFormat('id-ID');
         if (isDirect) {
@@ -5438,15 +5521,22 @@ async function renderRekapPayrollAdmin(filterMode = currentAdminPayrollFilter) {
                 let daruratBadge = meta.selesaiDarurat
                     ? `<div style="margin-top:2px;"><span style="background:#fef3c7; color:#b45309; border:1px solid #fde68a; font-size:9px; font-weight:800; padding:1px 5px; border-radius:4px; display:inline-block;" title="Oleh: ${meta.daruratOleh || '-'}">Darurat: ${meta.daruratAlasan || 'Tanpa GPS'}</span></div>`
                     : '';
+                let durasiTripMs = (tr.waktu_berangkat && tr.waktu_selesai)
+                    ? Math.abs(new Date(tr.waktu_selesai).getTime() - new Date(tr.waktu_berangkat).getTime())
+                    : null;
+                let isAnomaliDurasi = (!isMandiriAudit && !meta.isMutasi && !meta.isBongkarMasuk && st === 'SELESAI' && durasiTripMs !== null && !isNaN(durasiTripMs) && durasiTripMs < 180000);
+                let anomaliBadge = isAnomaliDurasi
+                    ? `<div style="margin-top:2px;"><span style="background:#fff7ed; color:#c2410c; border:1px solid #fdba74; font-size:9px; font-weight:800; padding:1px 5px; border-radius:4px; display:inline-block;" title="Selisih waktu berangkat dan selesai kurang dari 3 menit — cek titik GPS di Maps">Anomali (&lt;3 mnt)</span></div>`
+                    : '';
                 let safeRelEnc = encodeURIComponent(firstRel);
-                let gpsBadge = (meta.isMutasi || meta.isBongkarMasuk)
+                let gpsBadge = (meta.isMutasi || meta.isBongkarMasuk || isMandiriAudit)
                     ? ''
                     : (((mapLat && mapLng)
                         ? `<div style="margin-top:2px; display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; justify-content:center;">
                             <a href="https://www.google.com/maps?q=${mapLat},${mapLng}" target="_blank" title="Cek titik koordinat (${mapLat.toFixed(5)}, ${mapLng.toFixed(5)}) di Google Maps" style="font-size:9.5px; color:#15803d; font-weight:700; display:inline-flex; align-items:center; gap:2px; text-decoration:underline; cursor:pointer;"><span class="material-symbols-outlined" style="font-size:11px;">location_on</span>GPS Ada (Cek)</a>
                             <button type="button" onclick="resetTitikGpsKonsumenAdmin('${safeRelEnc}', ${tr.id})" title="Reset & hapus titik GPS konsumen dan trip ini" style="background:#fef2f2; color:#dc2626; border:1px solid #fecaca; border-radius:4px; padding:1px 3px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;"><span class="material-symbols-outlined" style="font-size:11px;">wrong_location</span></button>
                            </div>`
-                        : `<div style="font-size:9.5px; color:#d97706; font-weight:700; margin-top:2px; display:inline-flex; align-items:center; gap:2px;"><span class="material-symbols-outlined" style="font-size:11px;">location_off</span>Belum GPS</div>`) + daruratBadge);
+                        : `<div style="font-size:9.5px; color:#d97706; font-weight:700; margin-top:2px; display:inline-flex; align-items:center; gap:2px;"><span class="material-symbols-outlined" style="font-size:11px;">location_off</span>Belum GPS</div>`) + daruratBadge + anomaliBadge);
 
                 let overrideBtn = (st !== 'SELESAI')
                     ? `<button type="button" onclick="overrideSelesaiTripAdmin(${tr.id})" title="Selesaikan paksa jika GPS/sinyal bermasalah" style="background:#16a34a; color:#fff; border:none; width:28px; height:28px; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;"><span class="material-symbols-outlined" style="font-size:15px;">check_circle</span></button>`

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pakan-cbl-v135';
+const CACHE_NAME = 'pakan-cbl-v138';
 const urlsToCache = [
   './',
   './index.html',
@@ -9,6 +9,7 @@ const urlsToCache = [
   './jurnal_logic.js',
   './po_logic.js',
   './trip_logic.js',
+  './push_logic.js',
   './doc_scanner_logic.js',
   './dompet_rembes_logic.js',
   './piutang_chart_logic.js',
@@ -38,6 +39,45 @@ self.addEventListener('message', event => {
   if (event.data && event.data.action === 'skipWaiting') {
     self.skipWaiting();
   }
+});
+
+// Web Push Notification: tampilkan banner di Notification Center HP meski aplikasi ditutup
+self.addEventListener('push', event => {
+  let data = { title: 'CBL Connect', body: 'Ada pembaruan operasional baru.', url: './', tag: 'cbl-notif' };
+  try {
+    if (event.data) {
+      let parsed = event.data.json();
+      data = Object.assign(data, parsed || {});
+    }
+  } catch (e) {
+    try { data.body = event.data.text(); } catch (e2) { }
+  }
+
+  const options = {
+    body: data.body,
+    icon: data.icon || './icon-192.png',
+    badge: data.badge || './icon-192.png',
+    tag: data.tag || 'cbl-notif',
+    renotify: true,
+    vibrate: [200, 100, 200],
+    data: { url: data.url || './' }
+  };
+
+  event.waitUntil(self.registration.showNotification(data.title || 'CBL Connect', options));
+});
+
+// Buka atau fokuskan aplikasi saat notifikasi di-tap
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) ? event.notification.data.url : './';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(clientList => {
+      for (const client of clientList) {
+        if ('focus' in client) return client.focus();
+      }
+      if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
+    })
+  );
 });
 
 // Strategi: Jaringan Utama, Offline sebagai Cadangan (Network First + ignoreSearch agar ?v= tetap cocok di cache)

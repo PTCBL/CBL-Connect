@@ -2371,10 +2371,16 @@
                     title="Klik untuk cek status antrean & cadangan"></div>
                 <div class="cbl-top-petugas-box">
                     <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;">Petugas: <b id="nama-petugas" style="color:#15803d;"></b></span>
-                    <button type="button" onclick="keluarAkunAplikasi()"
-                        style="background:#fff; border:1px solid #fecaca; color:#dc2626; border-radius:6px; padding:2px 7px; font-size:10.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:3px; flex-shrink:0;">
-                        <span class="material-symbols-outlined" style="font-size:13px;">logout</span> Keluar
-                    </button>
+                    <div style="display:inline-flex; align-items:center; gap:5px; flex-shrink:0;">
+                        <button type="button" id="btn-push-notif-top" onclick="aktifkanNotifikasiPushCBL()" class="hidden"
+                            style="background:#fef3c7; border:1px solid #fcd34d; color:#b45309; border-radius:6px; padding:2px 7px; font-size:10px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
+                            <span class="material-symbols-outlined" style="font-size:13px;">notifications</span><span>Aktifkan Notif</span>
+                        </button>
+                        <button type="button" onclick="keluarAkunAplikasi()"
+                            style="background:#fff; border:1px solid #fecaca; color:#dc2626; border-radius:6px; padding:2px 7px; font-size:10.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:3px; flex-shrink:0;">
+                            <span class="material-symbols-outlined" style="font-size:13px;">logout</span> Keluar
+                        </button>
+                    </div>
                 </div>
             </div>
             <div id="error-sync-banner" class="hidden" onclick="bukaModalPusatDarurat()"
@@ -4949,11 +4955,15 @@
                             style="margin: 3px 0 0 0; font-size: 20px; font-weight: 800; color: #ffffff;">Halo, Driver
                         </h2>
                     </div>
-                    <div style="display:flex; align-items:center; gap:6px;">
+                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
                         <span id="driver-portal-role-badge"
                             style="background: rgba(255,255,255,0.2); backdrop-filter: blur(4px); font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.3);">
                             Sopir
                         </span>
+                        <button type="button" id="btn-push-notif-driver" onclick="aktifkanNotifikasiPushCBL()" class="hidden"
+                            style="background:#fef3c7; color:#b45309; border:1px solid #fcd34d; font-size:10.5px; font-weight:800; padding:4px 9px; border-radius:20px; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
+                            <span class="material-symbols-outlined" style="font-size:14px;">notifications</span><span>Aktifkan Notif</span>
+                        </button>
                         <button type="button" onclick="keluarAkunAplikasi()" title="Keluar / Ganti Akun"
                             style="background: rgba(255,255,255,0.16); color:#ffffff; border:1px solid rgba(255,255,255,0.35); font-size:10.5px; font-weight:700; padding:4px 9px; border-radius:20px; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
                             <span class="material-symbols-outlined" style="font-size:14px;">logout</span> Keluar
@@ -9522,7 +9532,8 @@
             </script>
             <script src="po_logic.js"></script>
             <script src="jurnal_logic.js"></script>
-            <script src="trip_logic.js?v=134"></script>
+            <script src="trip_logic.js?v=137"></script>
+            <script src="push_logic.js?v=138"></script>
             <script src="bapera_logic.js?v=105"></script>
             <script src="pakan_analytic_logic.js"></script>
             <script src="lap_kapling_logic.js"></script>
@@ -10785,6 +10796,7 @@
                                 }];
                             }
                             if (totalKgMandiri > 0) {
+                                let hasKruMandiri = kruMuatKeluarIds.length > 0;
                                 let mandiriPayload = {
                                     tanggal: tglTripBase,
                                     cabang: 'PM',
@@ -10792,14 +10804,20 @@
                                     urutan_rit: 0,
                                     total_kg: totalKgMandiri,
                                     jarak_tempuh_km: 0,
-                                    status_trip: 'MENUNGGU_KRU',
+                                    status_trip: hasKruMandiri ? 'SELESAI' : 'MENUNGGU_KRU',
                                     catatan: pl.catatan ? pl.catatan : `Ambil Mandiri (Gudang PM) - ${pl.relasi}`,
                                     manifest_items: manifestMandiri
                                 };
-                                if (kruMuatKeluarIds.length > 0) {
+                                if (hasKruMandiri) {
                                     mandiriPayload.sopir_user_id = kruMuatKeluarIds[0] || null;
                                     mandiriPayload.kernek_1_user_id = kruMuatKeluarIds[1] || null;
                                     mandiriPayload.kernek_2_user_id = kruMuatKeluarIds[2] || null;
+                                    mandiriPayload.kru_antar_ids = [];
+                                    mandiriPayload.kru_muat_saja_ids = kruMuatKeluarIds;
+                                    mandiriPayload.waktu_berangkat = nowPrefillKeluarIso;
+                                    mandiriPayload.waktu_selesai = nowPrefillKeluarIso;
+                                    mandiriPayload.berangkat_oleh = penentuAwalKeluar;
+                                    mandiriPayload.selesai_oleh = penentuAwalKeluar;
                                 }
                                 let resMandiri = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman`, {
                                     method: 'POST',
@@ -11023,6 +11041,39 @@
                                         }
                                     }
                                 }
+                            }
+
+                            // Kirim Web Push Notification tertarget ke kru terlibat (dengan estimasi insentif) + monitoring ke Admin
+                            if (!isMutasiOrInternal && createdTripId && typeof window.kirimPushNotifCBL === 'function') {
+                                let nfPush = new Intl.NumberFormat('id-ID');
+                                let tarifPush = (tglTrip >= '2027-01-01') ? 15 : 10;
+                                let poolPush = Math.round((parseFloat(totalKgMuatan) || 0) * tarifPush);
+                                let armPushLabel = (typeof formatArmadaShortLabel === 'function') ? formatArmadaShortLabel(targetArmada) : targetArmada;
+
+                                if (prefillKruIds.length > 0) {
+                                    let estPerOrgPush = Math.floor(poolPush / prefillKruIds.length);
+                                    window.kirimPushNotifCBL({
+                                        targetUserIds: prefillKruIds,
+                                        title: `Order Kirim: ${pl.relasi || 'Konsumen'} (${nfPush.format(totalKgMuatan)} Kg)`,
+                                        body: `${armPushLabel} · Est. +Rp ${nfPush.format(estPerOrgPush)}/org — Tap untuk klik Mulai Antar!`,
+                                        tag: `order-${createdTripId}`
+                                    });
+                                } else {
+                                    window.kirimPushNotifCBL({
+                                        targetRoles: ['sopir', 'kernek'],
+                                        title: `Order Kirim Baru: ${pl.relasi || 'Konsumen'} (${nfPush.format(totalKgMuatan)} Kg)`,
+                                        body: `${armPushLabel} · Pool Insentif Rp ${nfPush.format(poolPush)} — Tap untuk pilih kru & Mulai Antar!`,
+                                        tag: `order-${createdTripId}`
+                                    });
+                                }
+
+                                window.kirimPushNotifCBL({
+                                    targetRoles: ['admin'],
+                                    excludeUserId: window.activeUserId || null,
+                                    title: `Order Keluar (${cabangStr}): ${pl.relasi || 'Konsumen'}`,
+                                    body: `${nfPush.format(totalKgMuatan)} Kg · ${armPushLabel} · Oleh ${pl.petugas || activeUser || 'Petugas'}`,
+                                    tag: `admin-order-${createdTripId}`
+                                });
                             }
                         } catch (errTrip) {
                             console.error("Gagal catat trip pengiriman armada:", errTrip);
@@ -12277,6 +12328,7 @@
                     if (typeof updateKategoriCashflow === 'function') updateKategoriCashflow();
                     fetchMasterRelasi();
                     if (typeof loadLiveArmadaTrackerLaporan === 'function') loadLiveArmadaTrackerLaporan(true);
+                    if (typeof syncPushSubscriptionJikaSudahIzin === 'function') syncPushSubscriptionJikaSudahIzin();
 
                     // 4. Pindah ke halaman Jurnal jika role adalah admin jurnal (karena menu input di-hide)
                     if (role === 'admin jurnal') {
