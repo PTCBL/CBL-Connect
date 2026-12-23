@@ -88,22 +88,22 @@ async function updateTombolNotifPushUI() {
             btn.style.background = '#dcfce7';
             btn.style.color = '#15803d';
             btn.style.borderColor = '#86efac';
-            btn.title = 'Notifikasi HP aktif (klik untuk cek ulang)';
-            btn.innerHTML = `<span class="material-symbols-outlined" style="font-size:14px;">notifications_active</span><span>Notif Aktif</span>`;
+            btn.title = 'Notifikasi HP Aktif';
+            btn.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px;">notifications_active</span>`;
         } else if (perm === 'denied') {
             btn.dataset.pushActive = '0';
             btn.style.background = '#fee2e2';
             btn.style.color = '#b91c1c';
             btn.style.borderColor = '#fecaca';
             btn.title = 'Notifikasi diblokir di pengaturan browser HP';
-            btn.innerHTML = `<span class="material-symbols-outlined" style="font-size:14px;">notifications_off</span><span>Notif Diblokir</span>`;
+            btn.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px;">notifications_off</span>`;
         } else {
             btn.dataset.pushActive = '0';
             btn.style.background = '#fef3c7';
             btn.style.color = '#b45309';
             btn.style.borderColor = '#fcd34d';
-            btn.title = 'Aktifkan notifikasi banner HP';
-            btn.innerHTML = `<span class="material-symbols-outlined" style="font-size:14px;">notifications</span><span>Aktifkan Notif</span>`;
+            btn.title = 'Notifikasi belum aktif — klik untuk aktifkan';
+            btn.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px;">notifications_off</span>`;
         }
     });
 }

@@ -1807,24 +1807,22 @@
         .cbl-top-status-bar {
             display: flex;
             align-items: stretch;
-            gap: 8px;
+            gap: 6px;
             flex-wrap: nowrap;
             margin-bottom: 6px;
         }
         .cbl-top-status-bar #koneksi-badge {
-            flex: 0 0 30%;
-            width: 30%;
-            min-width: 0;
+            flex: 0 0 auto;
+            width: auto;
+            min-width: 38px;
             margin: 0 !important;
-            padding: 7px 6px;
+            padding: 6px 9px;
             box-sizing: border-box;
-            display: flex;
+            display: inline-flex;
             align-items: center;
             justify-content: center;
-            gap: 4px;
+            gap: 3px;
             white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
         }
         .cbl-top-petugas-box {
             flex: 1;
@@ -2372,9 +2370,9 @@
                 <div class="cbl-top-petugas-box">
                     <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;">Petugas: <b id="nama-petugas" style="color:#15803d;"></b></span>
                     <div style="display:inline-flex; align-items:center; gap:5px; flex-shrink:0;">
-                        <button type="button" id="btn-push-notif-top" onclick="aktifkanNotifikasiPushCBL()" class="hidden"
-                            style="background:#fef3c7; border:1px solid #fcd34d; color:#b45309; border-radius:6px; padding:2px 7px; font-size:10px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
-                            <span class="material-symbols-outlined" style="font-size:13px;">notifications</span><span>Aktifkan Notif</span>
+                        <button type="button" id="btn-push-notif-top" onclick="aktifkanNotifikasiPushCBL()" class="hidden" title="Aktifkan Notifikasi HP"
+                            style="background:#fef3c7; border:1px solid #fcd34d; color:#b45309; border-radius:6px; width:28px; height:26px; padding:0; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;">
+                            <span class="material-symbols-outlined" style="font-size:16px;">notifications_off</span>
                         </button>
                         <button type="button" onclick="keluarAkunAplikasi()"
                             style="background:#fff; border:1px solid #fecaca; color:#dc2626; border-radius:6px; padding:2px 7px; font-size:10.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:3px; flex-shrink:0;">
@@ -4960,9 +4958,9 @@
                             style="background: rgba(255,255,255,0.2); backdrop-filter: blur(4px); font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.3);">
                             Sopir
                         </span>
-                        <button type="button" id="btn-push-notif-driver" onclick="aktifkanNotifikasiPushCBL()" class="hidden"
-                            style="background:#fef3c7; color:#b45309; border:1px solid #fcd34d; font-size:10.5px; font-weight:800; padding:4px 9px; border-radius:20px; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
-                            <span class="material-symbols-outlined" style="font-size:14px;">notifications</span><span>Aktifkan Notif</span>
+                        <button type="button" id="btn-push-notif-driver" onclick="aktifkanNotifikasiPushCBL()" class="hidden" title="Aktifkan Notifikasi HP"
+                            style="background:#fef3c7; color:#b45309; border:1px solid #fcd34d; width:30px; height:28px; padding:0; border-radius:20px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;">
+                            <span class="material-symbols-outlined" style="font-size:16px;">notifications_off</span>
                         </button>
                         <button type="button" onclick="keluarAkunAplikasi()" title="Keluar / Ganti Akun"
                             style="background: rgba(255,255,255,0.16); color:#ffffff; border:1px solid rgba(255,255,255,0.35); font-size:10.5px; font-weight:700; padding:4px 9px; border-radius:20px; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
@@ -9532,8 +9530,8 @@
             </script>
             <script src="po_logic.js"></script>
             <script src="jurnal_logic.js"></script>
-            <script src="trip_logic.js?v=137"></script>
-            <script src="push_logic.js?v=138"></script>
+            <script src="trip_logic.js?v=140"></script>
+            <script src="push_logic.js?v=139"></script>
             <script src="bapera_logic.js?v=105"></script>
             <script src="pakan_analytic_logic.js"></script>
             <script src="lap_kapling_logic.js"></script>
@@ -10508,7 +10506,7 @@
                             badge.style.background = "#dc2626";
                             badge.classList.remove('offline-badge');
                         } else if (antrian.length === 0) {
-                            badge.innerHTML = `<span class="material-symbols-outlined" style="font-size:15px; vertical-align:middle;">wifi</span> Online`;
+                            badge.innerHTML = `<span class="material-symbols-outlined" style="font-size:18px; vertical-align:middle;">wifi</span>`;
                             badge.style.background = "#8AA624";
                             badge.classList.remove('offline-badge');
                         }
@@ -12030,7 +12028,7 @@
                 function updateStatusKoneksi() {
                     let badge = document.getElementById('koneksi-badge');
                     if (navigator.onLine) {
-                        badge.innerHTML = `<span class="material-symbols-outlined" style="font-size:15px; vertical-align:middle;">wifi</span> Online`;
+                        badge.innerHTML = `<span class="material-symbols-outlined" style="font-size:18px; vertical-align:middle;">wifi</span>`;
                         badge.style.background = "#8AA624"; badge.classList.remove('offline-badge');
                         if (typeof updateErrorSyncBanner === 'function') updateErrorSyncBanner();
                         if (typeof sinkronisasiAntrianLokal === 'function') sinkronisasiAntrianLokal();
@@ -12038,7 +12036,7 @@
                         let antrian = [];
                         try { antrian = JSON.parse(localStorage.getItem('antrian_pakan')) || []; }
                         catch (e) { antrian = []; localStorage.removeItem('antrian_pakan'); }
-                        badge.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px; vertical-align:middle;">wifi_off</span> OFFLINE: ${antrian.length} Menunggu`;
+                        badge.innerHTML = `<span class="material-symbols-outlined" style="font-size:18px; vertical-align:middle;">wifi_off</span>${antrian.length > 0 ? `<span style="font-size:11px; font-weight:800;">${antrian.length}</span>` : ''}`;
                         badge.classList.add('offline-badge'); badge.style.background = "#FEA405";
                         if (typeof updateErrorSyncBanner === 'function') updateErrorSyncBanner();
                     }
@@ -24337,10 +24335,61 @@
                                     try {
                                         let syncRes = await sinkronHargaUlangDO(Object.assign({}, editedObj, { qty: baru, catatan: catatanFinal }));
                                         if (syncRes && syncRes.updatedCount > 0) {
-                                            syncInfoMsg = `\n\n💰 Harga DO otomatis disesuaikan ke skema ${syncRes.isGrosirTarget ? 'GROSIR' : 'REGULER'} (${syncRes.updatedCount} item).`;
+                                            syncInfoMsg += `\n\nHarga DO otomatis disesuaikan ke skema ${syncRes.isGrosirTarget ? 'GROSIR' : 'REGULER'} (${syncRes.updatedCount} item).`;
                                         }
                                     } catch (eSync) {
                                         console.warn("Gagal sinkron harga ulang DO:", eSync);
+                                    }
+
+                                    // Sinkronkan juga total_kg & manifest_items ke trip_pengiriman (Audit & Insentif Kru)
+                                    let isOngkirEdited = String(editedObj.pakan || '').toLowerCase().includes('ongkir');
+                                    if (baru !== lama && editedObj.trip_id && !isOngkirEdited) {
+                                        try {
+                                            let hdrGet = { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` };
+                                            let [resSibTx, resTripRow] = await Promise.all([
+                                                fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?trip_id=eq.${encodeURIComponent(editedObj.trip_id)}&select=id,relasi,pakan,qty`, { headers: hdrGet }),
+                                                fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?id=eq.${encodeURIComponent(editedObj.trip_id)}&select=id,total_kg,manifest_items`, { headers: hdrGet })
+                                            ]);
+                                            if (resSibTx.ok && resTripRow.ok) {
+                                                let sibTxArr = await resSibTx.json();
+                                                let tripArr = await resTripRow.json();
+                                                let nonOngkirTx = (Array.isArray(sibTxArr) ? sibTxArr : []).filter(r => !String(r.pakan || '').toLowerCase().includes('ongkir'));
+                                                let newTotalKgTrip = nonOngkirTx.reduce((s, r) => s + (parseFloat(r.qty) || 0), 0);
+
+                                                let patchTripBody = { total_kg: newTotalKgTrip };
+                                                if (Array.isArray(tripArr) && tripArr[0] && Array.isArray(tripArr[0].manifest_items)) {
+                                                    let mCopy = tripArr[0].manifest_items.map(m => ({ ...m }));
+                                                    let targetPakanLow = String(editedObj.pakan || '').trim().toLowerCase();
+                                                    let targetRelLow = String(editedObj.relasi || '').trim().toLowerCase();
+                                                    let matchedManifest = false;
+                                                    for (let m of mCopy) {
+                                                        if (String(m.pakan || '').trim().toLowerCase() === targetPakanLow &&
+                                                            (!m.relasi || String(m.relasi || '').trim().toLowerCase() === targetRelLow)) {
+                                                            m.qty = baru;
+                                                            matchedManifest = true;
+                                                            break;
+                                                        }
+                                                    }
+                                                    if (matchedManifest) patchTripBody.manifest_items = mCopy;
+                                                }
+
+                                                let resPatchTrip = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?id=eq.${encodeURIComponent(editedObj.trip_id)}`, {
+                                                    method: 'PATCH',
+                                                    headers: {
+                                                        'apikey': SUPA_ANON_KEY,
+                                                        'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                                                        'Content-Type': 'application/json',
+                                                        'x-pin-karyawan': currentLoggedPin || '1234'
+                                                    },
+                                                    body: JSON.stringify(patchTripBody)
+                                                });
+                                                if (resPatchTrip.ok) {
+                                                    syncInfoMsg += `\nTonase Audit & Insentif Kru otomatis diperbarui (Total: ${new Intl.NumberFormat('id-ID').format(newTotalKgTrip)} Kg).`;
+                                                }
+                                            }
+                                        } catch (eTripSync) {
+                                            console.warn("Gagal sinkron tonase trip_pengiriman:", eTripSync);
+                                        }
                                     }
                                 }
 

@@ -4049,8 +4049,24 @@ function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = null, c
         armadaStandar = 'Fleksibel (Sesuai Sopir)';
     }
 
+    let sortedSlipDates = tripsToPrint
+        .map(t => String(t.tanggal || '').slice(0, 10))
+        .filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d))
+        .sort();
+    let fmtTglIndoSlip = (iso) => iso ? iso.split('-').reverse().join('/') : '-';
+    let periodeDetailLabel = filterLabel;
+    if (sortedSlipDates.length > 0) {
+        let firstSlipD = sortedSlipDates[0];
+        let lastSlipD = sortedSlipDates[sortedSlipDates.length - 1];
+        periodeDetailLabel = (firstSlipD === lastSlipD)
+            ? fmtTglIndoSlip(firstSlipD)
+            : `${fmtTglIndoSlip(firstSlipD)} s/d ${fmtTglIndoSlip(lastSlipD)}`;
+    }
+    let logoUrlSlip = '';
+    try { logoUrlSlip = new URL('Logo CBL.png', window.location.href).href; } catch (e) { logoUrlSlip = './Logo CBL.png'; }
+
     let safeUserNama = (meUser.nama || 'Driver').replace(/[^a-zA-Z0-9]/g, '_');
-    let safeFilter = (filterLabel || 'Klaim').replace(/[^a-zA-Z0-9]/g, '_');
+    let safeFilter = (periodeDetailLabel || filterLabel || 'Klaim').replace(/[^a-zA-Z0-9]/g, '_');
     let namaFilePdf = `Slip_Klaim_Upah_${safeUserNama}_${safeFilter}.pdf`;
 
     let baseUrl = window.location.href.split('?')[0];
@@ -4184,8 +4200,10 @@ function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = null, c
                 }
                 .signatures {
                     display: grid;
-                    grid-template-columns: 1fr 1fr 1fr;
-                    gap: 16px;
+                    grid-template-columns: 1fr 1fr;
+                    gap: 48px;
+                    max-width: 560px;
+                    margin: 0 auto;
                     text-align: center;
                     font-size: 11px;
                     page-break-inside: avoid;
@@ -4225,10 +4243,13 @@ function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = null, c
 
             <div id="printable-area">
                 <div class="header">
-                    <div>
-                        <div class="company-name">PT CBL - LOGISTIK PENGIRIMAN PAKAN</div>
-                        <div class="company-sub">Sistem Kartu Piutang & Manajemen Insentif Kru Lapangan</div>
-                        <div class="form-title">${docTitle}</div>
+                    <div style="display:flex; align-items:center; gap:12px;">
+                        <img src="${logoUrlSlip}" alt="Logo PT CBL" style="height:50px; width:auto; object-fit:contain; flex-shrink:0;" onerror="this.style.display='none'" />
+                        <div>
+                            <div class="company-name">PT CBL - LOGISTIK PENGIRIMAN PAKAN</div>
+                            <div class="company-sub">Sistem Kartu Piutang & Manajemen Insentif Kru Lapangan</div>
+                            <div class="form-title">${docTitle}</div>
+                        </div>
                     </div>
                     <div class="badge-doc">
                         ${isPengajuanKlaim ? 'STATUS: PENGAJUAN KLAIM' : 'STATUS: SUDAH DICAIRKAN (LUNAS)'}<br>
@@ -4245,7 +4266,7 @@ function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = null, c
                     <div>
                         <div class="info-item"><span style="color:#64748b;">Tarif Per Kg:</span> <strong>Rp 15 / Kg (Bagi Rata Kru)</strong></div>
                         <div class="info-item"><span style="color:#64748b;">Jumlah Pengantaran:</span> <strong>${tripsToPrint.length} Rit</strong></div>
-                        <div class="info-item"><span style="color:#64748b;">Periode Pengajuan:</span> <strong>${filterLabel}</strong></div>
+                        <div class="info-item"><span style="color:#64748b;">Periode Pengajuan:</span> <strong>${periodeDetailLabel}</strong></div>
                     </div>
                 </div>
 
@@ -4294,30 +4315,8 @@ function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = null, c
                     </tbody>
                 </table>
 
-                <!-- 3. QR Code & Audit Digital Link (Centerpiece) -->
-                <div style="background:#f8fafc; border:1.5px solid #0f172a; border-radius:8px; padding:10px 14px; margin-bottom:14px; display:flex; align-items:center; gap:14px; page-break-inside:avoid;">
-                    <div style="flex-shrink:0; background:#ffffff; padding:5px; border:1px solid #cbd5e1; border-radius:6px; display:flex; align-items:center; justify-content:center;">
-                        <img src="https://api.qrserver.com/v1/create-qr-code/?size=110x110&margin=0&data=${encodeURIComponent(verificationUrl)}" 
-                             alt="QR Code Verifikasi" 
-                             width="88" height="88" 
-                             style="display:block; width:88px; height:88px;" />
-                    </div>
-                    <div style="flex:1; min-width:0;">
-                        <div style="display:inline-flex; align-items:center; gap:4px; background:#0f172a; color:#ffffff; font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:4px; margin-bottom:4px; letter-spacing:0.5px;">
-                            SCAN UNTUK AUDIT DETAIL (${tripsToPrint.length} RIT)
-                        </div>
-                        <div style="font-size:12px; font-weight:800; color:#0f172a; margin-bottom:2px;">Verifikasi Rincian Lengkap Digital</div>
-                        <div style="font-size:10px; color:#64748b; line-height:1.45; margin-bottom:5px;">
-                            Scan QR Code di samping menggunakan kamera HP untuk mengaudit rincian lengkap ke-<b>${tripsToPrint.length} rit pengantaran</b> (jam berangkat/tiba, GPS kandang, jenis pakan, dan kru pendamping).
-                        </div>
-                        <div style="font-size:9.5px; color:#2563eb; font-weight:700; word-break:break-all;">
-                            🔗 ${verificationUrl}
-                        </div>
-                    </div>
-                </div>
-
-                <!-- 4. Kotak Total Biru Tua -->
-                <div class="total-card" style="margin-bottom:18px;">
+                <!-- 3. Kotak Total Biru Tua -->
+                <div class="total-card" style="margin-bottom:22px;">
                     <div>
                         <div style="font-size:10px; color:#bfdbfe; font-weight:700; letter-spacing:0.5px;">TOTAL ESTIMASI BEBAN FISIK DITANGANI:</div>
                         <div style="font-size:17px; font-weight:800; color:#ffffff; margin-top:2px;">${nf.format(totalKgPrint)} Kg</div>
@@ -4328,19 +4327,15 @@ function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = null, c
                     </div>
                 </div>
 
-                <!-- 5. Tanda Tangan Tiga Pihak -->
+                <!-- 4. Tanda Tangan Dua Pihak -->
                 <div class="signatures">
                     <div>
-                        <p style="margin-bottom:45px;">Petugas Pengaju,</p>
-                        <div class="sig-box">${meUser.nama}<br><span style="font-weight:normal; font-size:10px; color:#64748b;">(${meUser.role})</span></div>
-                    </div>
-                    <div>
-                        <p style="margin-bottom:45px;">Koordinator Lapangan,</p>
-                        <div class="sig-box">Pak Agus<br><span style="font-weight:normal; font-size:10px; color:#64748b;">Koordinator Armada & Logistik</span></div>
+                        <p style="margin-bottom:45px;">Diterima Oleh,</p>
+                        <div class="sig-box">${meUser.nama}<br><span style="font-weight:normal; font-size:10px; color:#64748b; text-transform:capitalize;">(${meUser.role})</span></div>
                     </div>
                     <div>
                         <p style="margin-bottom:45px;">Disetujui Oleh,</p>
-                        <div class="sig-box">Wildan<br><span style="font-weight:normal; font-size:10px; color:#64748b;">Admin Pusat & Keuangan</span></div>
+                        <div class="sig-box">Wildan<br><span style="font-weight:normal; font-size:10px; color:#64748b;">Admin Pusat &amp; Keuangan</span></div>
                     </div>
                 </div>
             </div>
@@ -4349,13 +4344,11 @@ function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = null, c
                 var pesanWA = "*FORM PENGAJUAN KLAIM UPAH INSENTIF*\\n"
                     + "PT CBL - Logistik Pengiriman Pakan\\n\\n"
                     + "Petugas: *${meUser.nama}* (${meUser.role})\\n"
-                    + "Periode Pengajuan: ${filterLabel}\\n"
+                    + "Periode Pengajuan: *${periodeDetailLabel}*\\n"
                     + "Jumlah Pengantaran: *${tripsToPrint.length} Rit*\\n"
                     + "Total Muatan Diangkut: ${nf.format(totalGrossKg)} Kg\\n"
                     + "Porsi Beban Fisik: ${nf.format(totalKgPrint)} Kg\\n"
                     + "Total Upah Bersih: *Rp ${nf.format(totalUpahPrint)}*\\n\\n"
-                    + "🔍 *Verifikasi & Rincian Lengkap (${tripsToPrint.length} Rit):*\\n"
-                    + "${verificationUrl}\\n\\n"
                     + "Dokumen fisik ringkasan eksekutif telah ditandatangani. Mohon untuk diperiksa dan diproses pencairannya. Terima kasih.";
 
                 function kirimWhatsAppKlaim() {
