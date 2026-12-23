@@ -5995,7 +5995,7 @@ function renderRiwayatTransparansiKru() {
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-top:7px; padding-top:6px; border-top:1px dashed #e2e8f0; flex-wrap:wrap;">
                     <span style="font-size:10px; color:#64748b;">${meta.kruSetBy ? `Dicatat oleh: <b>${meta.kruSetBy}</b>` : ''}</span>
                     ${canSanggah ? `
-                        <button type="button" onclick="bukaModalSanggahanKru(${tr.id})"
+                        <button type="button" class="btn-sanggah-riwayat-kru" onclick="bukaModalSanggahanKru(${tr.id})"
                             style="background:#fffbeb; color:#b45309; border:1px solid #fcd34d; border-radius:7px; padding:4px 9px; font-size:10.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
                             <span class="material-symbols-outlined" style="font-size:13px;">gavel</span> Ajukan Sanggahan
                         </button>

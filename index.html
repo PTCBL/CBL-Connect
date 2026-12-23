@@ -2374,6 +2374,10 @@
                             style="background:#fef3c7; border:1px solid #fcd34d; color:#b45309; border-radius:6px; width:28px; height:26px; padding:0; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;">
                             <span class="material-symbols-outlined" style="font-size:16px;">notifications_off</span>
                         </button>
+                        <button type="button" id="btn-tips-panduan-top" onclick="bukaModalTipsCBL()" title="Panduan &amp; Tur Interaktif"
+                            style="background:#eff6ff; border:1px solid #bfdbfe; color:#1d4ed8; border-radius:6px; width:28px; height:26px; padding:0; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;">
+                            <span class="material-symbols-outlined" style="font-size:16px;">help</span>
+                        </button>
                         <button type="button" onclick="keluarAkunAplikasi()"
                             style="background:#fff; border:1px solid #fecaca; color:#dc2626; border-radius:6px; padding:2px 7px; font-size:10.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:3px; flex-shrink:0;">
                             <span class="material-symbols-outlined" style="font-size:13px;">logout</span> Keluar
@@ -2806,7 +2810,7 @@
                     <div id="review-loader" class="loader">Menarik data hari ini...</div>
                     <div id="review-list" style="flex:1; overflow-y:auto; padding:15px; background:#f4f7f0;"></div>
                     <div style="padding:15px; border-top:1px solid #eee; background:#fff; border-radius:0 0 12px 12px;">
-                        <button class="btn-submit" onclick="generateWALaporanHarian()"
+                        <button id="btn-kirim-wa-review" class="btn-submit" onclick="generateWALaporanHarian()"
                             style="margin:0; background:#2196F3; width:100%; font-size:14px; font-weight:bold;">
                             <span class="material-symbols-outlined" style="vertical-align:middle;">send_to_mobile</span>
                             Kirim Laporan ke WA Wildan
@@ -5023,6 +5027,10 @@
                         <button type="button" id="btn-push-notif-driver" onclick="aktifkanNotifikasiPushCBL()" class="hidden" title="Aktifkan Notifikasi HP"
                             style="background:#fef3c7; color:#b45309; border:1px solid #fcd34d; width:30px; height:28px; padding:0; border-radius:20px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;">
                             <span class="material-symbols-outlined" style="font-size:16px;">notifications_off</span>
+                        </button>
+                        <button type="button" id="btn-tips-panduan-driver" onclick="bukaModalTipsCBL()" title="Panduan &amp; Tur Interaktif"
+                            style="background:rgba(255,255,255,0.2); color:#ffffff; border:1px solid rgba(255,255,255,0.4); width:30px; height:28px; padding:0; border-radius:20px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;">
+                            <span class="material-symbols-outlined" style="font-size:16px;">help</span>
                         </button>
                         <button type="button" onclick="keluarAkunAplikasi()" title="Keluar / Ganti Akun"
                             style="background: rgba(255,255,255,0.16); color:#ffffff; border:1px solid rgba(255,255,255,0.35); font-size:10.5px; font-weight:700; padding:4px 9px; border-radius:20px; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
@@ -9707,8 +9715,9 @@
             </script>
             <script src="po_logic.js"></script>
             <script src="jurnal_logic.js"></script>
-            <script src="trip_logic.js?v=146"></script>
+            <script src="trip_logic.js?v=148"></script>
             <script src="push_logic.js?v=139"></script>
+            <script src="tips_logic.js?v=149"></script>
             <script src="bapera_logic.js?v=105"></script>
             <script src="pakan_analytic_logic.js"></script>
             <script src="lap_kapling_logic.js"></script>
@@ -12504,6 +12513,7 @@
                     fetchMasterRelasi();
                     if (typeof loadLiveArmadaTrackerLaporan === 'function') loadLiveArmadaTrackerLaporan(true);
                     if (typeof syncPushSubscriptionJikaSudahIzin === 'function') syncPushSubscriptionJikaSudahIzin();
+                    if (typeof cekTampilkanWhatsNewCBL === 'function') cekTampilkanWhatsNewCBL();
 
                     // 4. Pindah ke halaman Jurnal jika role adalah admin jurnal (karena menu input di-hide)
                     if (role === 'admin jurnal') {
@@ -24671,7 +24681,9 @@
                 window.tutupModalTambahPakanReview = tutupModalTambahPakanReview;
 
                 async function bukaModalTambahPakanReview(refTxId) {
-                    if (String(currentRole || '').toLowerCase() !== 'admin') return alert("Fitur ini hanya untuk Admin Pusat.");
+                    let rLowAdd = String(currentRole || '').toLowerCase();
+                    let bolehTambahPakan = !(rLowAdd.includes('sopir') || rLowAdd.includes('kernek') || rLowAdd.includes('kandang') || rLowAdd === 'admin jurnal');
+                    if (!bolehTambahPakan) return alert("Fitur ini hanya untuk Admin & Petugas Gudang/Lapangan.");
                     let refTx = (globalTransaksiHariIni || []).find(x => String(x.id) === String(refTxId));
                     if (!refTx) return alert("Data transaksi referensi tidak ditemukan.");
 
@@ -25467,7 +25479,7 @@
                 </div>
                 <div style="display:flex; align-items:center; gap:10px;">
                     <strong style="color:#8AA624; font-size:12px;">${nf.format(it.qty)} ${safeSatuan}</strong>
-                    <button onclick="bukaModalEditTrx(${it.id})" style="background:#fff; border:1px solid #8AA624; color:#1a5c40; border-radius:4px; padding:4px 8px; font-size:10px; font-weight:bold; cursor:pointer;">
+                    <button class="btn-edit-qty-review" onclick="bukaModalEditTrx(${it.id})" style="background:#fff; border:1px solid #8AA624; color:#1a5c40; border-radius:4px; padding:4px 8px; font-size:10px; font-weight:bold; cursor:pointer;">
                         <span class="material-symbols-outlined" style="font-size:12px; vertical-align:middle;">edit</span> Edit
                     </button>
                 </div>
@@ -25485,10 +25497,12 @@
                             ? `<span style="display:inline-flex; align-items:center; gap:3px; background:#eff6ff; color:#1e40af; border:1px solid #bfdbfe; font-size:9.5px; font-weight:800; padding:1px 6px; border-radius:5px; margin-left:5px;"><span class="material-symbols-outlined" style="font-size:12px;">local_shipping</span>${nopolMasukGrup}</span>`
                             : '';
 
-                        let isAdmRev = String(currentRole || '').toLowerCase() === 'admin';
+                        let rLowRev = String(currentRole || '').toLowerCase();
+                        let isAdmRev = (rLowRev === 'admin');
+                        let bolehTambahRev = !(rLowRev.includes('sopir') || rLowRev.includes('kernek') || rLowRev.includes('kandang') || rLowRev === 'admin jurnal');
                         let firstNonOngkirId = (g.items.find(it => !String(it.pakan || '').toLowerCase().includes('ongkir')) || g.items[0] || {}).id;
-                        let btnTambahPakanReview = (isAdmRev && firstNonOngkirId)
-                            ? `<button type="button" onclick="bukaModalTambahPakanReview(${firstNonOngkirId})" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; border-radius:6px; padding:3px 7px; font-size:10.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:3px;"><span class="material-symbols-outlined" style="font-size:13px;">add</span> Pakan</button>`
+                        let btnTambahPakanReview = (bolehTambahRev && firstNonOngkirId)
+                            ? `<button type="button" class="btn-tambah-pakan-review" onclick="bukaModalTambahPakanReview(${firstNonOngkirId})" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; border-radius:6px; padding:3px 7px; font-size:10.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:3px;"><span class="material-symbols-outlined" style="font-size:13px;">add</span> Pakan</button>`
                             : '';
                         let btnLengkapiReview = (g.status === 'Masuk' && isAdmRev && g.items[0] && g.items[0].id)
                             ? `<button type="button" onclick="bukaModalLengkapiMasukAdmin(${g.items[0].id})" style="background:#f0fdf4; color:#15803d; border:1px solid #86efac; border-radius:6px; padding:3px 8px; font-size:10.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:4px;"><span class="material-symbols-outlined" style="font-size:13px;">fact_check</span> Lengkapi Data</button>`
