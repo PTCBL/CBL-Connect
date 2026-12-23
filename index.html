@@ -2848,6 +2848,17 @@
                         <span id="edit_selisih_label" style="font-size:14px; font-weight:bold; color:#333;">0 Kg</span>
                     </div>
 
+                    <div id="edit_relasi_wrap" class="hidden" style="margin-bottom:12px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:8px 10px;">
+                        <label style="font-size:11px; font-weight:800; color:#0f172a; display:block; margin-bottom:4px;">Ubah Relasi / Konsumen (Khusus Admin):</label>
+                        <input type="text" id="edit_relasi_baru" list="datalist-edit-relasi-admin" placeholder="Ketik atau pilih nama relasi..."
+                            style="width:100%; padding:8px 10px; border:1px solid #94a3b8; border-radius:6px; font-size:12px; font-weight:700; box-sizing:border-box; background:#fff;">
+                        <datalist id="datalist-edit-relasi-admin"></datalist>
+                        <label style="display:flex; align-items:center; gap:6px; font-size:10.5px; color:#334155; font-weight:600; margin-top:6px; cursor:pointer;">
+                            <input type="checkbox" id="edit_relasi_all_do" checked style="accent-color:#15803d;">
+                            <span>Terapkan ke semua item 1 DO (termasuk Ongkir &amp; Audit Trip)</span>
+                        </label>
+                    </div>
+
                     <div id="edit_nopol_wrap" class="hidden" style="margin-bottom:12px;">
                         <label style="font-size:11px; font-weight:bold; color:#1e40af; display:block; margin-bottom:4px;">NOPOL Truk Ekspedisi (Opsional):</label>
                         <input type="text" id="edit_nopol_masuk" oninput="this.value=this.value.toUpperCase()" placeholder="Contoh: B 9123 XYZ"
@@ -2871,6 +2882,57 @@
                             style="flex:1; padding:10px; border-radius:6px; border:none; background:#eee; color:#555; font-weight:bold; cursor:pointer;">Batal</button>
                         <button id="btn_simpan_edit_trx" onclick="simpanKoreksiTransaksi()"
                             style="flex:1; padding:10px; border-radius:6px; border:none; background:#e65100; color:white; font-weight:bold; cursor:pointer;">Simpan</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- MODAL TAMBAH PAKAN SUSULAN KE DO (KHUSUS ADMIN) -->
+            <div id="modal-tambah-pakan-review" class="hidden" onclick="if(event.target===this) tutupModalTambahPakanReview()"
+                style="position:fixed; inset:0; background:rgba(15,23,42,0.72); backdrop-filter:blur(2px); z-index:10045; display:flex; justify-content:center; align-items:center; padding:16px; box-sizing:border-box;">
+                <div style="background:#ffffff; border-radius:14px; width:100%; max-width:390px; padding:18px; box-shadow:0 18px 36px rgba(0,0,0,0.28);">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+                        <h3 style="margin:0; font-size:15px; font-weight:800; color:#15803d; display:flex; align-items:center; gap:6px;">
+                            <span class="material-symbols-outlined" style="font-size:19px;">add_circle</span> Tambah Pakan ke DO
+                        </h3>
+                        <button type="button" onclick="tutupModalTambahPakanReview()"
+                            style="border:1px solid #cbd5e1; background:#fff; color:#475569; border-radius:7px; width:28px; height:28px; display:flex; align-items:center; justify-content:center; cursor:pointer;">
+                            <span class="material-symbols-outlined" style="font-size:17px;">close</span>
+                        </button>
+                    </div>
+                    <div id="tambah-pakan-review-info"
+                        style="font-size:11px; color:#334155; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:8px 10px; margin-bottom:12px; line-height:1.45;">
+                    </div>
+                    <input type="hidden" id="tambah_pakan_review_ref_id">
+
+                    <div style="margin-bottom:10px;">
+                        <label style="display:block; font-size:11px; font-weight:800; color:#334155; margin-bottom:4px;">Jenis Pakan:</label>
+                        <select id="tambah_pakan_review_nama"
+                            style="width:100%; padding:9px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:12.5px; font-weight:700; background:#fff; box-sizing:border-box;">
+                            <option value="">-- Memuat daftar pakan --</option>
+                        </select>
+                    </div>
+
+                    <div style="margin-bottom:10px;">
+                        <label style="display:block; font-size:11px; font-weight:800; color:#334155; margin-bottom:4px;">Qty Tambahan (Kg):</label>
+                        <input type="number" id="tambah_pakan_review_qty" min="0.1" step="any" placeholder="Contoh: 250"
+                            style="width:100%; padding:9px 10px; border:1px solid #8AA624; border-radius:8px; font-size:13px; font-weight:800; box-sizing:border-box;">
+                    </div>
+
+                    <div style="margin-bottom:14px;">
+                        <label style="display:block; font-size:11px; font-weight:800; color:#334155; margin-bottom:4px;">Catatan Tambahan (Opsional):</label>
+                        <input type="text" id="tambah_pakan_review_catatan" placeholder="Cth: Susulan lupa input di laporan awal"
+                            style="width:100%; padding:9px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:12px; box-sizing:border-box;">
+                    </div>
+
+                    <div style="font-size:10.5px; color:#64748b; margin-bottom:14px; line-height:1.4;">
+                        Pakan masuk ke DO yang sama tanpa menggandakan Ongkir atau Rit. Tonase Audit, Insentif Kru, dan Harga Grosir/Reguler otomatis ikut diperbarui.
+                    </div>
+
+                    <div style="display:flex; gap:10px;">
+                        <button type="button" onclick="tutupModalTambahPakanReview()"
+                            style="flex:1; padding:10px; border-radius:8px; border:1px solid #cbd5e1; background:#fff; color:#475569; font-weight:700; cursor:pointer;">Batal</button>
+                        <button type="button" id="btn_simpan_tambah_pakan_review" onclick="simpanTambahPakanReviewAdmin()"
+                            style="flex:1.4; padding:10px; border-radius:8px; border:none; background:#15803d; color:#fff; font-weight:800; cursor:pointer;">Simpan Tambahan</button>
                     </div>
                 </div>
             </div>
@@ -5439,6 +5501,98 @@
                 </div>
             </div>
 
+            <!-- TAB 2B: RIWAYAT & TRANSPARANSI KRU (driver-view-riwayat) -->
+            <div id="driver-view-riwayat" class="driver-tab-content hidden">
+                <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:14px; padding:14px; margin-bottom:12px; box-shadow:0 2px 6px rgba(15,23,42,0.04);">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+                        <div>
+                            <div style="font-size:14px; font-weight:800; color:#0f172a; display:flex; align-items:center; gap:6px;">
+                                <span class="material-symbols-outlined" style="font-size:19px; color:#2563eb;">history</span>
+                                Riwayat &amp; Transparansi Kru
+                            </div>
+                            <div style="font-size:10.5px; color:#64748b; margin-top:2px;">Cek jatah &amp; daftar kru semua orderan. Sanggahan berlaku maks. 7 hari terakhir.</div>
+                        </div>
+                        <button type="button" onclick="loadRiwayatTransparansiKru(true)"
+                            style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; border-radius:8px; padding:6px 9px; font-size:11px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                            <span class="material-symbols-outlined" style="font-size:15px;">refresh</span>
+                        </button>
+                    </div>
+
+                    <!-- Search Bar dengan Debounce -->
+                    <div style="position:relative; margin-bottom:10px;">
+                        <span class="material-symbols-outlined" style="position:absolute; left:10px; top:50%; transform:translateY(-50%); font-size:17px; color:#94a3b8; pointer-events:none;">search</span>
+                        <input type="text" id="input-search-riwayat-kru" oninput="onSearchRiwayatKruInput(this.value)"
+                            placeholder="Cari konsumen, pakan, nama kru, armada, tanggal..."
+                            style="width:100%; padding:9px 32px 9px 34px; border:1px solid #cbd5e1; border-radius:9px; font-size:12px; box-sizing:border-box; background:#f8fafc;">
+                        <button type="button" id="btn-clear-search-riwayat-kru" onclick="clearSearchRiwayatKru()" class="hidden"
+                            style="position:absolute; right:8px; top:50%; transform:translateY(-50%); background:none; border:none; color:#94a3b8; cursor:pointer; display:inline-flex; align-items:center; padding:2px;">
+                            <span class="material-symbols-outlined" style="font-size:16px;">close</span>
+                        </button>
+                    </div>
+
+                    <!-- Filter Periode & Scope -->
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+                        <div style="display:inline-flex; background:#f1f5f9; padding:3px; border-radius:8px; gap:3px;">
+                            <button type="button" id="btn-riw-per-today" onclick="setRiwayatKruPeriode('today')"
+                                style="padding:5px 9px; font-size:10.5px; font-weight:700; border:none; border-radius:6px; cursor:pointer; background:transparent; color:#64748b;">Hari Ini</button>
+                            <button type="button" id="btn-riw-per-7d" onclick="setRiwayatKruPeriode('7d')"
+                                style="padding:5px 9px; font-size:10.5px; font-weight:700; border:none; border-radius:6px; cursor:pointer; background:#2563eb; color:#ffffff;">7 Hari</button>
+                            <button type="button" id="btn-riw-per-month" onclick="setRiwayatKruPeriode('month')"
+                                style="padding:5px 9px; font-size:10.5px; font-weight:700; border:none; border-radius:6px; cursor:pointer; background:transparent; color:#64748b;">Bulan Ini</button>
+                        </div>
+                        <div style="display:inline-flex; background:#f1f5f9; padding:3px; border-radius:8px; gap:3px;">
+                            <button type="button" id="btn-riw-scope-all" onclick="setRiwayatKruScope('all')"
+                                style="padding:5px 9px; font-size:10.5px; font-weight:700; border:none; border-radius:6px; cursor:pointer; background:#15803d; color:#ffffff;">Semua</button>
+                            <button type="button" id="btn-riw-scope-mine" onclick="setRiwayatKruScope('mine')"
+                                style="padding:5px 9px; font-size:10.5px; font-weight:700; border:none; border-radius:6px; cursor:pointer; background:transparent; color:#64748b;">Saya Ikut</button>
+                            <button type="button" id="btn-riw-scope-sanggah" onclick="setRiwayatKruScope('sanggahan')"
+                                style="padding:5px 9px; font-size:10.5px; font-weight:700; border:none; border-radius:6px; cursor:pointer; background:transparent; color:#64748b;">Sanggahan</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="driver-riwayat-transparansi-list"></div>
+            </div>
+
+            <!-- MODAL AJUKAN SANGGAHAN KRU -->
+            <div id="modal-sanggahan-kru" class="hidden" onclick="if(event.target===this) tutupModalSanggahanKru()"
+                style="position:fixed; inset:0; background:rgba(15,23,42,0.72); backdrop-filter:blur(2px); z-index:10060; display:flex; align-items:center; justify-content:center; padding:16px; box-sizing:border-box;">
+                <div style="background:#ffffff; border-radius:14px; width:100%; max-width:420px; padding:18px; box-shadow:0 20px 40px rgba(0,0,0,0.3);">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                        <div style="font-size:14.5px; font-weight:800; color:#0f172a; display:flex; align-items:center; gap:6px;">
+                            <span class="material-symbols-outlined" style="font-size:19px; color:#d97706;">gavel</span>
+                            Ajukan Sanggahan Kru
+                        </div>
+                        <button type="button" onclick="tutupModalSanggahanKru()"
+                            style="border:1px solid #cbd5e1; background:#fff; color:#475569; border-radius:7px; width:28px; height:28px; display:flex; align-items:center; justify-content:center; cursor:pointer;">
+                            <span class="material-symbols-outlined" style="font-size:17px;">close</span>
+                        </button>
+                    </div>
+                    <div id="modal-sanggahan-info" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:9px; padding:9px 11px; font-size:11px; color:#334155; margin-bottom:12px; line-height:1.45;"></div>
+                    <input type="hidden" id="sanggahan_trip_id">
+
+                    <div style="font-size:11.5px; font-weight:800; color:#334155; margin-bottom:6px;">Pilih Jenis Sanggahan:</div>
+                    <div id="modal-sanggahan-options" style="display:flex; flex-direction:column; gap:7px; margin-bottom:12px;"></div>
+
+                    <div style="margin-bottom:14px;">
+                        <label style="display:block; font-size:11px; font-weight:800; color:#334155; margin-bottom:4px;">Catatan / Penjelasan Singkat (Opsional):</label>
+                        <input type="text" id="input-catatan-sanggahan-kru" placeholder="Cth: Tadi ikut bantu muat di Gudang PM bareng Hilman"
+                            style="width:100%; padding:9px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:12px; box-sizing:border-box;">
+                    </div>
+
+                    <div style="font-size:10.5px; color:#64748b; margin-bottom:14px; line-height:1.4;">
+                        Sanggahan akan dikirim ke <b>Admin Pusat</b> dan <b>kru yang tercatat</b> di orderan ini untuk diverifikasi.
+                    </div>
+
+                    <div style="display:flex; gap:8px;">
+                        <button type="button" onclick="tutupModalSanggahanKru()"
+                            style="flex:1; padding:10px; border-radius:8px; border:1px solid #cbd5e1; background:#fff; color:#475569; font-weight:700; cursor:pointer;">Batal</button>
+                        <button type="button" id="btn-submit-sanggahan-kru" onclick="simpanSanggahanKru()"
+                            style="flex:1.4; padding:10px; border-radius:8px; border:none; background:#d97706; color:#fff; font-weight:800; cursor:pointer;">Kirim Sanggahan</button>
+                    </div>
+                </div>
+            </div>
+
             <!-- TAB 3: LOG & PERAWATAN ARMADA SAYA (driver-view-armada) -->
             <div id="driver-view-armada" class="driver-tab-content hidden">
                 <!-- Header Kartu Armada Saya -->
@@ -5736,7 +5890,7 @@
                     </button>
                     <button type="button" id="subtab-pay-audit" onclick="switchAdminPayrollSubTab('audit')"
                         style="flex:1; min-width:170px; padding:8px 12px; font-size:12px; font-weight:800; border-radius:8px; border:none; background:transparent; color:#475569; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px;">
-                        <span class="material-symbols-outlined" style="font-size:17px;">fact_check</span> Audit Pembagian Kru
+                        <span class="material-symbols-outlined" style="font-size:17px;">fact_check</span> Audit Pembagian Kru <span id="badge-subtab-sanggahan" class="hidden" style="background:#dc2626; color:#fff; font-size:10px; font-weight:800; padding:1px 6px; border-radius:99px;">0</span>
                     </button>
                 </div>
 
@@ -5883,19 +6037,37 @@
 
                 <!-- SUB-VIEW 3: AUDIT & KOREKSI PEMBAGIAN KRU PER TRIP/DO -->
                 <div id="panel-pay-audit" class="hidden">
+                <!-- ANTREAN SANGGAHAN KRU MENUNGGU VERIFIKASI -->
+                <div id="admin-sanggahan-pending-box" class="hidden"
+                    style="background:#fffbeb; border:1.5px solid #fcd34d; border-radius:12px; padding:13px 15px; margin-bottom:12px; box-shadow:0 2px 6px rgba(217,119,6,0.08);">
+                </div>
+
                 <div style="background:#ffffff; border-radius:12px; border:1px solid #e2e8f0; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.03);">
                     <div style="padding:12px 16px; background:#f8fafc; border-bottom:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                         <div>
                             <div style="font-size:13px; font-weight:800; color:#0f172a;">Audit Pembagian Kru, Jam Tempuh & Titik GPS per Pengiriman</div>
                             <div style="font-size:11px; color:#64748b;">Periode: <b id="admin-payroll-badge-periode" style="color:#15803d;">Bulan Ini</b> • Klik Edit Kru untuk koreksi siapa yang terlibat</div>
                         </div>
-                        <div style="display:inline-flex; background:#e2e8f0; padding:3px; border-radius:8px; gap:4px;">
-                            <button type="button" id="btn-adm-pay-mingguan" onclick="setAdminPayrollFilter('mingguan')"
-                                style="padding:5px 10px; font-size:11px; font-weight:700; border:none; border-radius:6px; cursor:pointer; background:transparent; color:#64748b;">7 Hari</button>
-                            <button type="button" id="btn-adm-pay-bulanan" onclick="setAdminPayrollFilter('bulanan')"
-                                style="padding:5px 10px; font-size:11px; font-weight:700; border:none; border-radius:6px; cursor:pointer; background:#2563eb; color:#ffffff;">Bulan Ini</button>
-                            <button type="button" id="btn-adm-pay-tahunan" onclick="setAdminPayrollFilter('tahunan')"
-                                style="padding:5px 10px; font-size:11px; font-weight:700; border:none; border-radius:6px; cursor:pointer; background:transparent; color:#64748b;">Semua (Sejak Des '26)</button>
+                        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                            <div style="position:relative; min-width:220px;">
+                                <span class="material-symbols-outlined" style="position:absolute; left:9px; top:50%; transform:translateY(-50%); font-size:16px; color:#94a3b8; pointer-events:none;">search</span>
+                                <input type="text" id="input-search-audit-admin" oninput="onSearchAuditAdminInput(this.value)"
+                                    placeholder="Cari konsumen, pakan, kru, armada..."
+                                    style="width:100%; padding:6px 26px 6px 30px; border:1px solid #cbd5e1; border-radius:8px; font-size:11.5px; box-sizing:border-box; background:#ffffff;">
+                                <button type="button" id="btn-clear-search-audit-admin" onclick="clearSearchAuditAdmin()" class="hidden"
+                                    style="position:absolute; right:6px; top:50%; transform:translateY(-50%); background:none; border:none; color:#94a3b8; cursor:pointer; display:inline-flex; align-items:center; padding:2px;">
+                                    <span class="material-symbols-outlined" style="font-size:15px;">close</span>
+                                </button>
+                            </div>
+                            <span id="admin-audit-match-count" style="font-size:10.5px; font-weight:700; color:#64748b;"></span>
+                            <div style="display:inline-flex; background:#e2e8f0; padding:3px; border-radius:8px; gap:4px;">
+                                <button type="button" id="btn-adm-pay-mingguan" onclick="setAdminPayrollFilter('mingguan')"
+                                    style="padding:5px 10px; font-size:11px; font-weight:700; border:none; border-radius:6px; cursor:pointer; background:transparent; color:#64748b;">7 Hari</button>
+                                <button type="button" id="btn-adm-pay-bulanan" onclick="setAdminPayrollFilter('bulanan')"
+                                    style="padding:5px 10px; font-size:11px; font-weight:700; border:none; border-radius:6px; cursor:pointer; background:#2563eb; color:#ffffff;">Bulan Ini</button>
+                                <button type="button" id="btn-adm-pay-tahunan" onclick="setAdminPayrollFilter('tahunan')"
+                                    style="padding:5px 10px; font-size:11px; font-weight:700; border:none; border-radius:6px; cursor:pointer; background:transparent; color:#64748b;">Semua (Sejak Des '26)</button>
+                            </div>
                         </div>
                     </div>
                     <div style="overflow-x:auto;">
@@ -8927,6 +9099,11 @@
                 <span class="material-symbols-outlined">local_shipping</span>
                 <span>Order Kirim</span>
             </button>
+            <button type="button" class="driver-nav-btn" id="nav-driver-riwayat"
+                onclick="switchDriverPortalTab('riwayat')">
+                <span class="material-symbols-outlined">history</span>
+                <span>Riwayat</span>
+            </button>
             <button type="button" class="driver-nav-btn" id="nav-driver-armada"
                 onclick="switchDriverPortalTab('armada')">
                 <span class="material-symbols-outlined">directions_car</span>
@@ -9530,7 +9707,7 @@
             </script>
             <script src="po_logic.js"></script>
             <script src="jurnal_logic.js"></script>
-            <script src="trip_logic.js?v=140"></script>
+            <script src="trip_logic.js?v=146"></script>
             <script src="push_logic.js?v=139"></script>
             <script src="bapera_logic.js?v=105"></script>
             <script src="pakan_analytic_logic.js"></script>
@@ -24091,6 +24268,26 @@
                     document.getElementById('edit_selisih_label').innerText = '0 Kg';
                     document.getElementById('edit_selisih_label').style.color = '#333';
 
+                    let relWrap = document.getElementById('edit_relasi_wrap');
+                    let relInp = document.getElementById('edit_relasi_baru');
+                    let relDatalist = document.getElementById('datalist-edit-relasi-admin');
+                    let isAdminEdit = String(currentRole || '').toLowerCase() === 'admin';
+                    if (relWrap && relInp) {
+                        if (isAdminEdit) {
+                            relWrap.classList.remove('hidden');
+                            relInp.value = String(t.relasi || '').trim();
+                            let chkAllDo = document.getElementById('edit_relasi_all_do');
+                            if (chkAllDo) chkAllDo.checked = true;
+                            if (relDatalist && Array.isArray(globalRelasi)) {
+                                let uniqRel = [...new Set(globalRelasi.map(r => r.nama).filter(Boolean))].sort();
+                                relDatalist.innerHTML = uniqRel.map(n => `<option value="${String(n).replace(/"/g, '&quot;')}"></option>`).join('');
+                            }
+                        } else {
+                            relWrap.classList.add('hidden');
+                            relInp.value = '';
+                        }
+                    }
+
                     let nopolWrap = document.getElementById('edit_nopol_wrap');
                     let nopolInp = document.getElementById('edit_nopol_masuk');
                     let lengkapiShortcut = document.getElementById('edit_lengkapi_masuk_shortcut');
@@ -24283,9 +24480,14 @@
                     let nopolLama = isMasukTrx ? String(trxAsli.armada || '').trim().toUpperCase() : '';
                     let nopolBaru = isMasukTrx ? String(document.getElementById('edit_nopol_masuk')?.value || '').trim().toUpperCase() : '';
                     let nopolBerubah = isMasukTrx && (nopolBaru !== nopolLama);
+                    let isAdminKoreksi = String(currentRole || '').toLowerCase() === 'admin';
+                    let relasiLama = trxAsli ? String(trxAsli.relasi || '').trim() : '';
+                    let relasiBaru = isAdminKoreksi ? String(document.getElementById('edit_relasi_baru')?.value || '').trim() : relasiLama;
+                    let relasiBerubah = isAdminKoreksi && Boolean(relasiBaru) && (relasiBaru !== relasiLama);
+                    let applyRelasiAllDo = isAdminKoreksi && Boolean(document.getElementById('edit_relasi_all_do')?.checked);
 
                     if (isNaN(baru) || baru < 0) return alert("Qty baru tidak valid!");
-                    if (baru === lama && !nopolBerubah) return alert("Belum ada data yang diubah!");
+                    if (baru === lama && !nopolBerubah && !relasiBerubah) return alert("Belum ada data yang diubah!");
                     if (baru !== lama && !alasan) return alert("Alasan koreksi WAJIB diisi jika mengubah Qty!");
 
                     let btn = document.getElementById('btn_simpan_edit_trx');
@@ -24299,6 +24501,7 @@
                     }
                     let patchBody = { qty: baru, catatan: catatanFinal, waktu_input: new Date().toISOString() };
                     if (isMasukTrx) patchBody.armada = nopolBaru || null;
+                    if (relasiBerubah) patchBody.relasi = relasiBaru;
 
                     fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?id=eq.${id}`, {
                         method: 'PATCH',
@@ -24328,10 +24531,65 @@
                                     globalTransaksiHariIni[tIndex].qty = baru;
                                     globalTransaksiHariIni[tIndex].catatan = catatanFinal;
                                     if (isMasukTrx) globalTransaksiHariIni[tIndex].armada = nopolBaru || null;
+                                    if (relasiBerubah) globalTransaksiHariIni[tIndex].relasi = relasiBaru;
                                 }
 
                                 let syncInfoMsg = '';
                                 if (editedObj) {
+                                    // Sinkronkan perubahan relasi ke seluruh item 1 DO & trip_pengiriman jika dicentang
+                                    if (relasiBerubah) {
+                                        try {
+                                            let hdrWriteRel = {
+                                                'apikey': SUPA_ANON_KEY,
+                                                'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                                                'Content-Type': 'application/json',
+                                                'x-pin-karyawan': currentLoggedPin || '1234'
+                                            };
+                                            let relSyncCount = 1;
+                                            if (applyRelasiAllDo && Array.isArray(globalTransaksiHariIni)) {
+                                                let baseMin = new Date(trxAsli.waktu_input || trxAsli.tanggal).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+                                                let sibRelRows = globalTransaksiHariIni.filter(r => {
+                                                    if (String(r.id) === String(id)) return false;
+                                                    if (editedObj.trip_id && r.trip_id && String(r.trip_id) === String(editedObj.trip_id)) return true;
+                                                    let rMin = new Date(r.waktu_input || r.tanggal).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+                                                    return r.tanggal === trxAsli.tanggal && r.cabang === trxAsli.cabang && r.status === trxAsli.status && r.relasi === relasiLama && (rMin === baseMin || String(r.pakan || '').toLowerCase().includes('ongkir'));
+                                                });
+                                                for (let sr of sibRelRows) {
+                                                    let rP = await fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?id=eq.${encodeURIComponent(sr.id)}`, {
+                                                        method: 'PATCH',
+                                                        headers: hdrWriteRel,
+                                                        body: JSON.stringify({ relasi: relasiBaru })
+                                                    });
+                                                    if (rP.ok) { sr.relasi = relasiBaru; relSyncCount++; }
+                                                }
+                                            }
+                                            if (editedObj.trip_id) {
+                                                let resTrRel = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?id=eq.${encodeURIComponent(editedObj.trip_id)}&select=id,catatan,manifest_items`, {
+                                                    headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+                                                });
+                                                if (resTrRel.ok) {
+                                                    let trArr = await resTrRel.json();
+                                                    if (Array.isArray(trArr) && trArr[0]) {
+                                                        let mUpd = (Array.isArray(trArr[0].manifest_items) ? trArr[0].manifest_items : []).map(m => {
+                                                            let cp = { ...m };
+                                                            if (!cp.relasi || String(cp.relasi).trim() === relasiLama) cp.relasi = relasiBaru;
+                                                            return cp;
+                                                        });
+                                                        let catUpd = trArr[0].catatan ? String(trArr[0].catatan).replace(relasiLama, relasiBaru) : trArr[0].catatan;
+                                                        await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?id=eq.${encodeURIComponent(editedObj.trip_id)}`, {
+                                                            method: 'PATCH',
+                                                            headers: hdrWriteRel,
+                                                            body: JSON.stringify({ manifest_items: mUpd, catatan: catUpd })
+                                                        });
+                                                    }
+                                                }
+                                            }
+                                            syncInfoMsg += `\nRelasi diubah ke "${relasiBaru}" (${relSyncCount} item & Audit Trip tersinkron).`;
+                                        } catch (eRelSync) {
+                                            console.warn("Gagal sinkron relasi ke DO/trip:", eRelSync);
+                                        }
+                                    }
+
                                     try {
                                         let syncRes = await sinkronHargaUlangDO(Object.assign({}, editedObj, { qty: baru, catatan: catatanFinal }));
                                         if (syncRes && syncRes.updatedCount > 0) {
@@ -24402,6 +24660,171 @@
                         }).catch(e => { alert("Error jaringan: " + e.message); })
                         .finally(() => { btn.innerHTML = "Simpan"; btn.disabled = false; });
                 }
+
+                // ==========================================
+                // FITUR ADMIN: TAMBAH PAKAN SUSULAN KE DO (REVIEW HARIAN)
+                // ==========================================
+                function tutupModalTambahPakanReview() {
+                    let modal = document.getElementById('modal-tambah-pakan-review');
+                    if (modal) modal.classList.add('hidden');
+                }
+                window.tutupModalTambahPakanReview = tutupModalTambahPakanReview;
+
+                async function bukaModalTambahPakanReview(refTxId) {
+                    if (String(currentRole || '').toLowerCase() !== 'admin') return alert("Fitur ini hanya untuk Admin Pusat.");
+                    let refTx = (globalTransaksiHariIni || []).find(x => String(x.id) === String(refTxId));
+                    if (!refTx) return alert("Data transaksi referensi tidak ditemukan.");
+
+                    document.getElementById('tambah_pakan_review_ref_id').value = refTx.id;
+                    document.getElementById('tambah_pakan_review_qty').value = '';
+                    document.getElementById('tambah_pakan_review_catatan').value = '';
+                    let tglIndoR = refTx.tanggal ? String(refTx.tanggal).split('-').reverse().join('/') : '-';
+                    document.getElementById('tambah-pakan-review-info').innerHTML =
+                        `<b>${refTx.relasi}</b> (${refTx.cabang || '-'}) • <span style="font-weight:800;">${refTx.status}</span><br>` +
+                        `Tgl: ${tglIndoR}${refTx.armada ? ` · Armada: <b>${refTx.armada}</b>` : ''}`;
+
+                    let sel = document.getElementById('tambah_pakan_review_nama');
+                    sel.innerHTML = '<option value="">Memuat daftar pakan...</option>';
+                    document.getElementById('modal-tambah-pakan-review').classList.remove('hidden');
+
+                    try {
+                        let pakanList = [];
+                        if (Array.isArray(window.allMasterPakan) && window.allMasterPakan.length > 0) {
+                            pakanList = window.allMasterPakan.map(p => p.jenis_pakan).filter(Boolean);
+                        } else {
+                            let resP = await fetch(`${SUPA_URL}/rest/v1/master_pakan?select=jenis_pakan&order=jenis_pakan.asc`, {
+                                headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+                            });
+                            if (resP.ok) {
+                                let arrP = await resP.json();
+                                pakanList = (Array.isArray(arrP) ? arrP : []).map(p => p.jenis_pakan).filter(Boolean);
+                            }
+                        }
+                        let uniqPakan = [...new Set(pakanList)].filter(p => !String(p).toLowerCase().includes('ongkir')).sort();
+                        sel.innerHTML = `<option value="">-- Pilih Jenis Pakan --</option>` +
+                            uniqPakan.map(p => `<option value="${String(p).replace(/"/g, '&quot;')}">${p}</option>`).join('');
+                    } catch (e) {
+                        sel.innerHTML = '<option value="">Gagal memuat daftar pakan</option>';
+                    }
+                }
+                window.bukaModalTambahPakanReview = bukaModalTambahPakanReview;
+
+                async function simpanTambahPakanReviewAdmin() {
+                    let refId = document.getElementById('tambah_pakan_review_ref_id').value;
+                    let refTx = (globalTransaksiHariIni || []).find(x => String(x.id) === String(refId));
+                    if (!refTx) return alert("Data referensi tidak ditemukan.");
+
+                    let pakanNama = document.getElementById('tambah_pakan_review_nama').value.trim();
+                    let qtyVal = parseFloat(document.getElementById('tambah_pakan_review_qty').value);
+                    let catTambahan = document.getElementById('tambah_pakan_review_catatan').value.trim();
+
+                    if (!pakanNama) return alert("Pilih jenis pakan terlebih dahulu!");
+                    if (isNaN(qtyVal) || qtyVal <= 0) return alert("Masukkan Qty tambahan lebih dari 0 Kg!");
+
+                    let btn = document.getElementById('btn_simpan_tambah_pakan_review');
+                    let origTxt = btn.innerText;
+                    btn.disabled = true;
+                    btn.innerText = 'Menyimpan...';
+
+                    try {
+                        let catatanNew = catTambahan ? `[TAMBAHAN ADMIN: ${catTambahan}]` : `[TAMBAHAN ADMIN]`;
+                        let newRowPayload = {
+                            tanggal: refTx.tanggal,
+                            waktu_input: refTx.waktu_input || new Date().toISOString(),
+                            cabang: refTx.cabang,
+                            status: refTx.status,
+                            relasi: refTx.relasi,
+                            pakan: pakanNama,
+                            qty: qtyVal,
+                            satuan: 'Kg',
+                            ekor: refTx.ekor || 0,
+                            armada: refTx.armada || null,
+                            trip_id: refTx.trip_id || null,
+                            po_id: refTx.po_id || null,
+                            petugas: activeUser || 'Admin',
+                            catatan: catatanNew,
+                            hash_str: `ADD_${Date.now()}_${pakanNama.replace(/[^a-zA-Z0-9]/g, '')}`
+                        };
+
+                        let hdrWrite = {
+                            'apikey': SUPA_ANON_KEY,
+                            'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                            'Content-Type': 'application/json',
+                            'Prefer': 'return=representation',
+                            'x-pin-karyawan': currentLoggedPin || '1234'
+                        };
+
+                        let resIns = await fetch(`${SUPA_URL}/rest/v1/transaksi_pakan`, {
+                            method: 'POST',
+                            headers: hdrWrite,
+                            body: JSON.stringify([newRowPayload])
+                        });
+                        if (!resIns.ok) {
+                            let errTxt = await resIns.text();
+                            throw new Error("Gagal menambah pakan: " + errTxt);
+                        }
+                        let insRows = await resIns.json();
+                        let insertedObj = (Array.isArray(insRows) && insRows[0]) ? insRows[0] : newRowPayload;
+                        let extraMsg = '';
+
+                        // Sinkronkan harga DO (Grosir/Reguler) jika transaksi Keluar
+                        if (String(refTx.status || '').toLowerCase() === 'keluar' && typeof sinkronHargaUlangDO === 'function') {
+                            try {
+                                let sHarga = await sinkronHargaUlangDO(insertedObj);
+                                if (sHarga && sHarga.updatedCount > 0) {
+                                    extraMsg += `\nHarga DO otomatis disinkronkan (${sHarga.isGrosirTarget ? 'GROSIR' : 'REGULER'}).`;
+                                }
+                            } catch (eH) { console.warn("Gagal sinkron harga DO:", eH); }
+                        }
+
+                        // Sinkronkan total_kg & manifest_items ke trip_pengiriman jika ada trip_id
+                        if (refTx.trip_id) {
+                            try {
+                                let hdrGet = { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` };
+                                let [resSib, resTr] = await Promise.all([
+                                    fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?trip_id=eq.${encodeURIComponent(refTx.trip_id)}&select=id,pakan,qty`, { headers: hdrGet }),
+                                    fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?id=eq.${encodeURIComponent(refTx.trip_id)}&select=id,total_kg,manifest_items`, { headers: hdrGet })
+                                ]);
+                                if (resSib.ok && resTr.ok) {
+                                    let sibArr = await resSib.json();
+                                    let trArr = await resTr.json();
+                                    let newTotalKg = (Array.isArray(sibArr) ? sibArr : [])
+                                        .filter(r => !String(r.pakan || '').toLowerCase().includes('ongkir'))
+                                        .reduce((s, r) => s + (parseFloat(r.qty) || 0), 0);
+
+                                    let mArr = (Array.isArray(trArr) && trArr[0] && Array.isArray(trArr[0].manifest_items))
+                                        ? trArr[0].manifest_items.map(m => ({ ...m }))
+                                        : [];
+                                    let existingM = mArr.find(m => String(m.pakan || '').trim().toLowerCase() === pakanNama.toLowerCase() && (!m.relasi || String(m.relasi).trim() === String(refTx.relasi).trim()));
+                                    if (existingM) {
+                                        existingM.qty = (parseFloat(existingM.qty) || 0) + qtyVal;
+                                    } else {
+                                        mArr.push({ relasi: refTx.relasi, pakan: pakanNama, qty: qtyVal, cabang: refTx.cabang });
+                                    }
+
+                                    let resPTr = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?id=eq.${encodeURIComponent(refTx.trip_id)}`, {
+                                        method: 'PATCH',
+                                        headers: hdrWrite,
+                                        body: JSON.stringify({ total_kg: newTotalKg, manifest_items: mArr })
+                                    });
+                                    if (resPTr.ok) {
+                                        extraMsg += `\nAudit & Insentif Kru otomatis diperbarui (Total: ${new Intl.NumberFormat('id-ID').format(newTotalKg)} Kg).`;
+                                    }
+                                }
+                            } catch (eTr) { console.warn("Gagal sinkron tambah pakan ke trip:", eTr); }
+                        }
+
+                        tutupModalTambahPakanReview();
+                        bukaReviewHarian();
+                        alert(`Berhasil menambahkan ${pakanNama} (${qtyVal} Kg) ke DO ${refTx.relasi}!${extraMsg}`);
+                    } catch (err) {
+                        alert(err.message);
+                    } finally {
+                        btn.disabled = false;
+                        btn.innerText = origTxt;
+                    }
+                }
+                window.simpanTambahPakanReviewAdmin = simpanTambahPakanReviewAdmin;
 
                 // ==========================================
                 // FITUR ADMIN: LENGKAPI / EDIT DATA BARANG MASUK
@@ -25062,7 +25485,12 @@
                             ? `<span style="display:inline-flex; align-items:center; gap:3px; background:#eff6ff; color:#1e40af; border:1px solid #bfdbfe; font-size:9.5px; font-weight:800; padding:1px 6px; border-radius:5px; margin-left:5px;"><span class="material-symbols-outlined" style="font-size:12px;">local_shipping</span>${nopolMasukGrup}</span>`
                             : '';
 
-                        let btnLengkapiReview = (g.status === 'Masuk' && currentRole === 'admin' && g.items[0] && g.items[0].id)
+                        let isAdmRev = String(currentRole || '').toLowerCase() === 'admin';
+                        let firstNonOngkirId = (g.items.find(it => !String(it.pakan || '').toLowerCase().includes('ongkir')) || g.items[0] || {}).id;
+                        let btnTambahPakanReview = (isAdmRev && firstNonOngkirId)
+                            ? `<button type="button" onclick="bukaModalTambahPakanReview(${firstNonOngkirId})" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; border-radius:6px; padding:3px 7px; font-size:10.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:3px;"><span class="material-symbols-outlined" style="font-size:13px;">add</span> Pakan</button>`
+                            : '';
+                        let btnLengkapiReview = (g.status === 'Masuk' && isAdmRev && g.items[0] && g.items[0].id)
                             ? `<button type="button" onclick="bukaModalLengkapiMasukAdmin(${g.items[0].id})" style="background:#f0fdf4; color:#15803d; border:1px solid #86efac; border-radius:6px; padding:3px 8px; font-size:10.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:4px;"><span class="material-symbols-outlined" style="font-size:13px;">fact_check</span> Lengkapi Data</button>`
                             : '';
 
@@ -25074,7 +25502,8 @@
                     <strong style="font-size:14px; color:#333; margin-left:4px;">${g.relasi} <span style="font-size:10px; color:#888;">(${g.cabang})</span></strong>
                     ${nopolBadgeHtml}
                 </div>
-                <div style="display:flex; align-items:center; gap:8px;">
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                    ${btnTambahPakanReview}
                     ${btnLengkapiReview}
                     <div style="font-size:11px; color:#888; font-weight:bold;">${g.waktu_awal}</div>
                 </div>
