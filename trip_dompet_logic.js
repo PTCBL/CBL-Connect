@@ -193,7 +193,7 @@ async function loadDompetDriver(filterMode = currentDompetFilter) {
         let elEstimasiJarak = document.getElementById('dompet-estimasi-jarak');
         if (elEstimasiJarak) elEstimasiJarak.innerText = `Rp ${nf.format(saldoTabunganAktif)}`;
 
-        // B. RENDER BUKU MUTASI & RIWAYAT PENCAIRAN PERIODE TERPILIH
+        // B. RENDER BUKU MUTASI & RIWAYAT PENCAIRAN PERIODE TERPILIH (URUT KRONOLOGIS + RUNNING BALANCE)
         // Ikut tampilkan catatan Bongkar Masuk (status "Sudah Cair", tidak menambah saldo tabungan)
         let myAllBongkarTrips = (Array.isArray(resAllTrips) ? resAllTrips : []).filter(tr =>
             tr.armada !== KLAIM_KRU_ARMADA_SENTINEL &&
@@ -204,57 +204,138 @@ async function loadDompetDriver(filterMode = currentDompetFilter) {
         let myPeriodTrips = [
             ...validAllTrips.filter(tr => tr.tanggal >= startDate && tr.tanggal <= endDate),
             ...myAllBongkarTrips.filter(tr => tr.tanggal >= startDate && tr.tanggal <= endDate)
-        ].sort((a, b) => {
-            let dA = String(a.tanggal || '') + ' ' + String(a.waktu_selesai || a.created_at || '');
-            let dB = String(b.tanggal || '') + ' ' + String(b.waktu_selesai || b.created_at || '');
-            return dB.localeCompare(dA);
-        });
+        ];
         let myPeriodClaims = myClaims.filter(k => (!k.tanggal) || (k.tanggal >= startDate && k.tanggal <= endDate));
         window.tripState.cachedPeriodTrips = myPeriodTrips;
         window.tripState.currentFilterLabel = labelPeriode;
         window.tripState.currentFilterMode = filterMode;
 
+        // Hitung Saldo Awal sebelum periode terpilih agar running balance baris terbaru 100% cocok dengan Saldo Tabungan Aktif
+        let saldoAwalPeriode = 0;
+        validAllTrips.forEach(tr => {
+            if (tr.tanggal && tr.tanggal < startDate) {
+                saldoAwalPeriode += (hitungUpahSayaDiTrip(tr, meUser.id).upah || 0);
+            }
+        });
+        myClaims.forEach(k => {
+            if (k.status === 'CAIR' && k.tanggal && k.tanggal < startDate) {
+                saldoAwalPeriode -= (parseFloat(k.nominal) || 0);
+            }
+        });
+
+        let getEventSortKey = (tglStr, isoTs, fallbackOrder) => {
+            let dPart = String(tglStr || '0000-00-00').slice(0, 10);
+            let tPart = fallbackOrder || '00:00:00';
+            if (isoTs) {
+                let dt = new Date(isoTs);
+                if (!isNaN(dt.getTime())) {
+                    // Konversi jam ke WIB (UTC+7) agar urutan dalam 1 tanggal akurat
+                    let wib = new Date(dt.getTime() + (7 * 60 * 60 * 1000));
+                    tPart = wib.toISOString().slice(11, 19);
+                }
+            }
+            return `${dPart} ${tPart}`;
+        };
+
         let totalUpahPeriode = 0;
         let totalCairPeriode = myPeriodClaims.filter(k => k.status === 'CAIR').reduce((s, k) => s + k.nominal, 0);
+
+        // Gabungkan semua Trip + Pencairan ke 1 timeline terpadu
+        let timelineEvents = [];
+        myPeriodTrips.forEach(tr => {
+            let meta = getTripMetaInfo(tr);
+            let isBongkarMasuk = meta.isBongkarMasuk;
+            let upahSaya = 0, tarif = 0, nKru = Math.max(1, getTripKruIds(tr).length);
+            if (!isBongkarMasuk) {
+                let resU = hitungUpahSayaDiTrip(tr, meUser.id);
+                upahSaya = resU.upah;
+                tarif = resU.tarif;
+                nKru = resU.nKru;
+                totalUpahPeriode += upahSaya;
+            }
+            timelineEvents.push({
+                kind: 'trip',
+                tr,
+                meta,
+                isBongkarMasuk,
+                upahSaya,
+                tarif,
+                nKru,
+                sortKey: getEventSortKey(tr.tanggal, tr.waktu_selesai || tr.waktu_berangkat || tr.created_at, '12:00:00')
+            });
+        });
+        myPeriodClaims.forEach(k => {
+            timelineEvents.push({
+                kind: 'claim',
+                k,
+                sortKey: getEventSortKey(k.tanggal, k.disetujui_pada || k.created_at, '23:59:00')
+            });
+        });
+
+        // Urutkan kronologis NAIK (lama -> baru) untuk menghitung Running Balance per baris
+        timelineEvents.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
+        let runningBal = saldoAwalPeriode;
+        timelineEvents.forEach(ev => {
+            if (ev.kind === 'trip') {
+                if (!ev.isBongkarMasuk) runningBal += (ev.upahSaya || 0);
+            } else if (ev.kind === 'claim') {
+                if (ev.k.status === 'CAIR') runningBal -= (parseFloat(ev.k.nominal) || 0);
+            }
+            ev.saldoAfter = runningBal;
+        });
+
+        // Balik urutan (terbaru di atas) untuk ditampilkan di Buku Mutasi
+        timelineEvents.reverse();
 
         let listRiwayat = document.getElementById('driver-riwayat-list');
         let tbodyRiwayat = document.getElementById('driver-riwayat-tbody');
 
-        // Render kartu pencairan dulu di bagian atas mutasi periode
-        let claimCardsHtml = myPeriodClaims.map(k => {
-            let tglDisp = k.tanggal ? k.tanggal.split('-').reverse().slice(0, 2).join('/') : '-';
-            let stCfg = k.status === 'CAIR'
-                ? { bg: '#dcfce7', color: '#15803d', icon: 'check_circle', label: 'Sudah Cair' }
-                : (k.status === 'DITOLAK'
-                    ? { bg: '#fee2e2', color: '#b91c1c', icon: 'cancel', label: 'Ditolak' }
-                    : { bg: '#fef3c7', color: '#b45309', icon: 'hourglass_top', label: 'Menunggu Admin' });
-            return `
-                <div style="display:flex; align-items:center; justify-content:space-between; padding:11px 14px; border-bottom:1px solid #f1f5f9; background:#fefce8;">
-                    <div style="min-width:0; flex:1; padding-right:8px;">
-                        <div style="font-size:12.5px; font-weight:800; color:#0f172a; display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
-                            <span style="display:inline-flex; align-items:center; gap:3px;"><span class="material-symbols-outlined" style="font-size:15px; color:#b45309;">payments</span>Pencairan Saldo</span>
-                            <span style="background:${stCfg.bg}; color:${stCfg.color}; font-size:9.5px; font-weight:800; padding:2px 6px; border-radius:6px; display:inline-flex; align-items:center; gap:2px;"><span class="material-symbols-outlined" style="font-size:11px;">${stCfg.icon}</span>${stCfg.label}</span>
-                        </div>
-                        <div style="font-size:10.5px; color:#64748b; margin-top:2px;">
-                            ${tglDisp}${k.catatan ? ` • ${k.catatan}` : ''}${k.disetujui_oleh ? ` • ACC: ${k.disetujui_oleh}` : ''}
-                        </div>
-                    </div>
-                    <div style="text-align:right; flex-shrink:0;">
-                        <div style="font-size:13.5px; font-weight:900; color:${k.status === 'CAIR' ? '#b91c1c' : '#b45309'};">
-                            ${k.status === 'CAIR' ? '-' : ''}Rp ${nf.format(k.nominal)}
-                        </div>
-                        ${k.status === 'MENUNGGU' ? `
-                            <button type="button" onclick="batalkanKlaimPencairanKru(${k.id})" style="margin-top:3px; background:#ffffff; color:#dc2626; border:1px solid #fecaca; font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:5px; cursor:pointer;">Batalkan</button>
-                        ` : ''}
-                    </div>
-                </div>
-            `;
-        }).join('');
+        let formatSaldoChip = (bal) => {
+            let isNeg = bal < 0;
+            let txt = isNeg ? `-Rp ${nf.format(Math.abs(bal))}` : `Rp ${nf.format(bal)}`;
+            let col = isNeg ? '#dc2626' : '#334155';
+            let bg = isNeg ? '#fef2f2' : '#f1f5f9';
+            let bdr = isNeg ? '#fecaca' : '#e2e8f0';
+            return `<span style="display:inline-block; background:${bg}; color:${col}; border:1px solid ${bdr}; font-size:9.5px; font-weight:800; padding:1px 6px; border-radius:5px; margin-top:3px;">Saldo: ${txt}</span>`;
+        };
 
-        let tripCardsHtml = myPeriodTrips.map(tr => {
-            let meta = getTripMetaInfo(tr);
+        let unifiedCardsHtml = timelineEvents.map(ev => {
+            if (ev.kind === 'claim') {
+                let k = ev.k;
+                let tglDisp = k.tanggal ? k.tanggal.split('-').reverse().slice(0, 2).join('/') : '-';
+                let stCfg = k.status === 'CAIR'
+                    ? { bg: '#dcfce7', color: '#15803d', icon: 'check_circle', label: 'Sudah Cair' }
+                    : (k.status === 'DITOLAK'
+                        ? { bg: '#fee2e2', color: '#b91c1c', icon: 'cancel', label: 'Ditolak' }
+                        : { bg: '#fef3c7', color: '#b45309', icon: 'hourglass_top', label: 'Menunggu Admin' });
+                return `
+                    <div style="display:flex; align-items:center; justify-content:space-between; padding:11px 14px; border-bottom:1px solid #f1f5f9; background:#fefce8;">
+                        <div style="min-width:0; flex:1; padding-right:8px;">
+                            <div style="font-size:12.5px; font-weight:800; color:#0f172a; display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                                <span style="display:inline-flex; align-items:center; gap:3px;"><span class="material-symbols-outlined" style="font-size:15px; color:#b45309;">payments</span>Pencairan Saldo</span>
+                                <span style="background:${stCfg.bg}; color:${stCfg.color}; font-size:9.5px; font-weight:800; padding:2px 6px; border-radius:6px; display:inline-flex; align-items:center; gap:2px;"><span class="material-symbols-outlined" style="font-size:11px;">${stCfg.icon}</span>${stCfg.label}</span>
+                            </div>
+                            <div style="font-size:10.5px; color:#64748b; margin-top:2px;">
+                                ${tglDisp}${k.catatan ? ` • ${k.catatan}` : ''}${k.disetujui_oleh ? ` • ACC: ${k.disetujui_oleh}` : ''}
+                            </div>
+                        </div>
+                        <div style="text-align:right; flex-shrink:0;">
+                            <div style="font-size:13.5px; font-weight:900; color:${k.status === 'CAIR' ? '#b91c1c' : '#b45309'};">
+                                ${k.status === 'CAIR' ? '-' : ''}Rp ${nf.format(k.nominal)}
+                            </div>
+                            <div>${formatSaldoChip(ev.saldoAfter)}</div>
+                            ${k.status === 'MENUNGGU' ? `
+                                <button type="button" onclick="batalkanKlaimPencairanKru(${k.id})" style="margin-top:4px; background:#ffffff; color:#dc2626; border:1px solid #fecaca; font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:5px; cursor:pointer;">Batalkan</button>
+                            ` : ''}
+                        </div>
+                    </div>
+                `;
+            }
+
+            let tr = ev.tr;
+            let meta = ev.meta;
             let manifest = parseManifestSafe(tr);
-            let isBongkarMasuk = meta.isBongkarMasuk;
+            let isBongkarMasuk = ev.isBongkarMasuk;
             let isMandiri = (tr.armada === 'Ambil Mandiri');
             let isTruk = (tr.armada === 'Truk' || tr.armada === 'D 8749 UA' || (tr.armada || '').includes('8749'));
             let isBantuMuat = (isMandiri || isTruk);
@@ -267,14 +348,9 @@ async function loadDompetDriver(filterMode = currentDompetFilter) {
             let nDivTrip = Math.max(1, nKruTrip + extraOL);
             let estBongkarSaya = isBongkarMasuk ? Math.floor((trKg * getTarifBongkarMasukPerKg(meta.cabang, tr.tanggal)) / nDivTrip) : 0;
 
-            let upahSaya = 0, tarif = 0, nKru = nKruTrip;
-            if (!isBongkarMasuk) {
-                let resU = hitungUpahSayaDiTrip(tr, meUser.id);
-                upahSaya = resU.upah;
-                tarif = resU.tarif;
-                nKru = resU.nKru;
-                totalUpahPeriode += upahSaya;
-            }
+            let upahSaya = ev.upahSaya;
+            let tarif = ev.tarif;
+            let nKru = ev.nKru;
 
             let tglDisplay = tr.tanggal ? tr.tanggal.split('-').reverse().slice(0, 2).join('/') : '-';
             let jamRange = (tr.waktu_berangkat || tr.waktu_selesai)
@@ -318,7 +394,8 @@ async function loadDompetDriver(filterMode = currentDompetFilter) {
                     ? `<div style="font-size:12px; font-weight:900; color:#0f766e;">Est. ~Rp ${nf.format(estBongkarSaya)}</div>`
                     : `<div style="font-size:13.5px; font-weight:900; color:#15803d;">+Rp ${nf.format(upahSaya)}</div>`
                 }
-                            <div style="font-size:9.5px; font-weight:700; color:#64748b; margin-top:2px;">${isBongkarMasuk ? 'Sudah Cair (Tunai)' : (meta.kruSetBy ? `Oleh: ${meta.kruSetBy}` : 'Masuk Tabungan')}</div>
+                            <div>${isBongkarMasuk ? `<span style="font-size:9.5px; font-weight:700; color:#0f766e;">Sudah Cair (Tunai)</span>` : formatSaldoChip(ev.saldoAfter)}</div>
+                            ${!isBongkarMasuk && meta.kruSetBy ? `<div style="font-size:9px; color:#94a3b8; margin-top:1px;">Oleh: ${meta.kruSetBy}</div>` : ''}
                         </div>
                         <span class="material-symbols-outlined" style="font-size:16px; color:#94a3b8;">chevron_right</span>
                     </div>
@@ -326,12 +403,12 @@ async function loadDompetDriver(filterMode = currentDompetFilter) {
             `;
         }).join('');
 
-        if (!claimCardsHtml && !tripCardsHtml) {
+        if (!unifiedCardsHtml) {
             let emptyMsg = `<div style="text-align:center; padding:28px 15px; color:#94a3b8; font-style:italic;">Belum ada riwayat mutasi untuk periode ${labelPeriode}.</div>`;
             if (listRiwayat) listRiwayat.innerHTML = emptyMsg;
             if (tbodyRiwayat) tbodyRiwayat.innerHTML = '';
         } else {
-            if (listRiwayat) listRiwayat.innerHTML = claimCardsHtml + tripCardsHtml;
+            if (listRiwayat) listRiwayat.innerHTML = unifiedCardsHtml;
             if (tbodyRiwayat) tbodyRiwayat.innerHTML = '';
         }
 
@@ -972,7 +1049,7 @@ async function simpanBeliBBMDriver(e) {
                 'apikey': SUPA_ANON_KEY,
                 'Authorization': `Bearer ${SUPA_ANON_KEY}`,
                 'Content-Type': 'application/json',
-                'Prefer': 'return=minimal'
+                'Prefer': 'return=representation'
             },
             body: JSON.stringify(payloadCF)
         });
@@ -982,18 +1059,53 @@ async function simpanBeliBBMDriver(e) {
             throw new Error(err.message || "Gagal mencatat pengeluaran");
         }
 
+        let createdCfRows = await res.json().catch(() => []);
+        let createdCfId = (Array.isArray(createdCfRows) && createdCfRows[0]?.id) ? createdCfRows[0].id : null;
+
+        // Sinkronisasi otomatis ke Dompet Rembes agar Admin tidak perlu input ulang
+        try {
+            let nowTimeStr = new Date().toTimeString().slice(0, 5);
+            let payloadDompetAuto = {
+                tanggal: tanggal,
+                waktu: nowTimeStr,
+                jenis: 'Keluar',
+                metode: metode,
+                kategori: payloadCF.kategori,
+                relasi: formatArmadaShortLabel(armada),
+                nominal: nominal,
+                keterangan: descText,
+                bukti_url: buktiUrl,
+                struk_status: (buktiUrl && buktiUrl !== '-') ? 'ADA' : 'BELUM',
+                masuk_cashflow: true,
+                cashflow_id: createdCfId,
+                status_reimburse: 'BELUM',
+                petugas: activeUser || 'Driver'
+            };
+            await fetch(`${SUPA_URL}/rest/v1/dompet_rembes`, {
+                method: 'POST',
+                headers: {
+                    'apikey': SUPA_ANON_KEY,
+                    'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                    'Content-Type': 'application/json',
+                    'Prefer': 'return=minimal'
+                },
+                body: JSON.stringify(payloadDompetAuto)
+            });
+        } catch (errRem) {
+            console.warn("Sinkron BBM ke dompet_rembes gagal (non-fatal):", errRem);
+        }
+
         // Broadcast Realtime ke Kasir / Admin Kantor
         if (typeof broadcastRealtimeUpdate === 'function') {
             broadcastRealtimeUpdate(payloadCF);
         }
 
         tutupModalCatatBBM();
-        alert(`✅ Berhasil! Laporan ${kategori} Rp ${new Intl.NumberFormat('id-ID').format(nominal)} untuk armada ${armada} telah tercatat di Laporan Uang Keluar.`);
+        alert(`✅ Berhasil! Laporan ${kategori} Rp ${new Intl.NumberFormat('id-ID').format(nominal)} untuk armada ${armada} telah tercatat di Laporan Uang Keluar & otomatis masuk ke Dompet Rembes.`);
 
-        // Segarkan data di admin jika terbuka
-        if (typeof loadLogBBMAdmin === 'function') {
-            loadLogBBMAdmin();
-        }
+        // Segarkan data di admin / log armada jika terbuka
+        if (typeof loadLogBBMAdmin === 'function') loadLogBBMAdmin();
+        if (typeof loadArmadaDriver === 'function') loadArmadaDriver();
     } catch (err) {
         alert("Gagal mencatat operasional: " + err.message);
     } finally {
@@ -1135,8 +1247,11 @@ async function loadArmadaDriver() {
 
         let [rawCF, rawTrips] = await Promise.all([p1, p2]);
 
-        // Filter expenses khusus armada ini
+        // Filter expenses khusus armada ini (gunakan helper agar Uang Jalan Solar Truk tidak nyasar ke pickup)
         let myExpenses = (Array.isArray(rawCF) ? rawCF : []).filter(item => {
+            if (typeof doesCashflowMatchArmadaCBL === 'function') {
+                return doesCashflowMatchArmadaCBL(item, targetArmada);
+            }
             let str = `${item.armada || ''} ${item.relasi || ''} ${item.keterangan || ''}`.toUpperCase();
             return str.includes(targetArmada.toUpperCase());
         });
@@ -1163,6 +1278,9 @@ async function loadArmadaDriver() {
         if (ritEl) ritEl.innerText = `${myTrips.length} Rit`;
 
         // Render List Catatan Servis & BBM
+        window._driverArmadaExpensesMap = {};
+        myExpenses.forEach(it => { if (it && it.id) window._driverArmadaExpensesMap[it.id] = it; });
+
         if (servisContainer) {
             if (myExpenses.length === 0) {
                 servisContainer.innerHTML = `<div style="text-align:center; padding:25px; color:#94a3b8; font-style:italic; background:#ffffff; border-radius:10px; border:1px solid #e2e8f0;">Belum ada catatan servis/BBM untuk mobil ${targetArmada} pada periode ${periodeTag}.</div>`;
@@ -1171,6 +1289,11 @@ async function loadArmadaDriver() {
                     let ket = item.keterangan || '-';
                     let odoM = ket.match(/Spido:\s*([0-9]+)\s*KM/i);
                     let odoStr = odoM ? ` • Spido: ${nf.format(odoM[1])} KM` : '';
+                    let stBbm = (typeof getBbmMissingStatusCBL === 'function')
+                        ? getBbmMissingStatusCBL(item)
+                        : { hasBukti: !!(item.bukti_url && item.bukti_url !== '-'), needsBukti: !(item.bukti_url && item.bukti_url !== '-'), needsSpido: false, needsAction: !(item.bukti_url && item.bukti_url !== '-'), badgeLabel: 'Perlu Struk', btnLabel: 'Upload Struk' };
+                    let hasBukti = stBbm.hasBukti;
+                    let needsLengkapi = stBbm.needsAction;
 
                     let katBadge = `<span style="background:#eff6ff; color:#1d4ed8; font-size:10px; font-weight:700; padding:2px 6px; border-radius:4px; display:inline-flex; align-items:center; gap:2px;"><span class="material-symbols-outlined" style="font-size:12px;">receipt</span> ${item.kategori || 'Operasional'}</span>`;
                     if ((item.kategori || '').includes('BBM')) {
@@ -1183,25 +1306,36 @@ async function loadArmadaDriver() {
                         katBadge = `<span style="background:#e0f2fe; color:#0369a1; font-size:10px; font-weight:700; padding:2px 6px; border-radius:4px; display:inline-flex; align-items:center; gap:2px;"><span class="material-symbols-outlined" style="font-size:12px; color:#0284c7;">local_car_wash</span> Cuci Mobil</span>`;
                     }
 
-                    let buktiBtn = (item.bukti_url && item.bukti_url !== '-')
-                        ? `<a href="${item.bukti_url}" target="_blank" style="background:#eff6ff; color:#2563eb; font-size:10px; font-weight:700; padding:2px 6px; border-radius:4px; text-decoration:none; display:inline-flex; align-items:center; gap:2px;">
+                    let buktiBtn = hasBukti
+                        ? `<a href="${item.bukti_url}" target="_blank" style="background:#eff6ff; color:#2563eb; font-size:10px; font-weight:700; padding:3px 7px; border-radius:5px; text-decoration:none; display:inline-flex; align-items:center; gap:2px;">
                              <span class="material-symbols-outlined" style="font-size:12px;">receipt</span> Bukti
                            </a>`
                         : '';
+                    let lengkapiIcon = stBbm.needsBukti ? 'add_a_photo' : 'speed';
+                    let lengkapiBtn = (item.id && needsLengkapi)
+                        ? `<button type="button" onclick="bukaModalLengkapiBBMDriver(${item.id})"
+                             style="background:#fef3c7; color:#92400e; border:1px solid #f59e0b; font-size:10px; font-weight:800; padding:4px 8px; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
+                             <span class="material-symbols-outlined" style="font-size:13px;">${lengkapiIcon}</span> ${stBbm.btnLabel}
+                           </button>`
+                        : '';
 
                     return `
-                        <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:10px; padding:12px; margin-bottom:8px; box-shadow:0 1px 3px rgba(0,0,0,0.02);">
-                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                                <div style="display:flex; align-items:center; gap:6px;">
+                        <div style="background:${needsLengkapi ? '#fffbeb' : '#ffffff'}; border:1.5px solid ${needsLengkapi ? '#f59e0b' : '#e2e8f0'}; border-radius:10px; padding:12px; margin-bottom:8px; box-shadow:0 1px 3px rgba(0,0,0,0.02);">
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:6px; flex-wrap:wrap;">
+                                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                                     ${katBadge}
+                                    ${needsLengkapi ? `<span style="background:#fee2e2; color:#b91c1c; font-size:9.5px; font-weight:800; padding:2px 6px; border-radius:4px;">${stBbm.badgeLabel}</span>` : ''}
                                     <span style="font-size:10px; color:#64748b;">${item.tanggal}</span>
                                 </div>
                                 <div style="font-size:13px; font-weight:800; color:#15803d;">Rp ${nf.format(item.nominal)}</div>
                             </div>
                             <div style="font-size:11px; color:#334155; line-height:1.4;">${ket}</div>
-                            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px; font-size:10px; color:#64748b;">
-                                <span>Dicatat oleh: <b>${item.petugas || supirLabel}</b>${odoStr}</span>
-                                ${buktiBtn}
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:7px; font-size:10px; color:#64748b; gap:6px; flex-wrap:wrap;">
+                                <span>Dicatat oleh: <b>${item.petugas || activeUser || 'Admin'}</b>${odoStr}</span>
+                                <div style="display:flex; align-items:center; gap:5px;">
+                                    ${buktiBtn}
+                                    ${lengkapiBtn}
+                                </div>
                             </div>
                         </div>
                     `;
@@ -1255,6 +1389,157 @@ async function loadArmadaDriver() {
         if (servisContainer) servisContainer.innerHTML = `<div style="text-align:center; padding:20px; color:#dc2626;">Gagal memuat log: ${err.message}</div>`;
     }
 }
+
+// Modal Lengkapi Foto Struk & Angka Spidometer oleh Sopir (sinkron ke cashflow & dompet_rembes)
+function bukaModalLengkapiBBMDriver(cfId) {
+    let item = window._driverArmadaExpensesMap?.[cfId];
+    if (!item) return alert("Data catatan tidak ditemukan. Silakan Segarkan.");
+    let nf = new Intl.NumberFormat('id-ID');
+    let odoM = (item.keterangan || '').match(/Spido:\s*([0-9]+)\s*KM/i);
+    let existingOdo = odoM ? odoM[1] : '';
+    let stBbm = (typeof getBbmMissingStatusCBL === 'function')
+        ? getBbmMissingStatusCBL(item)
+        : { hasBukti: !!(item.bukti_url && item.bukti_url !== '-'), needsBukti: !(item.bukti_url && item.bukti_url !== '-'), needsSpido: false, btnLabel: 'Lengkapi Struk & Spido' };
+    let hasBukti = stBbm.hasBukti;
+
+    document.getElementById('modal-lengkapi-bbm-driver')?.remove();
+    let wrap = document.createElement('div');
+    wrap.id = 'modal-lengkapi-bbm-driver';
+    wrap.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.72); backdrop-filter:blur(2px); z-index:10096; display:flex; align-items:center; justify-content:center; padding:16px; box-sizing:border-box;';
+    wrap.innerHTML = `
+        <div style="background:#ffffff; border-radius:16px; width:100%; max-width:390px; padding:18px; box-shadow:0 20px 44px rgba(0,0,0,0.34);">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <div style="font-size:14.5px; font-weight:800; color:#0f172a; display:flex; align-items:center; gap:6px;">
+                    <span class="material-symbols-outlined" style="font-size:20px; color:#d97706;">${stBbm.needsBukti ? 'add_a_photo' : 'speed'}</span>
+                    ${stBbm.btnLabel || 'Lengkapi Laporan BBM'}
+                </div>
+                <button type="button" onclick="document.getElementById('modal-lengkapi-bbm-driver')?.remove()"
+                    style="background:#f1f5f9; border:none; width:28px; height:28px; border-radius:8px; cursor:pointer; font-weight:800; color:#475569;">✕</button>
+            </div>
+            <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:10px; padding:9px 11px; margin-bottom:12px; font-size:11.5px; color:#78350f;">
+                <div style="font-weight:800; color:#92400e;">${item.kategori || 'BBM / Solar'} · Rp ${nf.format(item.nominal || 0)}</div>
+                <div style="font-size:10.5px; margin-top:2px;">${item.tanggal} · ${item.relasi || '-'}</div>
+                <div style="font-size:10.5px; color:#475569; margin-top:2px;">${item.keterangan || '-'}</div>
+            </div>
+            <div style="margin-bottom:10px;">
+                <label style="display:block; font-size:11.5px; font-weight:800; color:#334155; margin-bottom:4px;">Angka Odometer / Spidometer (KM) ${stBbm.needsSpido ? '(Wajib)' : '(Opsional)'}</label>
+                <input type="number" id="lengkapi-bbm-km-input" value="${existingOdo}" placeholder="Contoh: 125430"
+                    style="width:100%; padding:9px 11px; border:1.5px solid #cbd5e1; border-radius:9px; font-size:13px; font-weight:700; box-sizing:border-box;">
+            </div>
+            ${!hasBukti ? `
+                <div style="margin-bottom:12px;">
+                    <label style="display:block; font-size:11.5px; font-weight:800; color:#334155; margin-bottom:5px;">Foto Struk BBM (Wajib)</label>
+                    <input type="file" id="lengkapi-bbm-file-input" accept="image/*" capture="environment" class="hidden" onchange="previewFotoKameraBbmCBL(this, 'lengkapi-bbm-foto-preview', 'btn-cam-lengkapi-bbm')">
+                    <button type="button" id="btn-cam-lengkapi-bbm" onclick="document.getElementById('lengkapi-bbm-file-input').click()"
+                        style="width:100%; padding:10px 12px; border:1.5px solid #f59e0b; border-radius:9px; background:#fffbeb; color:#92400e; font-size:12px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px;">
+                        <span class="material-symbols-outlined" style="font-size:18px; color:#d97706;">photo_camera</span> Ambil Foto Struk (Kamera)
+                    </button>
+                    <div id="lengkapi-bbm-foto-preview" class="hidden" style="margin-top:8px; text-align:center;"></div>
+                </div>
+            ` : `
+                <div style="margin-bottom:12px; font-size:11px; color:#15803d; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:7px 10px;">
+                    ✅ Foto struk sudah terunggah. Anda cukup mengisi angka Spidometer saja.
+                </div>
+            `}
+            <div style="display:flex; gap:8px;">
+                <button type="button" onclick="document.getElementById('modal-lengkapi-bbm-driver')?.remove()"
+                    style="flex:1; padding:10px; border-radius:9px; border:1px solid #cbd5e1; background:#f8fafc; color:#475569; font-size:12px; font-weight:800; cursor:pointer;">Batal</button>
+                <button type="button" id="btn-simpan-lengkapi-bbm-driver" onclick="simpanLengkapiBBMDriver(${cfId})"
+                    style="flex:2; padding:10px; border-radius:9px; border:none; background:#15803d; color:#ffffff; font-size:12px; font-weight:800; cursor:pointer;">Simpan & Sinkronkan</button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(wrap);
+}
+window.bukaModalLengkapiBBMDriver = bukaModalLengkapiBBMDriver;
+
+async function simpanLengkapiBBMDriver(cfId) {
+    let item = window._driverArmadaExpensesMap?.[cfId];
+    if (!item) return;
+    let kmVal = parseInt(document.getElementById('lengkapi-bbm-km-input')?.value || '0', 10) || 0;
+    let fileInput = document.getElementById('lengkapi-bbm-file-input');
+    let file = fileInput?.files?.[0] || null;
+    let existingBukti = (item.bukti_url && item.bukti_url !== '-') ? item.bukti_url : '';
+
+    if (!file && !existingBukti && kmVal <= 0) {
+        return alert("Isi angka Spidometer atau pilih foto struk terlebih dahulu!");
+    }
+
+    let btn = document.getElementById('btn-simpan-lengkapi-bbm-driver');
+    if (btn) { btn.disabled = true; btn.innerText = 'Menyimpan...'; }
+
+    try {
+        let finalBuktiUrl = existingBukti || '-';
+        if (file && typeof uploadGambarKeSupabase === 'function') {
+            let rawDataUrl = await new Promise((resolve, reject) => {
+                let fr = new FileReader();
+                fr.onload = () => resolve(fr.result);
+                fr.onerror = () => reject(new Error('Gagal membaca file gambar'));
+                fr.readAsDataURL(file);
+            });
+            let compRes = (typeof kompresDataUrlAgarRamping === 'function')
+                ? await kompresDataUrlAgarRamping(rawDataUrl, 380000)
+                : rawDataUrl;
+            let finalDataUrl = (compRes && typeof compRes === 'object') ? (compRes.dataUrl || rawDataUrl) : compRes;
+            let parts = finalDataUrl.split(',');
+            let mimeMatch = parts[0].match(/:(.*?);/);
+            let mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+            let base64 = parts[1];
+            let rawFilename = `armada_lengkapi_${cfId}_${Date.now()}.jpg`;
+            finalBuktiUrl = await uploadGambarKeSupabase(base64, mime, 'cashflow', rawFilename);
+        }
+
+        let newKet = String(item.keterangan || '').trim();
+        if (kmVal > 0) {
+            if (/Spido:\s*[0-9]+\s*KM/i.test(newKet)) {
+                newKet = newKet.replace(/Spido:\s*[0-9]+\s*KM/i, `Spido: ${kmVal} KM`);
+            } else {
+                newKet = newKet ? `${newKet} - Spido: ${kmVal} KM` : `Spido: ${kmVal} KM`;
+            }
+        }
+
+        // 1. Update tabel cashflow
+        let resCf = await fetch(`${SUPA_URL}/rest/v1/cashflow?id=eq.${encodeURIComponent(cfId)}`, {
+            method: 'PATCH',
+            headers: {
+                'apikey': SUPA_ANON_KEY,
+                'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                'Content-Type': 'application/json',
+                'Prefer': 'return=minimal'
+            },
+            body: JSON.stringify({
+                bukti_url: finalBuktiUrl,
+                keterangan: newKet
+            })
+        });
+        if (!resCf.ok) throw new Error('Gagal memperbarui catatan cashflow.');
+
+        // 2. Sinkron balik ke tabel dompet_rembes (jika berasal dari Dompet Rembes)
+        await fetch(`${SUPA_URL}/rest/v1/dompet_rembes?cashflow_id=eq.${encodeURIComponent(cfId)}`, {
+            method: 'PATCH',
+            headers: {
+                'apikey': SUPA_ANON_KEY,
+                'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                'Content-Type': 'application/json',
+                'Prefer': 'return=minimal'
+            },
+            body: JSON.stringify({
+                bukti_url: finalBuktiUrl,
+                struk_status: (finalBuktiUrl && finalBuktiUrl !== '-') ? 'ADA' : 'BELUM',
+                keterangan: newKet
+            })
+        }).catch(() => {});
+
+        document.getElementById('modal-lengkapi-bbm-driver')?.remove();
+        alert('✅ Struk & Spidometer berhasil disimpan dan tersinkron ke Cashflow & Dompet Rembes!');
+        await loadArmadaDriver();
+        if (typeof loadDriverMonthlyStats === 'function') await loadDriverMonthlyStats();
+    } catch (err) {
+        alert('Gagal menyimpan: ' + err.message);
+        if (btn) { btn.disabled = false; btn.innerText = 'Simpan & Sinkronkan'; }
+    }
+}
+window.simpanLengkapiBBMDriver = simpanLengkapiBBMDriver;
 
 function switchDriverArmadaSubTab(subtab) {
     let btnServis = document.getElementById('btn-tab-supir-servis');

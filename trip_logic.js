@@ -1106,6 +1106,286 @@ function switchFilterBulanDriver(mode) {
     loadDriverMonthlyStats(mode);
 }
 
+const SPIDO_WAJIB_CUTOFF_DATE = '2027-01-01';
+
+function isUangJalanSolarTrukRow(cf) {
+    if (!cf) return false;
+    let ket = String(cf.keterangan || '').toLowerCase();
+    let rel = String(cf.relasi || '').toUpperCase();
+    return ket.includes('uang jalan solar truk') || (rel.includes('8749') && ket.includes('[trip:'));
+}
+window.isUangJalanSolarTrukRow = isUangJalanSolarTrukRow;
+
+function doesCashflowMatchArmadaCBL(cf, targetArmada) {
+    if (!cf || !targetArmada) return false;
+    let targetUp = String(targetArmada).toUpperCase();
+    let targetIsTruk = targetUp.includes('8749') || targetUp.includes('TRUK');
+    // Uang Jalan Solar Truk milik D 8749 UA tidak boleh nyasar ke pickup (meski keterangannya menyebut plat pickup)
+    if (isUangJalanSolarTrukRow(cf)) {
+        return targetIsTruk;
+    }
+    let armKey = targetUp.includes('8707') ? '8707' : (targetUp.includes('8142') ? '8142' : (targetUp.includes('8749') ? '8749' : targetUp));
+    let relUp = String(cf.relasi || '').toUpperCase();
+    let armColUp = String(cf.armada || '').toUpperCase();
+    let ketUp = String(cf.keterangan || '').toUpperCase();
+    return relUp.includes(armKey) || armColUp.includes(armKey) || ketUp.includes(armKey);
+}
+window.doesCashflowMatchArmadaCBL = doesCashflowMatchArmadaCBL;
+
+function getBbmMissingStatusCBL(cf) {
+    if (!cf || isUangJalanSolarTrukRow(cf)) {
+        return { isBbm: false, hasBukti: true, hasSpido: true, needsBukti: false, needsSpido: false, needsAction: false, badgeLabel: '', btnLabel: '' };
+    }
+    let kat = String(cf.kategori || '').toLowerCase();
+    let ket = String(cf.keterangan || '').toLowerCase();
+    let isBbm = kat.includes('bbm') || kat.includes('solar') || kat.includes('bensin') || ket.includes('bensin') || ket.includes('solar') || ket.includes('bbm') || ket.includes('pertalite') || ket.includes('pertamax');
+    let hasBukti = !!(cf.bukti_url && cf.bukti_url !== '-');
+    let hasSpido = /Spido:\s*[0-9]+\s*KM/i.test(cf.keterangan || '');
+    // Keringanan trial: wajib spido mulai 1 Januari 2027 (Desember 2026 cukup foto struk)
+    let isSpidoRequired = String(cf.tanggal || '') >= SPIDO_WAJIB_CUTOFF_DATE;
+
+    let needsBukti = !hasBukti;
+    let needsSpido = isBbm && !hasSpido && isSpidoRequired;
+    let needsAction = needsBukti || needsSpido;
+
+    let badgeLabel = '';
+    let btnLabel = '';
+    if (needsBukti && needsSpido) {
+        badgeLabel = 'Perlu Struk & Spido';
+        btnLabel = 'Lengkapi Struk & Spido';
+    } else if (needsBukti) {
+        badgeLabel = 'Perlu Struk';
+        btnLabel = 'Upload Struk';
+    } else if (needsSpido) {
+        badgeLabel = 'Perlu Spido';
+        btnLabel = 'Isi Spido (KM)';
+    }
+
+    return { isBbm, hasBukti, hasSpido, isSpidoRequired, needsBukti, needsSpido, needsAction, badgeLabel, btnLabel };
+}
+window.getBbmMissingStatusCBL = getBbmMissingStatusCBL;
+
+window._driverPendingBbmList = [];
+window._driverKinerjaPeekMode = false;
+
+function toggleKinerjaBbmAlertView(showAlert) {
+    window._driverKinerjaPeekMode = !showAlert;
+    renderDriverKinerjaBbmAlertCard();
+}
+window.toggleKinerjaBbmAlertView = toggleKinerjaBbmAlertView;
+
+function renderDriverKinerjaBbmAlertCard() {
+    let wrapEl = document.getElementById('driver-kinerja-card-wrap');
+    let alertEl = document.getElementById('driver-kinerja-bbm-alert-view');
+    let normalEl = document.getElementById('driver-kinerja-normal-view');
+    let btnBackAlert = document.getElementById('btn-back-to-bbm-alert-driver');
+    if (!wrapEl || !alertEl || !normalEl) return;
+
+    let roleLow = String(currentRole || '').toLowerCase();
+    let isSopirOnly = roleLow.includes('sopir') || roleLow.includes('driver');
+    let list = Array.isArray(window._driverPendingBbmList) ? window._driverPendingBbmList : [];
+
+    if (!isSopirOnly || list.length === 0) {
+        alertEl.classList.add('hidden');
+        alertEl.innerHTML = '';
+        normalEl.classList.remove('hidden');
+        if (btnBackAlert) btnBackAlert.classList.add('hidden');
+        wrapEl.style.background = '#f1f5f9';
+        wrapEl.style.borderColor = '#e2e8f0';
+        return;
+    }
+
+    if (window._driverKinerjaPeekMode) {
+        alertEl.classList.add('hidden');
+        normalEl.classList.remove('hidden');
+        if (btnBackAlert) {
+            btnBackAlert.classList.remove('hidden');
+            btnBackAlert.innerHTML = `<span class="material-symbols-outlined" style="font-size:12px;">local_gas_station</span> Lengkapi BBM (${list.length})`;
+        }
+        wrapEl.style.background = '#f1f5f9';
+        wrapEl.style.borderColor = '#f59e0b';
+        return;
+    }
+
+    let activeItem = list[0];
+    let st = getBbmMissingStatusCBL(activeItem);
+    let nf = new Intl.NumberFormat('id-ID');
+    let armLabel = formatArmadaShortLabel(window.tripState.currentArmada || activeItem.relasi || '');
+    let odoM = (activeItem.keterangan || '').match(/Spido:\s*([0-9]+)\s*KM/i);
+    let existingOdo = odoM ? odoM[1] : '';
+
+    normalEl.classList.add('hidden');
+    if (btnBackAlert) btnBackAlert.classList.add('hidden');
+    alertEl.classList.remove('hidden');
+    wrapEl.style.background = 'linear-gradient(135deg,#fffbeb,#fef3c7)';
+    wrapEl.style.borderColor = '#f59e0b';
+
+    alertEl.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:8px;">
+            <div style="display:flex; align-items:center; gap:7px;">
+                <div style="width:34px; height:34px; border-radius:10px; background:#f59e0b; color:#ffffff; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+                    <span class="material-symbols-outlined" style="font-size:20px;">local_gas_station</span>
+                </div>
+                <div>
+                    <div style="font-size:12px; font-weight:900; color:#92400e; line-height:1.25;">Terdeteksi Uang Keluar untuk Bensin</div>
+                    <div style="font-size:10.5px; color:#b45309; font-weight:700; margin-top:1px;">Lengkapi laporan BBM armada <b>${armLabel}</b>${list.length > 1 ? ` · (${list.length} catatan menunggu)` : ''}</div>
+                </div>
+            </div>
+            <button type="button" onclick="toggleKinerjaBbmAlertView(false)"
+                style="background:#ffffff; color:#475569; border:1px solid #fcd34d; font-size:10px; font-weight:800; padding:3px 8px; border-radius:10px; cursor:pointer; white-space:nowrap;">
+                Lihat Kinerja
+            </button>
+        </div>
+
+        <div style="background:#ffffff; border:1px solid #fde68a; border-radius:10px; padding:9px 11px; margin-bottom:9px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+                <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                    <span style="background:#fee2e2; color:#b91c1c; font-size:9.5px; font-weight:800; padding:2px 6px; border-radius:5px;">${st.badgeLabel}</span>
+                    <span style="font-size:10.5px; font-weight:700; color:#475569;">${activeItem.tanggal}</span>
+                </div>
+                <span style="font-size:14px; font-weight:900; color:#15803d;">Rp ${nf.format(activeItem.nominal || 0)}</span>
+            </div>
+            <div style="font-size:11px; color:#334155; margin-top:4px;">${activeItem.keterangan || '-'}</div>
+            <div style="font-size:10px; color:#64748b; margin-top:2px;">Dicatat oleh: <b>${activeItem.petugas || 'Admin'}</b></div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:${st.needsBukti ? '1fr 1fr' : '1fr'}; gap:8px; margin-bottom:9px; align-items:end;">
+            ${st.needsBukti ? `
+                <div>
+                    <label style="display:block; font-size:10px; font-weight:800; color:#78350f; margin-bottom:3px;">Foto Struk BBM (Wajib)</label>
+                    <input type="file" id="kinerja-bbm-file-input" accept="image/*" capture="environment" class="hidden" onchange="previewFotoKameraBbmCBL(this, 'kinerja-bbm-foto-preview', 'btn-cam-kinerja-bbm')">
+                    <button type="button" id="btn-cam-kinerja-bbm" onclick="document.getElementById('kinerja-bbm-file-input').click()"
+                        style="width:100%; padding:8px 10px; border:1.5px solid #f59e0b; border-radius:8px; background:#ffffff; color:#92400e; font-size:11.5px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px;">
+                        <span class="material-symbols-outlined" style="font-size:17px; color:#d97706;">photo_camera</span> Ambil Foto Struk
+                    </button>
+                </div>
+            ` : ''}
+            <div>
+                <label style="display:block; font-size:10px; font-weight:800; color:#78350f; margin-bottom:3px;">Angka Spido / KM ${st.needsSpido ? '(Wajib)' : '(Opsional)'}</label>
+                <input type="number" id="kinerja-bbm-km-input" value="${existingOdo}" placeholder="Contoh: 125430"
+                    style="width:100%; padding:8px 9px; border:1.5px solid #fcd34d; border-radius:8px; background:#ffffff; font-size:12px; font-weight:800; color:#0f172a; box-sizing:border-box;">
+            </div>
+        </div>
+        <div id="kinerja-bbm-foto-preview" class="hidden" style="margin-bottom:9px; text-align:center;"></div>
+
+        <button type="button" id="btn-simpan-kinerja-bbm-inline" onclick="simpanKonfirmasiBbmDariKinerja(${activeItem.id})"
+            style="width:100%; padding:10px 12px; border-radius:9px; border:none; background:linear-gradient(135deg,#16a34a,#15803d); color:#ffffff; font-size:12px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; box-shadow:0 2px 8px rgba(21,128,61,0.28);">
+            <span class="material-symbols-outlined" style="font-size:17px;">check_circle</span> Simpan & Lengkapi Laporan BBM
+        </button>
+    `;
+}
+function previewFotoKameraBbmCBL(inputEl, previewId, btnId) {
+    let previewEl = document.getElementById(previewId);
+    let btnEl = document.getElementById(btnId);
+    if (!inputEl || !inputEl.files || !inputEl.files[0]) {
+        if (previewEl) { previewEl.innerHTML = ''; previewEl.classList.add('hidden'); }
+        return;
+    }
+    let fr = new FileReader();
+    fr.onload = (ev) => {
+        if (previewEl) {
+            previewEl.innerHTML = `<img src="${ev.target.result}" alt="Preview Struk" style="max-width:100%; max-height:130px; border-radius:8px; border:1.5px solid #86efac; object-fit:contain; background:#ffffff;">`;
+            previewEl.classList.remove('hidden');
+        }
+        if (btnEl) {
+            btnEl.style.background = '#dcfce7';
+            btnEl.style.borderColor = '#16a34a';
+            btnEl.style.color = '#166534';
+            btnEl.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px; color:#16a34a;">photo_camera</span> Foto Ulang`;
+        }
+    };
+    fr.readAsDataURL(inputEl.files[0]);
+}
+window.previewFotoKameraBbmCBL = previewFotoKameraBbmCBL;
+
+window.renderDriverKinerjaBbmAlertCard = renderDriverKinerjaBbmAlertCard;
+
+async function simpanKonfirmasiBbmDariKinerja(cfId) {
+    let item = (window._driverPendingBbmList || []).find(x => Number(x.id) === Number(cfId));
+    if (!item) return;
+    let st = getBbmMissingStatusCBL(item);
+    let kmVal = parseInt(document.getElementById('kinerja-bbm-km-input')?.value || '0', 10) || 0;
+    let fileInput = document.getElementById('kinerja-bbm-file-input');
+    let file = fileInput?.files?.[0] || null;
+
+    if (st.needsBukti && !file) {
+        return alert("Harap unggah / ambil foto struk BBM terlebih dahulu!");
+    }
+    if (st.needsSpido && kmVal <= 0) {
+        return alert("Harap isi angka Spidometer (KM) terlebih dahulu!");
+    }
+
+    let btn = document.getElementById('btn-simpan-kinerja-bbm-inline');
+    if (btn) { btn.disabled = true; btn.innerText = 'Menyimpan & menyinkronkan...'; }
+
+    try {
+        let finalBuktiUrl = (item.bukti_url && item.bukti_url !== '-') ? item.bukti_url : '-';
+        if (file && typeof uploadGambarKeSupabase === 'function') {
+            let rawDataUrl = await new Promise((resolve, reject) => {
+                let fr = new FileReader();
+                fr.onload = () => resolve(fr.result);
+                fr.onerror = () => reject(new Error('Gagal membaca foto struk'));
+                fr.readAsDataURL(file);
+            });
+            let compRes = (typeof kompresDataUrlAgarRamping === 'function')
+                ? await kompresDataUrlAgarRamping(rawDataUrl, 380000)
+                : rawDataUrl;
+            let finalDataUrl = (compRes && typeof compRes === 'object') ? (compRes.dataUrl || rawDataUrl) : compRes;
+            let parts = finalDataUrl.split(',');
+            let mimeMatch = parts[0].match(/:(.*?);/);
+            let mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+            let base64 = parts[1];
+            let rawFilename = `armada_lengkapi_${cfId}_${Date.now()}.jpg`;
+            finalBuktiUrl = await uploadGambarKeSupabase(base64, mime, 'cashflow', rawFilename);
+        }
+
+        let newKet = String(item.keterangan || '').trim();
+        if (kmVal > 0) {
+            if (/Spido:\s*[0-9]+\s*KM/i.test(newKet)) {
+                newKet = newKet.replace(/Spido:\s*[0-9]+\s*KM/i, `Spido: ${kmVal} KM`);
+            } else {
+                newKet = newKet ? `${newKet} - Spido: ${kmVal} KM` : `Spido: ${kmVal} KM`;
+            }
+        }
+
+        let resCf = await fetch(`${SUPA_URL}/rest/v1/cashflow?id=eq.${encodeURIComponent(cfId)}`, {
+            method: 'PATCH',
+            headers: {
+                'apikey': SUPA_ANON_KEY,
+                'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                'Content-Type': 'application/json',
+                'Prefer': 'return=minimal'
+            },
+            body: JSON.stringify({ bukti_url: finalBuktiUrl, keterangan: newKet })
+        });
+        if (!resCf.ok) throw new Error('Gagal menyimpan pembaruan ke Cashflow.');
+
+        await fetch(`${SUPA_URL}/rest/v1/dompet_rembes?cashflow_id=eq.${encodeURIComponent(cfId)}`, {
+            method: 'PATCH',
+            headers: {
+                'apikey': SUPA_ANON_KEY,
+                'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                'Content-Type': 'application/json',
+                'Prefer': 'return=minimal'
+            },
+            body: JSON.stringify({
+                bukti_url: finalBuktiUrl,
+                struk_status: (finalBuktiUrl && finalBuktiUrl !== '-') ? 'ADA' : 'BELUM',
+                keterangan: newKet
+            })
+        }).catch(() => {});
+
+        alert('✅ Laporan BBM berhasil dilengkapi dan tersinkron ke Cashflow & Dompet Rembes!');
+        window._driverKinerjaPeekMode = false;
+        await loadDriverMonthlyStats(currentStatBulanMode);
+        if (typeof loadArmadaDriver === 'function') loadArmadaDriver();
+    } catch (err) {
+        alert('Gagal menyimpan laporan BBM: ' + err.message);
+        if (btn) { btn.disabled = false; btn.innerHTML = `<span class="material-symbols-outlined" style="font-size:17px;">check_circle</span> Simpan & Lengkapi Laporan BBM`; }
+    }
+}
+window.simpanKonfirmasiBbmDariKinerja = simpanKonfirmasiBbmDariKinerja;
+
 // Memuat Statistik Kinerja Bulanan Kru (Mendukung Filter Bulan Ini & Bulan Lalu)
 async function loadDriverMonthlyStats(mode = currentStatBulanMode) {
     let meUser = (window.tripState.cachedUsers || []).find(u => u.nama === activeUser);
@@ -1174,22 +1454,30 @@ async function loadDriverMonthlyStats(mode = currentStatBulanMode) {
         });
         totalKm = Math.round(totalKm * 10) / 10;
 
-        // Hitung total biaya BBM bulan ini untuk armada aktif sopir (atau petugas terkait)
-        let curArm = String(window.tripState.currentArmada || '').toUpperCase();
-        let armKey = curArm.includes('8707') ? '8707' : (curArm.includes('8142') ? '8142' : (curArm.includes('8749') ? '8749' : ''));
+        // Hitung total biaya BBM bulan ini untuk armada aktif sopir (kecualikan Uang Jalan Solar Truk utk pickup)
+        let curArmStr = window.tripState.currentArmada || 'D 8707 UE';
+        let pendingBbmForArmada = [];
         let totalBbm = (Array.isArray(cfRes) ? cfRes : []).reduce((sum, cf) => {
-            let kat = String(cf.kategori || '').toLowerCase();
-            let ket = String(cf.keterangan || '').toLowerCase();
-            let rel = String(cf.relasi || '').toUpperCase();
-            let isBbm = kat.includes('bbm') || kat.includes('solar') || kat.includes('bensin') || ket.includes('bensin') || ket.includes('solar') || ket.includes('pertalite') || ket.includes('pertamax');
-            if (!isBbm) return sum;
-            let matchArm = armKey && (rel.includes(armKey) || String(cf.keterangan || '').toUpperCase().includes(armKey));
+            if (isUangJalanSolarTrukRow(cf) && !isArmadaTrukCBL(curArmStr)) return sum;
+            let stBbm = getBbmMissingStatusCBL(cf);
+            if (!stBbm.isBbm) return sum;
+            let matchArm = doesCashflowMatchArmadaCBL(cf, curArmStr);
             let matchPetugas = String(cf.petugas || '').toLowerCase() === String(activeUser || '').toLowerCase();
-            if (matchArm || matchPetugas) {
+            if (matchArm) {
+                if (stBbm.needsAction) pendingBbmForArmada.push(cf);
+                return sum + (parseFloat(cf.nominal) || 0);
+            }
+            if (matchPetugas) {
                 return sum + (parseFloat(cf.nominal) || 0);
             }
             return sum;
         }, 0);
+
+        if (mode === 'ini') {
+            pendingBbmForArmada.sort((a, b) => String(b.tanggal || '').localeCompare(String(a.tanggal || '')) || (Number(b.id || 0) - Number(a.id || 0)));
+            window._driverPendingBbmList = pendingBbmForArmada;
+            renderDriverKinerjaBbmAlertCard();
+        }
 
         let nf = new Intl.NumberFormat('id-ID');
         let elRit = document.getElementById('driver-stat-rit');

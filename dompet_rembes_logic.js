@@ -1210,6 +1210,33 @@ async function simpanTransaksiDompet() {
             if (!resInsert.ok) throw new Error("Gagal menyimpan transaksi ke dompet server");
         }
 
+        // Jika Admin mencatat BBM / Servis armada ke Cashflow tanpa bukti foto atau spidometer, kirim Web Push ke sopir armada terkait
+        try {
+            let katLow = String(kategori || '').toLowerCase();
+            let relUp = String(relasi || '').toUpperCase();
+            let ketLow = String(keterangan || '').toLowerCase();
+            let isArmadaExpense = relUp.includes('8707') || relUp.includes('8142') || relUp.includes('8749') || relUp.includes('TRUK');
+            let isBbmOrServis = katLow.includes('bbm') || katLow.includes('solar') || katLow.includes('bensin') || katLow.includes('servis') || katLow.includes('kendaraan');
+            let needsDriverFoto = (!buktiUrl || buktiUrl === '-') || !/spido:\s*\d+/i.test(keterangan || '');
+            if (masukCF && isArmadaExpense && isBbmOrServis && needsDriverFoto && typeof window.kirimPushNotifCBL === 'function') {
+                let defArm = (typeof window.getDefaultCrewByArmada === 'function') ? window.getDefaultCrewByArmada(relasi) : null;
+                let nfRem = new Intl.NumberFormat('id-ID');
+                let targetOpts = (defArm && defArm.sopirId)
+                    ? { targetUserIds: [defArm.sopirId] }
+                    : { targetRoles: ['sopir'] };
+                window.kirimPushNotifCBL({
+                    ...targetOpts,
+                    excludeUserId: window.activeUserId || null,
+                    title: `⛽ Lengkapi Struk & Spido (${relasi})`,
+                    body: `Admin mencatat ${kategori} Rp ${nfRem.format(nominal)} (${tanggal}). Buka Log Armada untuk unggah foto struk & angka spido.`,
+                    tag: `bbm-lengkapi-${cashflowId || Date.now()}`,
+                    url: './?go=driver&tab=armada'
+                });
+            }
+        } catch (errNotifBbm) {
+            console.warn("Notif lengkapi BBM ke sopir gagal (non-fatal):", errNotifBbm);
+        }
+
         tutupFormInputDompet();
         await muatDataDompet(true);
 

@@ -3274,16 +3274,24 @@
                     </div>
 
                     <!-- Ringkasan Kinerja Bulanan (Dengan Filter Bulan Ini & Bulan Lalu) -->
-                    <div
+                    <div id="driver-kinerja-card-wrap"
                         style="background:#f1f5f9; border-radius:10px; padding:10px 12px; margin-bottom:12px; border:1px solid #e2e8f0;">
+                        <!-- Mode Alert Konfirmasi BBM Khusus Sopir (Otomatis muncul menggantikan tampilan kinerja bila ada BBM belum lengkap) -->
+                        <div id="driver-kinerja-bbm-alert-view" class="hidden"></div>
+
+                        <div id="driver-kinerja-normal-view">
                         <div
-                            style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                            style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:6px; flex-wrap:wrap;">
                             <span
                                 style="font-size:11px; font-weight:800; color:#1e293b; display:flex; align-items:center; gap:4px;">
                                 <span class="material-symbols-outlined"
                                     style="font-size:15px; color:#16a34a;">monitoring</span> Kinerja Bulanan
                             </span>
                             <div style="display:flex; align-items:center; gap:4px;">
+                                <button type="button" id="btn-back-to-bbm-alert-driver" onclick="toggleKinerjaBbmAlertView(true)" class="hidden"
+                                    style="background:#fef3c7; color:#b45309; border:1px solid #f59e0b; font-size:10px; font-weight:800; padding:2px 8px; border-radius:12px; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
+                                    <span class="material-symbols-outlined" style="font-size:12px;">local_gas_station</span> Lengkapi BBM
+                                </button>
                                 <button type="button" id="btn-stat-bulan-ini" onclick="switchFilterBulanDriver('ini')"
                                     style="background:#2563eb; color:#ffffff; border:1px solid #2563eb; font-size:10px; font-weight:700; padding:2px 8px; border-radius:12px; cursor:pointer;">Bulan
                                     Ini</button>
@@ -3336,6 +3344,7 @@
                             </div>
                         </div>
                         <span id="driver-stat-kg" style="display:none;"></span>
+                        </div>
                     </div>
 
                     <!-- Pilihan Kernek / Sopir Pasangan (Disembunyikan di Alur Baru karena Kru Dipilih Langsung per DO) -->
@@ -4043,9 +4052,12 @@
                                 style="font-size:15px; color:#2563eb;">photo_camera</span> Foto Struk SPBU / Nota
                             (Opsional):
                         </label>
-                        <input type="file" id="bbm-input-foto" accept="image/*" capture="environment"
-                            style="width:100%; font-size:11px;">
-                        <div id="bbm-foto-preview" style="margin-top:6px;"></div>
+                        <input type="file" id="bbm-input-foto" accept="image/*" capture="environment" class="hidden" onchange="previewFotoKameraBbmCBL(this, 'bbm-foto-preview', 'btn-cam-bbm-input')">
+                        <button type="button" id="btn-cam-bbm-input" onclick="document.getElementById('bbm-input-foto').click()"
+                            style="width:100%; padding:9px 12px; border:1.5px solid #2563eb; border-radius:8px; background:#eff6ff; color:#1d4ed8; font-size:12px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px;">
+                            <span class="material-symbols-outlined" style="font-size:18px;">photo_camera</span> Ambil Foto Struk (Kamera)
+                        </button>
+                        <div id="bbm-foto-preview" class="hidden" style="margin-top:6px; text-align:center;"></div>
                     </div>
 
                     <div style="font-size:10px; color:#64748b; margin-bottom:14px; line-height:1.4;">
@@ -6377,23 +6389,6 @@
                 <div style="border:1.5px solid #ea580c; border-radius:10px; padding:10px 12px; margin-bottom:8px; background:#fff7ed;" id="box-armada-8142">
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
                         <label style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:800; color:#ea580c; cursor:pointer;">
-                            <input type="checkbox" id="chk-armada-8142" onchange="onMultiArmadaToggle('8142')" checked style="width:16px; height:16px; accent-color:#ea580c;">
-                            D 8142 UK (Grand Max)
-                        </label>
-                        <span style="font-size:10px; font-weight:700; background:#ffedd5; color:#c2410c; padding:2px 6px; border-radius:6px;">Rit 1 (Max 1.500 Kg)</span>
-                    </div>
-                    <div style="display:flex; align-items:center; gap:8px;">
-                        <input type="number" id="input-kg-8142" min="0" step="50" placeholder="0" oninput="onMultiArmadaInputChange()"
-                            style="flex:1; padding:8px 10px; font-size:14px; font-weight:800; border:1px solid #cbd5e1; border-radius:6px; outline:none; text-align:right;">
-                        <span style="font-size:12px; font-weight:700; color:#475569;">Kg</span>
-                        <div id="badge-rit-8142" style="font-size:11px; font-weight:700; color:#c2410c; background:#ffffff; padding:6px 8px; border-radius:6px; min-width:85px; text-align:right; border:1px solid #ffedd5;">0 Rit (Rp 0)</div>
-                    </div>
-                </div>
-
-                <!-- 3. CARRY D 8707 UE -->
-                <div style="border:1.5px solid #2563eb; border-radius:10px; padding:10px 12px; margin-bottom:12px; background:#eff6ff;" id="box-armada-8707">
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                        <label style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:800; color:#2563eb; cursor:pointer;">
                         style="background:#fff7ed; border:1px solid #fed7aa; border-radius:8px; padding:10px; margin-bottom:12px; font-size:11px;">
                         <div style="display:flex; justify-content:space-between; margin-bottom:3px;">
                             <span style="color:#7c2d12;">Total Muatan:</span>
@@ -7439,17 +7434,17 @@
             </script>
             <script src="po_logic.js"></script>
             <script src="jurnal_logic.js"></script>
-            <script src="trip_logic.js?v=158"></script>
-            <script src="trip_dompet_logic.js?v=158"></script>
+            <script src="trip_logic.js?v=162"></script>
+            <script src="trip_dompet_logic.js?v=162"></script>
             <script src="trip_admin_logic.js?v=158"></script>
-            <script src="trip_report_logic.js?v=158"></script>
+            <script src="trip_report_logic.js?v=160"></script>
             <script src="push_logic.js?v=139"></script>
             <script src="tips_logic.js?v=149"></script>
             <script src="bapera_logic.js?v=105"></script>
             <script src="pakan_analytic_logic.js"></script>
             <script src="lap_kapling_logic.js"></script>
             <script src="doc_scanner_logic.js?v=152"></script>
-            <script src="dompet_rembes_logic.js?v=134"></script>
+            <script src="dompet_rembes_logic.js?v=160"></script>
             <script src="piutang_chart_logic.js?v=123"></script>
             <script src="analytics_growth_logic.js?v=124"></script>
             <script src="app_core.js?v=159"></script>

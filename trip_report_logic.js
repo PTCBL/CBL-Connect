@@ -1895,6 +1895,7 @@ async function handleDeepLinkNotifDriverCBL(urlStr, forcedAction = '') {
     try {
         let u = new URL(urlStr || window.location.href, window.location.origin);
         let go = u.searchParams.get('go');
+        let tabParam = u.searchParams.get('tab') || 'order';
         let tripParam = Number(u.searchParams.get('trip') || 0);
         let actionParam = forcedAction || u.searchParams.get('action') || '';
         if (go !== 'driver' && !tripParam) return;
@@ -1904,7 +1905,11 @@ async function handleDeepLinkNotifDriverCBL(urlStr, forcedAction = '') {
             try { window.history.replaceState({}, document.title, window.location.pathname); } catch (e) { }
         }
 
-        if (typeof pindahDriverTab === 'function') pindahDriverTab('order');
+        if (typeof pindahDriverTab === 'function') pindahDriverTab(tabParam);
+        if (tabParam === 'armada') {
+            if (typeof loadArmadaDriver === 'function') await loadArmadaDriver();
+            return;
+        }
         await refreshAntreanDriver(true);
 
         if (tripParam > 0) {
