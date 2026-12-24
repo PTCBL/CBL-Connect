@@ -1,7 +1,12 @@
-const CACHE_NAME = 'pakan-cbl-v150';
+const CACHE_NAME = 'pakan-cbl-v158';
 const urlsToCache = [
   './',
   './index.html',
+  './styles.css',
+  './app_core.js',
+  './app_piutang_grosir.js',
+  './app_transaksi_pdf.js',
+  './app_operasional_admin.js',
   './manifest.json',
   './bapera_logic.js',
   './pakan_analytic_logic.js',
@@ -9,6 +14,9 @@ const urlsToCache = [
   './jurnal_logic.js',
   './po_logic.js',
   './trip_logic.js',
+  './trip_dompet_logic.js',
+  './trip_admin_logic.js',
+  './trip_report_logic.js',
   './push_logic.js',
   './tips_logic.js',
   './doc_scanner_logic.js',
@@ -54,6 +62,7 @@ self.addEventListener('push', event => {
     try { data.body = event.data.text(); } catch (e2) { }
   }
 
+  const isOrderKruNotif = String(data.tag || '').startsWith('order-') || String(data.url || '').includes('go=driver');
   const options = {
     body: data.body,
     icon: data.icon || './icon-192.png',
@@ -61,20 +70,34 @@ self.addEventListener('push', event => {
     tag: data.tag || 'cbl-notif',
     renotify: true,
     vibrate: [200, 100, 200],
-    data: { url: data.url || './' }
+    data: { url: data.url || './', tag: data.tag || 'cbl-notif' }
   };
+  if (isOrderKruNotif) {
+    options.actions = [
+      { action: 'berangkat', title: '🚚 Langsung Berangkat' },
+      { action: 'cek', title: '📋 Cek Orderan' }
+    ];
+  }
 
   event.waitUntil(self.registration.showNotification(data.title || 'CBL Connect', options));
 });
 
-// Buka atau fokuskan aplikasi saat notifikasi di-tap
+// Buka atau fokuskan aplikasi saat notifikasi di-tap (beserta aksi tombol di Android)
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) ? event.notification.data.url : './';
+  const baseUrl = (event.notification.data && event.notification.data.url) ? event.notification.data.url : './';
+  const clickedAction = event.action || 'open';
+  const targetUrl = (clickedAction === 'berangkat' && !baseUrl.includes('action='))
+    ? (baseUrl + (baseUrl.includes('?') ? '&' : '?') + 'action=berangkat')
+    : baseUrl;
+
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(clientList => {
       for (const client of clientList) {
-        if ('focus' in client) return client.focus();
+        if ('focus' in client) {
+          client.postMessage({ type: 'CBL_NOTIF_OPEN', url: targetUrl, action: clickedAction });
+          return client.focus();
+        }
       }
       if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
     })

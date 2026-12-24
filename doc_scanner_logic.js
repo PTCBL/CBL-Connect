@@ -435,7 +435,9 @@ window.CBLDocScanner = (function () {
     let activeCropState = null;
 
     function bukaModalCropManual(targetType, onDoneCallback, options = {}) {
-        let cacheObj = (targetType === 'SJ') ? window._scanCacheSJ : (targetType === 'TRUK' ? window._scanCacheTruk : window._scanCacheCF);
+        let cacheObj = options.customDataUrl
+            ? { originalDataUrl: options.customDataUrl, corners: options.corners || null }
+            : ((targetType === 'SJ') ? window._scanCacheSJ : (targetType === 'TRUK' ? window._scanCacheTruk : window._scanCacheCF));
         if (!cacheObj || !cacheObj.originalDataUrl) {
             alert("Pilih foto terlebih dahulu!");
             return;
