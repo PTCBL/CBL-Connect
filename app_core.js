@@ -2777,6 +2777,8 @@
                         if (typeof initDriverPortal === 'function') {
                             initDriverPortal();
                         }
+                        if (typeof syncPushSubscriptionJikaSudahIzin === 'function') syncPushSubscriptionJikaSudahIzin();
+                        if (typeof cekTampilkanWhatsNewCBL === 'function') cekTampilkanWhatsNewCBL();
                         return;
                     } else {
                         if (mainNav) {
