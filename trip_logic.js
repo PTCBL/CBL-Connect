@@ -364,6 +364,7 @@ async function fetchSemuaKlaimInsentifKru() {
                 disetujui_oleh: m.disetujui_oleh || '',
                 alasan_tolak: m.alasan_tolak || '',
                 cashflow_id: m.cashflow_id || null,
+                snapshot_slip: m.snapshot_slip || null,
                 _raw: r
             };
         }).filter(k => k.user_id > 0 && k.nominal > 0);
@@ -2942,7 +2943,7 @@ async function loadDompetDriver(filterMode = currentDompetFilter) {
         let totalHakAll = myAllData.totalBersih || 0;
         let totalSudahCair = myClaims.filter(k => k.status === 'CAIR').reduce((s, k) => s + k.nominal, 0);
         let totalMenunggu = myClaims.filter(k => k.status === 'MENUNGGU').reduce((s, k) => s + k.nominal, 0);
-        let saldoTabunganAktif = Math.max(0, totalHakAll - totalSudahCair);
+        let saldoTabunganAktif = totalHakAll - totalSudahCair; // Bisa negatif jika ada penyesuaian/sanggahan pasca cair
         let saldoBisaDiajukan = Math.max(0, saldoTabunganAktif - totalMenunggu);
 
         // Cek kuota pengajuan mandiri kru: maksimal 1x per bulan (status MENUNGGU atau CAIR)
@@ -2967,7 +2968,16 @@ async function loadDompetDriver(filterMode = currentDompetFilter) {
         };
 
         // A. UPDATE KARTU SALDO TABUNGAN UTAMA
-        animateCountUp('dompet-total-upah', saldoTabunganAktif, 700);
+        let elSaldoUtama = document.getElementById('dompet-total-upah');
+        if (saldoTabunganAktif < 0) {
+            if (elSaldoUtama) {
+                elSaldoUtama.innerText = `-Rp ${nf.format(Math.abs(saldoTabunganAktif))}`;
+                elSaldoUtama.style.color = '#fef08a';
+            }
+        } else {
+            if (elSaldoUtama) elSaldoUtama.style.color = '';
+            animateCountUp('dompet-total-upah', saldoTabunganAktif, 700);
+        }
         let elHakAll = document.getElementById('dompet-total-hak-all');
         let elCairAll = document.getElementById('dompet-total-sudah-cair');
         if (elHakAll) elHakAll.innerText = `Rp ${nf.format(totalHakAll)}`;
@@ -2975,7 +2985,10 @@ async function loadDompetDriver(filterMode = currentDompetFilter) {
 
         let pendingBanner = document.getElementById('dompet-pending-claim-banner');
         if (pendingBanner) {
-            if (totalMenunggu > 0) {
+            if (saldoTabunganAktif < 0) {
+                pendingBanner.classList.remove('hidden');
+                pendingBanner.innerHTML = `<span style="display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; justify-content:center; color:#fef08a;"><span class="material-symbols-outlined" style="font-size:15px;">info</span>Saldo penyesuaian <b>-Rp ${nf.format(Math.abs(saldoTabunganAktif))}</b> (kelebihan cair akibat penyesuaian/sanggahan kru — otomatis terpotong dari insentif berikutnya)</span>`;
+            } else if (totalMenunggu > 0) {
                 pendingBanner.classList.remove('hidden');
                 pendingBanner.innerHTML = `<span style="display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; justify-content:center;"><span class="material-symbols-outlined" style="font-size:15px;">hourglass_top</span>Ada pengajuan pencairan menunggu persetujuan Admin: <b>Rp ${nf.format(totalMenunggu)}</b> (Kuota pengajuan mandiri 1x/bulan sudah terpakai)</span>`;
             } else if (sudahAjukanBulanIni) {
@@ -3454,6 +3467,61 @@ async function simpanPengajuanPencairanKru() {
             }
         }
 
+        // Buat snapshot rincian slip terkunci agar nominal & daftar relasi saat dicetak tidak berubah meski kru tambah trip baru
+        let snapshotSlip = null;
+        if (!isUpahPanggul) {
+            try {
+                let allCutoffForSnap = await fetchTripsByDateRange(CUTOFF_SHARING_KRU_DATE, tglToday);
+                let prevCairClaims = (window._dompetKruState?.myClaims || cachedAdminAllClaims || [])
+                    .filter(k => Number(k.user_id) === Number(target.userId) && k.status === 'CAIR' && k.jenis_klaim !== 'UPAH_PANGGUL' && k.jenis_klaim !== 'UPAH_GILING');
+                let lastCairIso = prevCairClaims.length > 0
+                    ? prevCairClaims.map(k => k.tanggal_cair || k.tanggal_pengajuan || '').filter(Boolean).sort().pop()
+                    : '';
+
+                let userSnapTrips = (Array.isArray(allCutoffForSnap) ? allCutoffForSnap : []).filter(tr => {
+                    if (!tr || tr.status_trip !== 'SELESAI' || !isTripLayakSharingKru(tr)) return false;
+                    if (!isUserInTrip(tr, target.userId)) return false;
+                    if (lastCairIso && tr.waktu_selesai && tr.waktu_selesai <= lastCairIso) return false;
+                    return true;
+                });
+
+                let snapRelSummary = {};
+                let snapGrossKg = 0;
+                let snapPorsiKg = 0;
+                let snapDates = [];
+                userSnapTrips.forEach(tr => {
+                    let kg = parseFloat(tr.total_kg) || 0;
+                    let { upah: myUpah, porsiKg: myKg } = hitungUpahSayaDiTrip(tr, target.userId);
+                    snapGrossKg += kg;
+                    snapPorsiKg += myKg;
+                    if (tr.tanggal) snapDates.push(String(tr.tanggal).slice(0, 10));
+
+                    let mf = parseManifestSafe(tr);
+                    let rName = [...new Set(mf.map(m => m.relasi).filter(Boolean))].join(', ') || tr.catatan || 'Konsumen';
+                    if (!snapRelSummary[rName]) snapRelSummary[rName] = { rit: 0, grossKg: 0, upah: 0 };
+                    snapRelSummary[rName].rit += 1;
+                    snapRelSummary[rName].grossKg += kg;
+                    snapRelSummary[rName].upah += myUpah;
+                });
+                snapDates.sort();
+                let fmtD = (iso) => iso ? iso.split('-').reverse().join('/') : '-';
+                let snapPeriode = snapDates.length > 0
+                    ? (snapDates[0] === snapDates[snapDates.length - 1] ? fmtD(snapDates[0]) : `${fmtD(snapDates[0])} s/d ${fmtD(snapDates[snapDates.length - 1])}`)
+                    : fmtD(tglToday);
+
+                snapshotSlip = {
+                    totalRit: userSnapTrips.length,
+                    totalGrossKg: Math.round(snapGrossKg * 10) / 10,
+                    totalPorsiKg: snapPorsiKg,
+                    periodeLabel: snapPeriode,
+                    tarifRefTgl: snapDates.length > 0 ? snapDates[snapDates.length - 1] : tglToday,
+                    relasiSummary: snapRelSummary
+                };
+            } catch (eSnap) {
+                console.warn("Gagal membuat snapshot slip (non-fatal):", eSnap);
+            }
+        }
+
         let claimMeta = {
             user_id: target.userId,
             nama_kru: target.nama,
@@ -3465,7 +3533,8 @@ async function simpanPengajuanPencairanKru() {
             tanggal_cair: isDirect ? nowIso : null,
             catatan: catatan,
             disetujui_oleh: isDirect ? (activeUser || 'Admin') : '',
-            cashflow_id: cashflowId
+            cashflow_id: cashflowId,
+            snapshot_slip: snapshotSlip
         };
 
         let labelJenis = isUpahPanggul ? 'Upah Panggul' : 'Insentif Muat';
@@ -3983,7 +4052,7 @@ function switchDriverArmadaSubTab(subtab) {
 
 
 // Cetak Slip Klaim Upah Supir / Kernek (Kartu Piutang & Pengajuan Kasir)
-function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = null, customFilterLabel = null) {
+function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = null, customFilterLabel = null, frozenClaimParam = null) {
     let meUser = targetUserParam || (window.tripState.cachedUsers || []).find(u => u.nama === activeUser);
     if (!meUser) {
         alert("Sesi kru/driver tidak ditemukan.");
@@ -3993,14 +4062,15 @@ function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = null, c
     let unclaimedTrips = window.tripState.cachedUnclaimedTrips || [];
     let periodTrips = window.tripState.cachedPeriodTrips || [];
     let filterLabel = customFilterLabel || window.tripState.currentFilterLabel || 'Bulan Ini';
+    let hasFrozenSnap = Boolean(frozenClaimParam && frozenClaimParam.snapshot_slip && frozenClaimParam.snapshot_slip.relasiSummary);
 
     // Prioritaskan mencetak daftar trip yang diberikan secara spesifik, atau yang belum dicairkan jika ada, atau daftar mutasi periode jika semua sudah cair
     let rawTrips = customTripsParam || ((unclaimedTrips.length > 0) ? unclaimedTrips : periodTrips);
     let tripsToPrint = (rawTrips || []).filter(tr => tr.status_trip === 'SELESAI');
     let hasBelumCair = tripsToPrint.some(tr => !tr.status_klaim || tr.status_klaim !== 'SUDAH_CAIR');
-    let isPengajuanKlaim = hasBelumCair;
+    let isPengajuanKlaim = frozenClaimParam ? (frozenClaimParam.status !== 'CAIR') : hasBelumCair;
 
-    if (!tripsToPrint || tripsToPrint.length === 0) {
+    if (!hasFrozenSnap && (!tripsToPrint || tripsToPrint.length === 0)) {
         alert(`Tidak ada data pengantaran untuk ${meUser.nama} pada periode ${filterLabel}.`);
         return;
     }
@@ -4016,28 +4086,42 @@ function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = null, c
     let totalGrossKg = 0;
     let totalUpahPrint = 0;
     let totalKgPrint = 0;
+    let totalRitPrint = 0;
     let relasiSummary = {};
 
-    tripsToPrint.forEach(tr => {
-        let isMandiri = (tr.armada === 'Ambil Mandiri');
-        let isTruk = (tr.armada === 'Truk' || tr.armada === 'D 8749 UA' || (tr.armada || '').includes('8749'));
-        let rNama = tr.manifest_items?.[0]?.relasi || tr.catatan || 'Pengantaran';
-        let trKg = parseFloat(tr.total_kg) || 0;
-        totalGrossKg += trKg;
+    if (hasFrozenSnap) {
+        let sn = frozenClaimParam.snapshot_slip;
+        totalRitPrint = Number(sn.totalRit) || 0;
+        totalGrossKg = Number(sn.totalGrossKg) || 0;
+        totalKgPrint = Number(sn.totalPorsiKg) || 0;
+        totalUpahPrint = Math.round(Number(frozenClaimParam.nominal) || 0);
+        relasiSummary = sn.relasiSummary || {};
+    } else {
+        totalRitPrint = tripsToPrint.length;
+        tripsToPrint.forEach(tr => {
+            let rNama = tr.manifest_items?.[0]?.relasi || tr.catatan || 'Pengantaran';
+            let trKg = parseFloat(tr.total_kg) || 0;
+            totalGrossKg += trKg;
 
-        let { upah: upahSaya, porsiKg } = hitungUpahSayaDiTrip(tr, meUser.id);
-        totalUpahPrint += upahSaya;
-        totalKgPrint += porsiKg;
+            let { upah: upahSaya, porsiKg } = hitungUpahSayaDiTrip(tr, meUser.id);
+            totalUpahPrint += upahSaya;
+            totalKgPrint += porsiKg;
 
-        if (!relasiSummary[rNama]) {
-            relasiSummary[rNama] = { rit: 0, grossKg: 0, upah: 0 };
+            if (!relasiSummary[rNama]) {
+                relasiSummary[rNama] = { rit: 0, grossKg: 0, upah: 0 };
+            }
+            relasiSummary[rNama].rit += 1;
+            relasiSummary[rNama].grossKg += trKg;
+            relasiSummary[rNama].upah += upahSaya;
+        });
+
+        // Kunci nominal slip sesuai nominal pengajuan bila dicetak dari Antrean Pengajuan
+        if (frozenClaimParam && Number(frozenClaimParam.nominal) > 0) {
+            totalUpahPrint = Math.round(Number(frozenClaimParam.nominal));
         }
-        relasiSummary[rNama].rit += 1;
-        relasiSummary[rNama].grossKg += trKg;
-        relasiSummary[rNama].upah += upahSaya;
-    });
+    }
 
-    let avgKgPerRit = tripsToPrint.length > 0 ? Math.round(totalGrossKg / tripsToPrint.length) : 0;
+    let avgKgPerRit = totalRitPrint > 0 ? Math.round(totalGrossKg / totalRitPrint) : 0;
 
     let armadaStandar = '-';
     let userNamaLower = (meUser.nama || '').toLowerCase();
@@ -4059,8 +4143,10 @@ function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = null, c
         .filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d))
         .sort();
     let fmtTglIndoSlip = (iso) => iso ? iso.split('-').reverse().join('/') : '-';
-    let periodeDetailLabel = filterLabel;
-    if (sortedSlipDates.length > 0) {
+    let periodeDetailLabel = (hasFrozenSnap && frozenClaimParam.snapshot_slip.periodeLabel)
+        ? frozenClaimParam.snapshot_slip.periodeLabel
+        : filterLabel;
+    if (!hasFrozenSnap && sortedSlipDates.length > 0) {
         let firstSlipD = sortedSlipDates[0];
         let lastSlipD = sortedSlipDates[sortedSlipDates.length - 1];
         periodeDetailLabel = (firstSlipD === lastSlipD)
@@ -4094,7 +4180,9 @@ function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = null, c
         }
     }
 
-    let tarifRefTgl = sortedSlipDates.length > 0 ? sortedSlipDates[sortedSlipDates.length - 1] : '';
+    let tarifRefTgl = (hasFrozenSnap && frozenClaimParam.snapshot_slip.tarifRefTgl)
+        ? frozenClaimParam.snapshot_slip.tarifRefTgl
+        : (sortedSlipDates.length > 0 ? sortedSlipDates[sortedSlipDates.length - 1] : '');
     let tarifLabelSlip = (tarifRefTgl && tarifRefTgl < '2027-01-01') ? 'Rp 10 / Kg (Transisi Des \'26)' : 'Rp 15 / Kg (Bagi Rata Kru)';
 
     let relasiTablesHtml = relasiChunks.map((chunk, cIdx) => {
@@ -4319,7 +4407,7 @@ function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = null, c
                     </div>
                     <div>
                         <div class="info-item"><span style="color:#64748b;">Tarif Per Kg:</span> <strong>${tarifLabelSlip}</strong></div>
-                        <div class="info-item"><span style="color:#64748b;">Jumlah Pengantaran:</span> <strong>${tripsToPrint.length} Rit</strong></div>
+                        <div class="info-item"><span style="color:#64748b;">Jumlah Pengantaran:</span> <strong>${totalRitPrint} Rit</strong></div>
                         <div class="info-item"><span style="color:#64748b;">Periode Pengajuan:</span> <strong>${periodeDetailLabel}</strong></div>
                     </div>
                 </div>
@@ -4336,7 +4424,7 @@ function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = null, c
                     <tbody>
                         <tr style="font-size:11px;">
                             <td style="border:1px solid #cbd5e1; padding:7px 10px; font-weight:600; color:#0f172a;">Total Ritase Pengiriman Selesai</td>
-                            <td style="border:1px solid #cbd5e1; padding:7px 10px; text-align:center; font-weight:700; color:#0f172a;">${tripsToPrint.length} Rit</td>
+                            <td style="border:1px solid #cbd5e1; padding:7px 10px; text-align:center; font-weight:700; color:#0f172a;">${totalRitPrint} Rit</td>
                             <td style="border:1px solid #cbd5e1; padding:7px 10px; text-align:right; font-size:10.5px; color:#475569;">Rata-rata: ${nf.format(avgKgPerRit)} Kg / Rit</td>
                         </tr>
                         <tr style="font-size:11px;">
@@ -4387,7 +4475,7 @@ function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = null, c
                     + "PT CBL - Logistik Pengiriman Pakan\\n\\n"
                     + "Petugas: *${meUser.nama}* (${meUser.role})\\n"
                     + "Periode Pengajuan: *${periodeDetailLabel}*\\n"
-                    + "Jumlah Pengantaran: *${tripsToPrint.length} Rit*\\n"
+                    + "Jumlah Pengantaran: *${totalRitPrint} Rit*\\n"
                     + "Total Muatan Diangkut: ${nf.format(totalGrossKg)} Kg\\n"
                     + "Porsi Beban Fisik: ${nf.format(totalKgPrint)} Kg\\n"
                     + "Total Upah Bersih: *Rp ${nf.format(totalUpahPrint)}*\\n\\n"
@@ -5349,7 +5437,7 @@ async function renderRekapPayrollAdmin(filterMode = currentAdminPayrollFilter) {
     let ledgerRows = Object.values(akumulasiAll.userMap).map(u => {
         let sudahCair = cairMap[u.id] || 0;
         let menunggu = pendingMap[u.id] || 0;
-        let sisaSaldo = Math.max(0, (u.totalBersih || 0) - sudahCair);
+        let sisaSaldo = (u.totalBersih || 0) - sudahCair; // Bisa negatif jika ada penyesuaian/sanggahan pasca cair
         let ritMutasi = mutasiRitMap[u.id] || 0;
         let kgBongkar = bongkarKgMap[u.id] || 0;
         return { ...u, sudahCair, menunggu, sisaSaldo, ritMutasi, kgBongkar };
@@ -5427,7 +5515,12 @@ async function renderRekapPayrollAdmin(filterMode = currentAdminPayrollFilter) {
                                     style="background:#ffffff; color:#7e22ce; border:1px solid #d8b4fe; padding:7px 10px; border-radius:8px; font-size:11px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
                                     <span class="material-symbols-outlined" style="font-size:15px;">print</span> Slip
                                 </button>
-                            ` : ''}
+                            ` : (!isGilingKlaim ? `
+                                <button type="button" onclick="cetakSlipDariPengajuanAdmin(${k.id})"
+                                    style="background:#ffffff; color:#1d4ed8; border:1px solid #bfdbfe; padding:7px 10px; border-radius:8px; font-size:11px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                                    <span class="material-symbols-outlined" style="font-size:15px;">print</span> Slip
+                                </button>
+                            ` : '')}
                             <button type="button" onclick="${isGilingKlaim ? `bukaModalCairGilingAdmin(${k.id})` : `prosesKlaimInsentifAdmin(${k.id}, 'CAIR')`}"
                                 style="background:#16a34a; color:#ffffff; border:none; padding:7px 12px; border-radius:8px; font-size:11px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
                                 <span class="material-symbols-outlined" style="font-size:15px;">${isGilingKlaim ? 'upload_file' : 'check_circle'}</span> ${isGilingKlaim ? 'Proses & Bukti TF' : 'Setujui & Cairkan'}
@@ -5466,8 +5559,8 @@ async function renderRekapPayrollAdmin(filterMode = currentAdminPayrollFilter) {
                     </td>
                     <td style="padding:9px 8px; text-align:right; font-weight:700; color:#2563eb;">Rp ${nf.format(u.totalBersih || 0)}</td>
                     <td style="padding:9px 8px; text-align:right; font-weight:700; color:#64748b;">Rp ${nf.format(u.sudahCair || 0)}</td>
-                    <td style="padding:9px 8px; text-align:right; font-weight:900; color:#15803d; font-size:12.5px;">
-                        Rp ${nf.format(u.sisaSaldo)}${pendingBadge}
+                    <td style="padding:9px 8px; text-align:right; font-weight:900; color:${u.sisaSaldo < 0 ? '#dc2626' : '#15803d'}; font-size:12.5px;">
+                        ${u.sisaSaldo < 0 ? `-Rp ${nf.format(Math.abs(u.sisaSaldo))}<div style="font-size:9px; color:#dc2626; font-weight:700;">(Penyesuaian)</div>` : `Rp ${nf.format(u.sisaSaldo)}`}${pendingBadge}
                     </td>
                     <td style="padding:9px 8px; text-align:center; white-space:nowrap;">
                         <button type="button" onclick="bukaModalCairkanManualAdmin(${u.id})" ${u.sisaSaldo <= 0 ? 'disabled' : ''}
@@ -7012,6 +7105,51 @@ async function overrideSelesaiTripAdmin(tripId) {
         alert("Gagal override selesai: " + err.message);
     }
 }
+
+// Handler Cetak Slip PDF Terkunci Langsung dari Kartu Pengajuan Pencairan (Admin)
+async function cetakSlipDariPengajuanAdmin(klaimId) {
+    let klaim = (cachedAdminAllClaims || []).find(k => String(k.id) === String(klaimId));
+    if (!klaim) return alert("Data pengajuan pencairan tidak ditemukan.");
+
+    let users = window.tripState?.cachedUsers || [];
+    if (!Array.isArray(users) || users.length === 0) {
+        await loadMasterDataTrip();
+        users = window.tripState?.cachedUsers || [];
+    }
+    let targetUser = users.find(u => Number(u.id) === Number(klaim.user_id))
+        || { id: klaim.user_id, nama: klaim.nama_kru || 'Kru', role: klaim.role_kru || 'kru' };
+
+    // Jika pengajuan sudah punya snapshot terkunci, langsung cetak persis seperti saat diajukan
+    if (klaim.snapshot_slip && klaim.snapshot_slip.relasiSummary) {
+        cetakSlipKlaimDriver(targetUser, [], klaim.snapshot_slip.periodeLabel || 'Pengajuan', klaim);
+        return;
+    }
+
+    // Fallback untuk pengajuan lama (belum ada snapshot): ambil trip SELESAI hingga tanggal_pengajuan & kunci nominal sesuai pengajuan
+    let cutoffIso = klaim.tanggal_pengajuan || (klaim.tanggal ? `${klaim.tanggal}T23:59:59.999Z` : new Date().toISOString());
+    let prevCairClaims = (cachedAdminAllClaims || []).filter(k =>
+        Number(k.user_id) === Number(klaim.user_id) &&
+        k.status === 'CAIR' &&
+        k.jenis_klaim !== 'UPAH_PANGGUL' &&
+        k.jenis_klaim !== 'UPAH_GILING' &&
+        String(k.tanggal_cair || k.tanggal_pengajuan || '') < cutoffIso
+    );
+    let lastCairIso = prevCairClaims.length > 0
+        ? prevCairClaims.map(k => k.tanggal_cair || k.tanggal_pengajuan || '').filter(Boolean).sort().pop()
+        : '';
+
+    let userTrips = (cachedAdminAllCutoffTrips || []).filter(tr => {
+        if (!tr || tr.status_trip !== 'SELESAI' || !isTripLayakSharingKru(tr)) return false;
+        if (!isUserInTrip(tr, targetUser.id)) return false;
+        let tCompare = tr.waktu_selesai || (tr.tanggal ? `${tr.tanggal}T00:00:00.000Z` : '');
+        if (tCompare && tCompare > cutoffIso) return false;
+        if (lastCairIso && tCompare && tCompare <= lastCairIso) return false;
+        return true;
+    });
+
+    cetakSlipKlaimDriver(targetUser, userTrips, `Pengajuan ${klaim.tanggal || ''}`, klaim);
+}
+window.cetakSlipDariPengajuanAdmin = cetakSlipDariPengajuanAdmin;
 
 // Handler Cetak Form Klaim Karyawan Langsung dari Layar Admin
 async function cetakFormKlaimDariAdmin(userId, userNamaEncoded = '') {
