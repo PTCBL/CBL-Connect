@@ -1717,23 +1717,27 @@ async function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = n
             <title>Kuitansi Pencairan Insentif - ${meUser.nama} - ${noBukti}</title>
             <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
             <style>
+                @page {
+                    size: A5 landscape;
+                    margin: 4mm;
+                }
                 body {
                     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
                     background: #f1f5f9;
                     margin: 0;
-                    padding: 20px;
+                    padding: 16px;
                     color: #0f172a;
                 }
                 .toolbar {
-                    max-width: 680px;
-                    margin: 0 auto 14px auto;
+                    max-width: 740px;
+                    margin: 0 auto 12px auto;
                     display: flex;
                     gap: 8px;
                     justify-content: flex-end;
                     flex-wrap: wrap;
                 }
                 .btn-tool {
-                    padding: 9px 14px;
+                    padding: 8px 13px;
                     border-radius: 8px;
                     border: none;
                     font-size: 12px;
@@ -1741,42 +1745,44 @@ async function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = n
                     cursor: pointer;
                 }
                 .kuitansi-box {
-                    max-width: 680px;
+                    width: 760px;
+                    max-width: 100%;
+                    box-sizing: border-box;
                     margin: 0 auto;
                     background: #ffffff;
-                    border: 1.5px solid #cbd5e1;
-                    border-radius: 12px;
-                    padding: 22px 24px;
-                    box-shadow: 0 4px 16px rgba(15,23,42,0.06);
+                    border: none;
+                    border-radius: 0;
+                    padding: 6px 8px;
+                    box-shadow: none;
                 }
                 .kop {
                     display: flex;
                     justify-content: space-between;
                     align-items: flex-start;
-                    gap: 12px;
+                    gap: 10px;
                     border-bottom: 2px solid #0f172a;
-                    padding-bottom: 12px;
-                    margin-bottom: 14px;
+                    padding-bottom: 8px;
+                    margin-bottom: 9px;
                 }
                 .info-grid {
                     display: grid;
                     grid-template-columns: 1fr 1fr;
-                    gap: 8px 18px;
-                    font-size: 12px;
-                    margin-bottom: 14px;
+                    gap: 4px 16px;
+                    font-size: 11px;
+                    margin-bottom: 8px;
                     background: #ffffff;
                     border: 1px solid #cbd5e1;
                     border-radius: 6px;
-                    padding: 10px 12px;
+                    padding: 7px 10px;
                 }
                 .ledger-table {
                     width: 100%;
                     border-collapse: collapse;
-                    margin-bottom: 10px;
-                    font-size: 12.5px;
+                    margin-bottom: 7px;
+                    font-size: 11.5px;
                 }
                 .ledger-table td {
-                    padding: 7px 10px;
+                    padding: 4.5px 8px;
                     border-bottom: 1px solid #e2e8f0;
                 }
                 .sig-row {
@@ -1784,19 +1790,19 @@ async function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = n
                     grid-template-columns: 1fr 1fr;
                     gap: 20px;
                     text-align: center;
-                    margin-top: 18px;
-                    font-size: 11.5px;
+                    margin-top: 10px;
+                    font-size: 11px;
                 }
                 .sig-line {
-                    margin-top: 52px;
+                    margin-top: 34px;
                     border-top: 1px solid #334155;
-                    padding-top: 5px;
+                    padding-top: 4px;
                     font-weight: 800;
                 }
                 @media print {
                     body { background: #ffffff; padding: 0; }
-                    .toolbar { display: none !important; }
-                    .kuitansi-box { border: 1px solid #94a3b8; box-shadow: none; max-width: 100%; }
+                    .toolbar, #slip-share-status { display: none !important; }
+                    .kuitansi-box { border: none; box-shadow: none; padding: 0; width: 100%; max-width: 100%; }
                 }
             </style>
         </head>
@@ -1811,8 +1817,10 @@ async function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = n
 
             <div id="printable-area" class="kuitansi-box">
                 <div class="kop">
-                    <div style="display:flex; align-items:center; gap:10px;">
-                        <img src="${logoUrlSlip}" alt="Logo CBL" style="width:44px; height:44px; object-fit:contain;" onerror="this.style.display='none'">
+                    <div style="display:flex; align-items:center; gap:12px;">
+                        <div style="width:116px; height:52px; overflow:hidden; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+                            <img src="${logoUrlSlip}" alt="Logo CBL" style="width:116px; height:116px; display:block;" onerror="this.parentElement.style.display='none'">
+                        </div>
                         <div>
                             <div style="font-size:15px; font-weight:900; letter-spacing:0.3px;">PT CBL — LOGISTIK PAKAN</div>
                             <div style="font-size:12px; font-weight:800; color:#334155; margin-top:1px;">BUKTI PENCAIRAN SALDO INSENTIF KRU</div>
@@ -1863,17 +1871,17 @@ async function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = n
                     </tr>
                 </table>
 
-                <div style="background:#ffffff; border:1px solid #94a3b8; border-radius:6px; padding:7px 10px; font-size:11.5px; color:#0f172a; margin-bottom:12px;">
+                <div style="background:#ffffff; border:1px solid #94a3b8; border-radius:5px; padding:5px 9px; font-size:11px; color:#0f172a; margin-bottom:8px;">
                     <b>Terbilang:</b> <i># ${terbilangStr} #</i>
                 </div>
 
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; background:#ffffff; border:1px solid #cbd5e1; border-radius:6px; padding:9px 12px; margin-bottom:6px;">
-                    <div style="font-size:10.5px; color:#334155; line-height:1.5;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; background:#ffffff; border:1px solid #cbd5e1; border-radius:6px; padding:6px 10px; margin-bottom:4px;">
+                    <div style="font-size:10px; color:#334155; line-height:1.4;">
                         <div style="font-weight:800; color:#0f172a;">Verifikasi Digital &amp; Rincian Mutasi</div>
                         <div>Scan QR di samping untuk melihat buku mutasi saldo berjalan &amp; rincian pembagian per rit di sistem.</div>
-                        <div style="font-size:9.5px; color:#64748b; margin-top:2px;">Dicetak: ${tglCetak}</div>
+                        <div style="font-size:9px; color:#64748b; margin-top:1px;">Dicetak: ${tglCetak}</div>
                     </div>
-                    <img src="${qrImgUrl}" alt="QR Audit" style="width:76px; height:76px; border:1px solid #cbd5e1; border-radius:4px; background:#fff; flex-shrink:0;">
+                    <img src="${qrImgUrl}" alt="QR Audit" style="width:56px; height:56px; border:1px solid #cbd5e1; border-radius:4px; background:#fff; flex-shrink:0;">
                 </div>
 
                 <div class="sig-row">
@@ -1940,7 +1948,7 @@ async function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = n
                     salinTeksKeClipboard(pesanWA);
 
                     var opt = {
-                        margin: [0.35, 0.35, 0.35, 0.35],
+                        margin: [0.15, 0.18, 0.15, 0.18],
                         filename: "${namaFilePdf}",
                         image: { type: "jpeg", quality: 0.98 },
                         html2canvas: { scale: 2, useCORS: true, scrollY: 0 },
@@ -1995,7 +2003,7 @@ async function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = n
                     btn.disabled = true;
                     try {
                         await html2pdf().set({
-                            margin: [0.35, 0.35, 0.35, 0.35],
+                            margin: [0.15, 0.18, 0.15, 0.18],
                             filename: "${namaFilePdf}",
                             image: { type: "jpeg", quality: 0.98 },
                             html2canvas: { scale: 2, useCORS: true, scrollY: 0 },
