@@ -1562,6 +1562,32 @@ function switchDriverArmadaSubTab(subtab) {
 
 
 // Cetak Slip Klaim Upah Supir / Kernek (Kartu Piutang & Pengajuan Kasir)
+function parseKlaimKruRecord(r) {
+    if (!r) return null;
+    let m = (typeof parseManifestSafe === 'function' ? parseManifestSafe(r)[0] : (Array.isArray(r.manifest_items) ? r.manifest_items[0] : null)) || {};
+    let uid = Number(m.user_id || r.sopir_user_id || 0);
+    let nom = Math.round(Number(m.nominal) || 0);
+    if (uid <= 0 || nom <= 0) return null;
+    return {
+        id: r.id,
+        user_id: uid,
+        nama_kru: m.nama_kru || 'Kru',
+        role_kru: m.role_kru || 'kru',
+        jenis_klaim: m.jenis_klaim || 'INSENTIF_MUAT',
+        nominal: nom,
+        total_kg: Number(m.total_kg) || 0,
+        status: m.status || r.status_klaim || 'MENUNGGU',
+        tanggal: r.tanggal || (m.tanggal_pengajuan ? String(m.tanggal_pengajuan).slice(0, 10) : ''),
+        created_at: m.tanggal_pengajuan || r.created_at || '',
+        disetujui_pada: m.tanggal_cair || m.tanggal_pengajuan || r.created_at || '',
+        catatan: m.catatan || r.catatan || '',
+        disetujui_oleh: m.disetujui_oleh || '',
+        alasan_tolak: m.alasan_tolak || '',
+        snapshot_slip: m.snapshot_slip || null
+    };
+}
+window.parseKlaimKruRecord = parseKlaimKruRecord;
+
 function terbilangRupiahSlipCBL(angka) {
     let n = Math.floor(Math.abs(Number(angka) || 0));
     if (n === 0) return "Nol Rupiah";
