@@ -843,6 +843,12 @@
                         }
                         return;
                     }
+                    // Senyapkan toast & suara untuk update armada berangkat/selesai agar tidak berisik di semua device
+                    if (payloadData.tipe === 'TRIP_UPDATE') {
+                        if (typeof window.loadLiveArmadaTrackerLaporan === 'function') window.loadLiveArmadaTrackerLaporan(true);
+                        if (typeof window.refreshAntreanDriver === 'function') window.refreshAntreanDriver(true);
+                        return;
+                    }
 
                     // =========================================
                     // BIKIN POP-UP MENGAMBANG (TOAST NOTIFICATION)
@@ -3669,3 +3675,229 @@
                     };
                     reader.readAsText(file);
                 }
+
+// ============================================================================
+// AUTO-SUM DRAG-SELECT ALA GOOGLE SHEETS UNTUK SEMUA TABEL (JURNAL, PIUTANG, DLL)
+// ============================================================================
+(function initUniversalTableAutoSumCBL() {
+    if (window._cblAutoSumInited) return;
+    window._cblAutoSumInited = true;
+
+    let styleEl = document.createElement('style');
+    styleEl.textContent = `
+        td.cbl-sum-selected, th.cbl-sum-selected {
+            background-color: #dbeafe !important;
+            outline: 1.5px solid #2563eb !important;
+            outline-offset: -1.5px;
+        }
+        #cbl-autosum-bar {
+            position: fixed;
+            right: 14px;
+            bottom: 74px;
+            z-index: 99998;
+            background: #dcfce7;
+            border: 1.5px solid #16a34a;
+            color: #14532d;
+            border-radius: 12px;
+            padding: 8px 12px;
+            box-shadow: 0 8px 24px rgba(15,23,42,0.18);
+            display: none;
+            align-items: center;
+            gap: 10px;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            font-size: 12px;
+            max-width: calc(100vw - 28px);
+            flex-wrap: wrap;
+        }
+    `;
+    document.head.appendChild(styleEl);
+
+    let bar = document.createElement('div');
+    bar.id = 'cbl-autosum-bar';
+    bar.innerHTML = `
+        <div style="display:flex; flex-direction:column; gap:1px;">
+            <div id="cbl-autosum-total" style="font-size:13.5px; font-weight:900; color:#15803d;">Jumlah: Rp 0</div>
+            <div id="cbl-autosum-meta" style="font-size:10px; font-weight:700; color:#166534;">0 sel · Rata-rata: 0</div>
+        </div>
+        <div style="display:flex; align-items:center; gap:5px;">
+            <button type="button" id="cbl-autosum-copy" style="background:#16a34a; color:#ffffff; border:none; border-radius:7px; padding:5px 9px; font-size:11px; font-weight:800; cursor:pointer;">Copy</button>
+            <button type="button" id="cbl-autosum-clear" style="background:#ffffff; color:#166534; border:1px solid #86efac; border-radius:7px; padding:5px 8px; font-size:11px; font-weight:800; cursor:pointer;">✕</button>
+        </div>
+    `;
+    document.addEventListener('DOMContentLoaded', () => {
+        if (!document.getElementById('cbl-autosum-bar')) document.body.appendChild(bar);
+    });
+    if (document.body) document.body.appendChild(bar);
+
+    let selectedCells = new Set();
+    let isDragging = false;
+    let dragTable = null;
+    let startCell = null;
+    let lastRawTotal = 0;
+
+    function parseCellNumericCBL(td) {
+        if (!td) return null;
+        let raw = (td.innerText || td.textContent || '').trim();
+        if (!raw || raw === '-' || raw === '—') return null;
+        if (/^\d{1,4}[\/\-]\d{1,2}([\/\-]\d{2,4})?$/.test(raw)) return null;
+        if (/^\d{1,2}:\d{2}/.test(raw)) return null;
+        let isRp = /rp/i.test(raw);
+        let isKg = /\bkg\b/i.test(raw);
+        let isNeg = raw.startsWith('-') || (raw.startsWith('(') && raw.endsWith(')')) || /-\s*rp/i.test(raw);
+        let cleaned = raw.replace(/rp/ig, '').replace(/kg|sak|rit|km|org/ig, '').replace(/[()+\s]/g, '');
+        let m = cleaned.match(/-?\d[\d.,]*/);
+        if (!m) return null;
+        let numStr = m[0].replace(/^-/, '');
+        if (numStr.includes('.') && numStr.includes(',')) {
+            numStr = numStr.replace(/\./g, '').replace(',', '.');
+        } else if (numStr.includes('.')) {
+            let parts = numStr.split('.');
+            if (parts.every((p, idx) => idx === 0 ? p.length <= 3 : p.length === 3)) {
+                numStr = numStr.replace(/\./g, '');
+            }
+        } else if (numStr.includes(',')) {
+            numStr = numStr.replace(',', '.');
+        }
+        let val = parseFloat(numStr);
+        if (isNaN(val)) return null;
+        if (isNeg && val > 0) val = -val;
+        return { val, isRp, isKg };
+    }
+
+    function clearSelection() {
+        selectedCells.forEach(td => td.classList.remove('cbl-sum-selected'));
+        selectedCells.clear();
+        bar.style.display = 'none';
+    }
+
+    function updateSumBar() {
+        if (selectedCells.size === 0) {
+            bar.style.display = 'none';
+            return;
+        }
+        let sum = 0;
+        let numCount = 0;
+        let rpCount = 0;
+        let kgCount = 0;
+        selectedCells.forEach(td => {
+            let parsed = parseCellNumericCBL(td);
+            if (parsed !== null) {
+                sum += parsed.val;
+                numCount++;
+                if (parsed.isRp) rpCount++;
+                if (parsed.isKg) kgCount++;
+            }
+        });
+        if (numCount === 0) {
+            bar.style.display = 'none';
+            return;
+        }
+        lastRawTotal = Math.round(sum * 100) / 100;
+        let avg = numCount > 0 ? (sum / numCount) : 0;
+        let nf = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
+        let prefix = rpCount >= Math.ceil(numCount / 2) ? 'Rp ' : '';
+        let suffix = (!prefix && kgCount >= Math.ceil(numCount / 2)) ? ' Kg' : '';
+        let fmt = (v) => (v < 0 ? `-${prefix}${nf.format(Math.abs(v))}${suffix}` : `${prefix}${nf.format(v)}${suffix}`);
+
+        document.getElementById('cbl-autosum-total').innerText = `Jumlah: ${fmt(lastRawTotal)}`;
+        document.getElementById('cbl-autosum-meta').innerText = `${numCount} sel angka · Rata-rata: ${fmt(Math.round(avg * 10) / 10)}`;
+        bar.style.display = 'flex';
+    }
+
+    function getCellPos(td) {
+        let tr = td.closest('tr');
+        let table = td.closest('table');
+        if (!tr || !table) return null;
+        let rows = Array.from(table.querySelectorAll('tr'));
+        let rIdx = rows.indexOf(tr);
+        let cIdx = Array.from(tr.children).indexOf(td);
+        return { table, rIdx, cIdx, rows };
+    }
+
+    function selectRectRange(tdA, tdB, additive) {
+        let pA = getCellPos(tdA);
+        let pB = getCellPos(tdB);
+        if (!pA || !pB || pA.table !== pB.table) return;
+        if (!additive) {
+            selectedCells.forEach(td => td.classList.remove('cbl-sum-selected'));
+            selectedCells.clear();
+        }
+        let rMin = Math.min(pA.rIdx, pB.rIdx), rMax = Math.max(pA.rIdx, pB.rIdx);
+        let cMin = Math.min(pA.cIdx, pB.cIdx), cMax = Math.max(pA.cIdx, pB.cIdx);
+        for (let r = rMin; r <= rMax; r++) {
+            let row = pA.rows[r];
+            if (!row) continue;
+            for (let c = cMin; c <= cMax; c++) {
+                let cell = row.children[c];
+                if (cell && cell.tagName === 'TD') {
+                    cell.classList.add('cbl-sum-selected');
+                    selectedCells.add(cell);
+                }
+            }
+        }
+        updateSumBar();
+    }
+
+    document.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        if (e.target.closest('#cbl-autosum-bar')) return;
+        let td = e.target.closest('table td');
+        if (!td || e.target.closest('button, a, input, select, textarea, label')) {
+            if (!e.ctrlKey && !e.metaKey && !e.shiftKey && selectedCells.size > 0) clearSelection();
+            return;
+        }
+        if (e.shiftKey && startCell && startCell.closest('table') === td.closest('table')) {
+            e.preventDefault();
+            selectRectRange(startCell, td, false);
+            return;
+        }
+        if (e.ctrlKey || e.metaKey) {
+            e.preventDefault();
+            if (selectedCells.has(td)) {
+                td.classList.remove('cbl-sum-selected');
+                selectedCells.delete(td);
+            } else {
+                td.classList.add('cbl-sum-selected');
+                selectedCells.add(td);
+                startCell = td;
+            }
+            updateSumBar();
+            return;
+        }
+        isDragging = true;
+        startCell = td;
+        dragTable = td.closest('table');
+    });
+
+    document.addEventListener('mouseover', (e) => {
+        if (!isDragging || !startCell) return;
+        let td = e.target.closest('table td');
+        if (!td || td.closest('table') !== dragTable) return;
+        if (td !== startCell || selectedCells.size > 0) {
+            window.getSelection()?.removeAllRanges();
+            selectRectRange(startCell, td, false);
+        }
+    });
+
+    document.addEventListener('mouseup', () => {
+        isDragging = false;
+        dragTable = null;
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && selectedCells.size > 0) clearSelection();
+    });
+
+    bar.querySelector('#cbl-autosum-clear')?.addEventListener('click', clearSelection);
+    bar.querySelector('#cbl-autosum-copy')?.addEventListener('click', () => {
+        let txt = String(lastRawTotal);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(txt).catch(() => {});
+        }
+        let btnC = document.getElementById('cbl-autosum-copy');
+        if (btnC) {
+            btnC.innerText = 'Tersalin!';
+            setTimeout(() => { btnC.innerText = 'Copy'; }, 1200);
+        }
+    });
+})();

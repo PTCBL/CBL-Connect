@@ -324,6 +324,11 @@ async function loadDompetDriver(filterMode = currentDompetFilter) {
                                 ${k.status === 'CAIR' ? '-' : ''}Rp ${nf.format(k.nominal)}
                             </div>
                             <div>${formatSaldoChip(ev.saldoAfter)}</div>
+                            ${k.bukti_url && k.bukti_url !== '-' ? `
+                                <a href="${k.bukti_url}" target="_blank" style="display:inline-flex; align-items:center; gap:2px; margin-top:4px; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:5px; text-decoration:none;">
+                                    <span class="material-symbols-outlined" style="font-size:11px;">receipt</span> Lihat Bukti
+                                </a>
+                            ` : ''}
                             ${k.status === 'MENUNGGU' ? `
                                 <button type="button" onclick="batalkanKlaimPencairanKru(${k.id})" style="margin-top:4px; background:#ffffff; color:#dc2626; border:1px solid #fecaca; font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:5px; cursor:pointer;">Batalkan</button>
                             ` : ''}
@@ -860,16 +865,18 @@ async function batalkanKlaimPencairanKru(klaimId) {
     }
 }
 
-async function catatPencairanKruKeCashflow(namaKru, nominal, catatan, tanggal) {
+async function catatPencairanKruKeCashflow(namaKru, nominal, catatan, tanggal, buktiUrl = '-', metode = 'Cash') {
     try {
         let ket = `Pencairan Tabungan Sharing Pakan - ${namaKru}${catatan ? ` (${catatan})` : ''}`;
         let payload = {
             tanggal: tanggal || new Date().toISOString().split('T')[0],
             jenis: 'Keluar',
             kategori: 'Insentif / Sharing Kru',
+            relasi: namaKru,
             keterangan: ket,
             nominal: Math.round(Number(nominal) || 0),
-            metode: 'Cash',
+            metode: metode || 'Cash',
+            bukti_url: buktiUrl || '-',
             cabang: 'PM',
             petugas: activeUser || 'Admin'
         };
@@ -946,13 +953,15 @@ function toggleKategoriOperasionalForm() {
     let kat = document.getElementById('bbm-input-kategori')?.value || 'BBM / Solar';
     let colLiter = document.getElementById('bbm-col-liter');
     let rowDetail = document.getElementById('bbm-row-detail');
+    let presetsBox = document.getElementById('bbm-servis-presets-box');
     let labelNominal = document.getElementById('bbm-label-nominal');
+    let labelKm = document.getElementById('bbm-label-km');
     let iconEl = document.getElementById('bbm-kategori-icon');
 
     let iconMap = {
         'BBM / Solar': { icon: 'local_gas_station', color: '#2563eb' },
         'Ban / Isi Angin': { icon: 'tire_repair', color: '#dc2626' },
-        'Servis / Ganti Oli': { icon: 'build', color: '#0284c7' },
+        'Servis / Ganti Oli': { icon: 'build', color: '#15803d' },
         'Cuci Mobil': { icon: 'local_car_wash', color: '#0891b2' },
         'Operasional Lainnya': { icon: 'handyman', color: '#7c3aed' }
     };
@@ -965,13 +974,36 @@ function toggleKategoriOperasionalForm() {
     if (kat === 'BBM / Solar') {
         if (colLiter) colLiter.style.display = 'block';
         if (rowDetail) rowDetail.style.display = 'none';
+        if (presetsBox) presetsBox.style.display = 'none';
         if (labelNominal) labelNominal.innerHTML = `Nominal Biaya Bensin (Rp) <span style="color:#dc2626;">*Wajib</span>:`;
+        if (labelKm) labelKm.innerHTML = `KM Spido (Opsional):`;
     } else {
         if (colLiter) colLiter.style.display = 'none';
         if (rowDetail) rowDetail.style.display = 'block';
+        if (presetsBox) presetsBox.style.display = (kat === 'Servis / Ganti Oli') ? 'block' : 'none';
         if (labelNominal) labelNominal.innerHTML = `Biaya / Ongkos (Rp) <span style="color:#dc2626;">*Wajib</span>:`;
+        if (labelKm) {
+            labelKm.innerHTML = (kat === 'Servis / Ganti Oli')
+                ? `KM Spido Saat Servis <span style="color:#15803d; font-weight:800;">(Penting utk Oli)</span>:`
+                : `KM Spido (Opsional):`;
+        }
     }
 }
+
+function togglePresetServisChipCBL(label) {
+    let inp = document.getElementById('bbm-input-detail');
+    if (!inp || !label) return;
+    let parts = String(inp.value || '').split(',').map(s => s.trim()).filter(Boolean);
+    let idx = parts.findIndex(p => p.toLowerCase() === label.toLowerCase());
+    if (idx >= 0) {
+        parts.splice(idx, 1);
+    } else {
+        parts.push(label);
+    }
+    inp.value = parts.join(', ');
+    inp.focus();
+}
+window.togglePresetServisChipCBL = togglePresetServisChipCBL;
 
 function tutupModalCatatBBM() {
     document.getElementById('modal-catat-bbm-driver')?.classList.add('hidden');
@@ -1100,6 +1132,7 @@ async function simpanBeliBBMDriver(e) {
             broadcastRealtimeUpdate(payloadCF);
         }
 
+        window._armadaOilHistoryCache = null;
         tutupModalCatatBBM();
         alert(`✅ Berhasil! Laporan ${kategori} Rp ${new Intl.NumberFormat('id-ID').format(nominal)} untuk armada ${armada} telah tercatat di Laporan Uang Keluar & otomatis masuk ke Dompet Rembes.`);
 
@@ -1113,13 +1146,32 @@ async function simpanBeliBBMDriver(e) {
     }
 }
 
-// Beralih Tab di Layar Driver (Order Kirim vs Log Armada vs Dompet)
+// Helper animasi geser tab (kanan/kiri/fade) agar terasa halus ala aplikasi native
+function _applyDriverTabSlideAnim(viewEl, direction) {
+    if (!viewEl) return;
+    viewEl.classList.remove('cbl-slide-in-right', 'cbl-slide-in-left', 'cbl-fade-up');
+    void viewEl.offsetWidth;
+    let cls = direction === 'right' ? 'cbl-slide-in-right' : (direction === 'left' ? 'cbl-slide-in-left' : 'cbl-fade-up');
+    viewEl.classList.add(cls);
+}
+
+// Beralih Tab di Layar Driver (Order Kirim vs Riwayat vs Log Armada vs Dompet)
 function pindahDriverTab(tab) {
     let meUser = (window.tripState.cachedUsers || []).find(u => u.nama === activeUser);
     let myRole = (meUser?.role || (typeof currentRole !== 'undefined' ? currentRole : '') || 'sopir').toLowerCase();
     if (tab === 'armada' && myRole.includes('kernek')) {
         tab = 'order'; // Role kernek tidak memiliki akses log armada
     }
+
+    const tabOrder = ['order', 'riwayat', 'armada', 'dompet'];
+    let newIdx = tabOrder.indexOf(tab);
+    let prevIdx = typeof window._lastDriverTabIndex === 'number' ? window._lastDriverTabIndex : -1;
+    let slideDir = 'fade';
+    if (prevIdx !== -1 && newIdx !== -1 && prevIdx !== newIdx) {
+        slideDir = newIdx > prevIdx ? 'right' : 'left';
+        try { if (navigator.vibrate) navigator.vibrate(8); } catch (e) { }
+    }
+    window._lastDriverTabIndex = newIdx;
 
     document.querySelectorAll('#driver-nav .driver-nav-btn, #driver-nav .nav-item').forEach(n => {
         n.classList.remove('active');
@@ -1141,16 +1193,28 @@ function pindahDriverTab(tab) {
     if (viewArmada) viewArmada.classList.add('hidden');
 
     if (tab === 'order') {
-        if (viewOrder) viewOrder.classList.remove('hidden');
+        if (viewOrder) {
+            viewOrder.classList.remove('hidden');
+            _applyDriverTabSlideAnim(viewOrder, slideDir);
+        }
         refreshAntreanDriver();
     } else if (tab === 'riwayat') {
-        if (viewRiwayat) viewRiwayat.classList.remove('hidden');
+        if (viewRiwayat) {
+            viewRiwayat.classList.remove('hidden');
+            _applyDriverTabSlideAnim(viewRiwayat, slideDir);
+        }
         if (typeof loadRiwayatTransparansiKru === 'function') loadRiwayatTransparansiKru();
     } else if (tab === 'armada') {
-        if (viewArmada) viewArmada.classList.remove('hidden');
+        if (viewArmada) {
+            viewArmada.classList.remove('hidden');
+            _applyDriverTabSlideAnim(viewArmada, slideDir);
+        }
         loadArmadaDriver();
     } else {
-        if (viewDompet) viewDompet.classList.remove('hidden');
+        if (viewDompet) {
+            viewDompet.classList.remove('hidden');
+            _applyDriverTabSlideAnim(viewDompet, slideDir);
+        }
         let elTotalUpah = document.getElementById('dompet-total-upah');
         if (elTotalUpah) elTotalUpah.innerText = 'Rp 0';
         loadDompetDriver();
@@ -1245,7 +1309,23 @@ async function loadArmadaDriver() {
             headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
         }).then(r => r.json());
 
-        let [rawCF, rawTrips] = await Promise.all([p1, p2]);
+        let p3 = fetch(`${SUPA_URL}/rest/v1/dompet_rembes?status_reimburse=neq.BELUM&select=cashflow_id,tanggal,nominal,relasi,kategori,keterangan,status_reimburse&order=tanggal.desc&limit=1000`, {
+            headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+        }).then(r => r.ok ? r.json() : []).catch(() => []);
+
+        let [rawCF, rawTrips, remDone] = await Promise.all([
+            p1,
+            p2,
+            p3,
+            typeof fetchArmadaOilServiceHistoryCBL === 'function' ? fetchArmadaOilServiceHistoryCBL() : Promise.resolve([])
+        ]);
+        if (Array.isArray(remDone)) {
+            if (typeof setReimbursedDompetCacheCBL === 'function') {
+                setReimbursedDompetCacheCBL(remDone);
+            } else {
+                window._reimbursedCashflowIds = new Set(remDone.map(x => Number(x.cashflow_id)).filter(n => n > 0));
+            }
+        }
 
         // Filter expenses khusus armada ini (gunakan helper agar Uang Jalan Solar Truk tidak nyasar ke pickup)
         let myExpenses = (Array.isArray(rawCF) ? rawCF : []).filter(item => {
@@ -1276,6 +1356,15 @@ async function loadArmadaDriver() {
         if (odoEl) odoEl.innerText = lastOdo;
         if (biayaEl) biayaEl.innerText = `Rp ${nf.format(totalBiaya)}`;
         if (ritEl) ritEl.innerText = `${myTrips.length} Rit`;
+
+        let oilReminderEl = document.getElementById('driver-armada-oil-reminder-box');
+        if (oilReminderEl && typeof computeArmadaOilServiceStatusCBL === 'function' && typeof renderArmadaOilReminderCardHtmlCBL === 'function') {
+            let oilStatus = computeArmadaOilServiceStatusCBL(targetArmada, myExpenses);
+            if (lastOdo === '- KM' && oilStatus.latestKm > 0 && odoEl) {
+                odoEl.innerText = `${nf.format(oilStatus.latestKm)} KM`;
+            }
+            oilReminderEl.innerHTML = renderArmadaOilReminderCardHtmlCBL(targetArmada, oilStatus, { compact: false });
+        }
 
         // Render List Catatan Servis & BBM
         window._driverArmadaExpensesMap = {};
@@ -1583,6 +1672,7 @@ function parseKlaimKruRecord(r) {
         catatan: m.catatan || r.catatan || '',
         disetujui_oleh: m.disetujui_oleh || '',
         alasan_tolak: m.alasan_tolak || '',
+        bukti_url: m.bukti_url || '',
         snapshot_slip: m.snapshot_slip || null
     };
 }
@@ -2215,6 +2305,7 @@ async function bukaModalAuditKlaimPublik(kruNama, periodeLabel, claimIdParam = n
                         </div>
                         <div style="font-size:11px; color:#64748b; margin-bottom:10px;">
                             Tanggal: <b>${targetClaim.tanggal || '-'}</b>${targetClaim.disetujui_oleh ? ` · ACC: <b>${targetClaim.disetujui_oleh}</b>` : ''}${targetClaim.catatan ? ` · ${targetClaim.catatan}` : ''}
+                            ${targetClaim.bukti_url && targetClaim.bukti_url !== '-' ? ` · <a href="${targetClaim.bukti_url}" target="_blank" style="color:#1d4ed8; font-weight:800; text-decoration:underline;">Lihat Bukti TF / Kuitansi</a>` : ''}
                         </div>
                         <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; text-align:center;">
                             <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px 6px;">
@@ -2273,6 +2364,7 @@ async function bukaModalAuditKlaimPublik(kruNama, periodeLabel, claimIdParam = n
                         <div style="text-align:right; flex-shrink:0;">
                             <div style="font-size:14px; font-weight:900; color:${k.status === 'CAIR' ? '#b91c1c' : '#b45309'};">${k.status === 'CAIR' ? '-' : ''}Rp ${nf.format(k.nominal || 0)}</div>
                             <div style="font-size:10px; font-weight:800; color:#334155; margin-top:2px;">Saldo: ${saldoStr}</div>
+                            ${k.bukti_url && k.bukti_url !== '-' ? `<a href="${k.bukti_url}" target="_blank" style="display:inline-block; margin-top:3px; font-size:10px; font-weight:800; color:#1d4ed8; text-decoration:underline;">Lihat Bukti</a>` : ''}
                         </div>
                     </div>
                 `;
@@ -3366,14 +3458,38 @@ function renderAdminAuditTableRows() {
             ? `<div style="margin-top:2px;"><span style="background:#fff7ed; color:#c2410c; border:1px solid #fdba74; font-size:9px; font-weight:800; padding:1px 5px; border-radius:4px; display:inline-block;" title="Selisih waktu berangkat dan selesai kurang dari 3 menit — cek titik GPS di Maps">Anomali (&lt;3 mnt)</span></div>`
             : '';
         let safeRelEnc = encodeURIComponent(firstRel);
-        let gpsBadge = (meta.isMutasi || meta.isBongkarMasuk || isMandiriAudit)
+        let isNonGpsRow = (meta.isMutasi || meta.isBongkarMasuk || isMandiriAudit);
+        let hasMapCoords = (!isNonGpsRow && mapLat && mapLng);
+        let gpsRegInfo = (hasMapCoords && typeof getGpsVerifiedInfoCBL === 'function') ? getGpsVerifiedInfoCBL(firstRel) : null;
+        let isGpsVerified = !!(gpsRegInfo && gpsRegInfo.verified);
+
+        let greenMapIconBesideStatus = hasMapCoords
+            ? `<button type="button" onclick="bukaModalStatusGpsKonsumenAdmin('${safeRelEnc}', ${tr.id})"
+                title="${isGpsVerified ? 'Titik GPS Terverifikasi Admin — Klik untuk lihat alamat lengkap & detail' : 'Titik GPS Tersedia — Klik untuk verifikasi & lihat alamat lengkap'}"
+                style="background:${isGpsVerified ? '#15803d' : '#dcfce7'}; color:${isGpsVerified ? '#ffffff' : '#15803d'}; border:1px solid ${isGpsVerified ? '#166534' : '#86efac'}; width:22px; height:22px; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; padding:0; flex-shrink:0;">
+                <span class="material-symbols-outlined" style="font-size:14px;">${isGpsVerified ? 'verified' : 'location_on'}</span>
+               </button>`
+            : '';
+
+        let stRowHtml = `<div style="display:inline-flex; align-items:center; justify-content:center; gap:4px; flex-wrap:nowrap;">${stBadge}${greenMapIconBesideStatus}</div>`;
+
+        let gpsBadge = isNonGpsRow
             ? ''
-            : (((mapLat && mapLng)
-                ? `<div style="margin-top:2px; display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; justify-content:center;">
-                    <a href="https://www.google.com/maps?q=${mapLat},${mapLng}" target="_blank" title="Cek titik koordinat (${mapLat.toFixed(5)}, ${mapLng.toFixed(5)}) di Google Maps" style="font-size:9.5px; color:#15803d; font-weight:700; display:inline-flex; align-items:center; gap:2px; text-decoration:underline; cursor:pointer;"><span class="material-symbols-outlined" style="font-size:11px;">location_on</span>GPS Ada (Cek)</a>
-                    <button type="button" onclick="resetTitikGpsKonsumenAdmin('${safeRelEnc}', ${tr.id})" title="Reset & hapus titik GPS konsumen dan trip ini" style="background:#fef2f2; color:#dc2626; border:1px solid #fecaca; border-radius:4px; padding:1px 3px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;"><span class="material-symbols-outlined" style="font-size:11px;">wrong_location</span></button>
-                   </div>`
+            : ((hasMapCoords
+                ? (isGpsVerified
+                    ? `<div style="font-size:9px; color:#15803d; font-weight:700; margin-top:2px;">Terverifikasi${gpsRegInfo?.jarakKm ? ` · ${gpsRegInfo.jarakKm} km` : ''}</div>`
+                    : '')
                 : `<div style="font-size:9.5px; color:#d97706; font-weight:700; margin-top:2px; display:inline-flex; align-items:center; gap:2px;"><span class="material-symbols-outlined" style="font-size:11px;">location_off</span>Belum GPS</div>`) + daruratBadge + anomaliBadge);
+
+        let gpsActionBtns = hasMapCoords
+            ? `
+                <button type="button" onclick="bukaModalStatusGpsKonsumenAdmin('${safeRelEnc}', ${tr.id})"
+                    title="Kelola & Detail Titik GPS (Alamat Lengkap, Kode Pos, Jarak, Verifikasi & Reset)"
+                    style="background:${isGpsVerified ? '#f0fdf4' : '#f8fafc'}; color:${isGpsVerified ? '#15803d' : '#334155'}; border:1px solid ${isGpsVerified ? '#86efac' : '#cbd5e1'}; width:28px; height:28px; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;">
+                    <span class="material-symbols-outlined" style="font-size:15px;">edit_location_alt</span>
+                </button>
+            `
+            : '';
 
         let overrideBtn = (st !== 'SELESAI')
             ? `<button type="button" onclick="overrideSelesaiTripAdmin(${tr.id})" title="Selesaikan paksa jika GPS/sinyal bermasalah" style="background:#16a34a; color:#fff; border:none; width:28px; height:28px; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;"><span class="material-symbols-outlined" style="font-size:15px;">check_circle</span></button>`
@@ -3393,13 +3509,14 @@ function renderAdminAuditTableRows() {
                     ${meta.isBongkarMasuk ? '<span style="color:#0f766e;">Langsung Cair</span>' : (meta.isMutasi ? '<span style="color:#7e22ce;">Rp 0 (Mutasi)</span>' : `<span style="color:#0f172a;">Rp ${nf.format(poolRp)}</span><div style="font-size:9.5px; color:#64748b; font-weight:600;">@${tarif}/kg${kruIds.length > 0 ? ` ÷${kruIds.length}` : ''}</div>`)}
                 </td>
                 <td style="padding:8px;">${kruNames}${penentuHtml}</td>
-                <td style="padding:8px; text-align:center;">${stBadge}${gpsBadge}</td>
+                <td style="padding:8px; text-align:center;">${stRowHtml}${gpsBadge}</td>
                 <td style="padding:8px; text-align:left; white-space:nowrap;">
                     <div style="display:inline-flex; align-items:center; justify-content:flex-start; gap:4px;">
                         <button type="button" onclick="bukaEditKruAdmin(${tr.id})" title="Edit Kru Terlibat"
                             style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; width:28px; height:28px; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;">
                             <span class="material-symbols-outlined" style="font-size:15px;">edit</span>
                         </button>
+                        ${gpsActionBtns}
                         <button type="button" onclick="hapusTripDariAuditAdmin(${tr.id})" title="Hapus baris trip ini"
                             style="background:#fef2f2; color:#dc2626; border:1px solid #fecaca; width:28px; height:28px; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;">
                             <span class="material-symbols-outlined" style="font-size:15px;">delete</span>

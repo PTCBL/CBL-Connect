@@ -1156,6 +1156,33 @@
                     let inputTglField = document.getElementById('tanggal').value;
                     let finalTglFix = inputTglField ? inputTglField : new Date().toISOString().split('T')[0];
 
+                    // Hitung & validasi anti-dobel OPR Ekspedisi Truk Kantor (D 8749 UA: SJM 600rb/rit, KF 100/kg)
+                    let oprEkspedisiPayload = null;
+                    let chkOprEksp = document.getElementById('includeOprEkspedisi');
+                    if (statusPilihan === 'Masuk' && chkOprEksp && chkOprEksp.checked && typeof hitungOprEkspedisiTrukAktif === 'function') {
+                        let oprInfo = hitungOprEkspedisiTrukAktif();
+                        if (oprInfo && oprInfo.eligible && oprInfo.nominal > 0) {
+                            let allowOpr = true;
+                            if (oprInfo.isSjm && navigator.onLine) {
+                                try {
+                                    let resCekOpr = await fetch(`${SUPA_URL}/rest/v1/cashflow?tanggal=eq.${encodeURIComponent(finalTglFix)}&kategori=eq.${encodeURIComponent('OPR Ekspedisi')}&relasi=ilike.*8749*&select=id,nominal,keterangan`, {
+                                        headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+                                    });
+                                    let existingOpr = resCekOpr.ok ? await resCekOpr.json().catch(() => []) : [];
+                                    let hasSjmToday = (Array.isArray(existingOpr) ? existingOpr : []).some(r => String(r.keterangan || '').toLowerCase().includes('sjm'));
+                                    if (hasSjmToday) {
+                                        allowOpr = confirm(
+                                            `⚠️ Sudah ada catatan OPR Ekspedisi SJM (Rp 600.000) pada ${finalTglFix} untuk Truk D 8749 UA.\n\nApakah ini Rit ke-2 di hari yang sama?\n• OK = Ya, Rit ke-2 (catat lagi Rp 600.000)\n• Batal = 1 Rit yang sama (lewati OPR Ekspedisi agar tidak dobel)`
+                                        );
+                                    }
+                                } catch (eCekOpr) { }
+                            }
+                            if (allowOpr) {
+                                oprEkspedisiPayload = { nominal: oprInfo.nominal, keterangan: oprInfo.keterangan, isSjm: oprInfo.isSjm };
+                            }
+                        }
+                    }
+
                     let payload = {
                         device_id: window.myDeviceId,
                         petugas: activeUser,
@@ -1178,6 +1205,7 @@
                         fileFotoTruk: (statusPilihan === 'Masuk' && !isKandang && fileBase64_Truk) ? { base64: fileBase64_Truk, mime: fileMime_Truk } : null,
                         isPending: true,
                         uangBongkar: document.getElementById('uangBongkar') ? document.getElementById('uangBongkar').checked : false,
+                        oprEkspedisi: oprEkspedisiPayload,
                         kru_bongkar_ids: (statusPilihan === 'Masuk' && window._selectedKruBongkarIds) ? Array.from(window._selectedKruBongkarIds) : [],
                         orang_luar_bongkar: orangLuarBongkarVal,
                         kru_muat_keluar_ids: (statusPilihan === 'Keluar' && !isKandang && window._selectedKruMuatKeluarIds) ? Array.from(window._selectedKruMuatKeluarIds) : [],

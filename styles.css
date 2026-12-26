@@ -1,10 +1,12 @@
 /* === Extracted from index.html L29-L1842 === */
         body {
-            font-family: 'Poppins', sans-serif;
-            background-color: #FFFFF0;
+            font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background-color: #f8faf6;
             margin: 0;
             padding-bottom: 80px;
-            color: #333;
+            color: #1e293b;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
         }
 
         .container {
@@ -14,7 +16,7 @@
             min-height: 100vh;
             padding: 15px;
             box-sizing: border-box;
-            box-shadow: 0 0 15px rgba(138, 166, 36, 0.08);
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.04);
         }
 
         h2 {
@@ -56,11 +58,12 @@
         textarea {
             width: 100%;
             padding: 10px;
-            border: 1px solid #DBE4C9;
-            border-radius: 8px;
+            border: 1px solid #d9e2cf;
+            border-radius: 10px;
             box-sizing: border-box;
-            font-family: 'Poppins', sans-serif;
-            background-color: #fafafa;
+            font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background-color: #f9fafb;
+            transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
         }
 
         input:focus,
@@ -69,6 +72,7 @@
             outline: none;
             border-color: #8AA624;
             background-color: white;
+            box-shadow: 0 0 0 3px rgba(138, 166, 36, 0.15);
         }
 
         #login-screen {
@@ -328,14 +332,16 @@
             bottom: 0 !important;
             left: 0 !important;
             right: 0 !important;
-            background: white !important;
-            box-shadow: 0 -2px 15px rgba(0, 0, 0, 0.05) !important;
+            background: rgba(255, 255, 255, 0.92) !important;
+            backdrop-filter: blur(14px) !important;
+            -webkit-backdrop-filter: blur(14px) !important;
+            box-shadow: 0 -1px 0 rgba(15, 23, 42, 0.06), 0 -6px 20px rgba(15, 23, 42, 0.04) !important;
             display: flex !important;
             justify-content: space-around !important;
-            padding: 10px 0 !important;
-            padding-bottom: env(safe-area-inset-bottom) !important;
+            padding: 8px 0 !important;
+            padding-bottom: max(8px, env(safe-area-inset-bottom)) !important;
             z-index: 1000 !important;
-            border-top: 1px solid #DBE4C9;
+            border-top: 1px solid rgba(219, 228, 201, 0.85);
         }
 
         .driver-bottom-nav {
@@ -343,15 +349,17 @@
             bottom: 0 !important;
             left: 0 !important;
             right: 0 !important;
-            background: #ffffff !important;
-            box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.08) !important;
+            background: rgba(255, 255, 255, 0.92) !important;
+            backdrop-filter: blur(14px) !important;
+            -webkit-backdrop-filter: blur(14px) !important;
+            box-shadow: 0 -1px 0 rgba(15, 23, 42, 0.06), 0 -6px 24px rgba(15, 23, 42, 0.06) !important;
             display: flex !important;
             justify-content: space-around !important;
-            padding: 8px 14px !important;
+            padding: 8px 12px !important;
             padding-bottom: max(10px, env(safe-area-inset-bottom)) !important;
             z-index: 1000 !important;
             border-top: 1px solid #e2e8f0 !important;
-            gap: 12px !important;
+            gap: 8px !important;
         }
 
         .driver-nav-btn {
@@ -359,29 +367,29 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            gap: 8px;
-            padding: 10px 16px;
+            gap: 6px;
+            padding: 10px 12px;
             border-radius: 12px;
             border: 1px solid transparent;
-            background: #f8fafc;
+            background: transparent;
             color: #64748b;
             cursor: pointer;
-            transition: all 0.25s ease;
-            font-size: 13px;
+            transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+            font-size: 12px;
             font-weight: 700;
         }
 
         .driver-nav-btn .material-symbols-outlined {
             font-size: 20px;
             color: #64748b;
-            transition: all 0.2s ease;
+            transition: color 0.2s ease, transform 0.2s ease;
         }
 
         .driver-nav-btn.active {
-            background: #2563eb !important;
+            background: #15803d !important;
             color: #ffffff !important;
-            border-color: #1d4ed8 !important;
-            box-shadow: 0 3px 10px rgba(37, 99, 235, 0.25);
+            border-color: #166534 !important;
+            box-shadow: 0 4px 12px rgba(21, 128, 61, 0.22);
         }
 
         .driver-nav-btn.active .material-symbols-outlined {
@@ -418,12 +426,12 @@
         }
 
         .rekap-card {
-            background: #fff;
-            border: 1px solid #DBE4C9;
-            border-radius: 12px;
+            background: #ffffff;
+            border: 1px solid #e2e8dc;
+            border-radius: 14px;
             padding: 15px;
             margin-bottom: 15px;
-            box-shadow: 0 4px 10px rgba(138, 166, 36, 0.05);
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 4px 12px rgba(15, 23, 42, 0.03);
         }
 
         .rekap-title {
@@ -1181,7 +1189,7 @@
                 position: absolute;
                 right: 40px;
                 top: 30px;
-                width: 300px;
+                width: 430px;
                 background: white;
                 border: 1px solid #DBE4C9;
             }
@@ -2261,4 +2269,195 @@
             .po-signature-space {
                 height: 60px;
             }
+
+/* =========================================================
+   TAHAP 2: MODERN POLISH, MICRO-INTERACTIONS & TRANSITIONS
+   ========================================================= */
+button,
+.btn-submit,
+.nav-item,
+.driver-nav-btn,
+.radio-btn,
+.login-btn {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    -webkit-tap-highlight-color: transparent;
+}
+
+button:not(:disabled),
+.nav-item,
+.driver-nav-btn,
+.radio-btn {
+    transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+                background-color 0.18s ease,
+                box-shadow 0.18s ease,
+                border-color 0.18s ease,
+                opacity 0.18s ease;
+}
+
+button:not(:disabled):active,
+.nav-item:active,
+.driver-nav-btn:active,
+.radio-btn:active {
+    transform: scale(0.965);
+}
+
+/* Tabular Numbers agar kolom Rupiah & angka sejajar presisi */
+table,
+table td,
+table th,
+.cbl-stat-val,
+#dompet-total-upah,
+#celeb-nominal-uang {
+    font-variant-numeric: tabular-nums;
+}
+
+/* Directional Slide & Fade Page/Tab Transitions */
+@keyframes cblSlideInRight {
+    from {
+        opacity: 0;
+        transform: translate3d(20px, 0, 0);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+    }
+}
+
+@keyframes cblSlideInLeft {
+    from {
+        opacity: 0;
+        transform: translate3d(-20px, 0, 0);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+    }
+}
+
+@keyframes cblFadeUp {
+    from {
+        opacity: 0;
+        transform: translate3d(0, 8px, 0);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+    }
+}
+
+.cbl-slide-in-right {
+    animation: cblSlideInRight 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cbl-slide-in-left {
+    animation: cblSlideInLeft 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cbl-fade-up {
+    animation: cblFadeUp 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Modal Entrance & Strava Celebration Spring Badge */
+@keyframes cblModalIn {
+    from {
+        opacity: 0;
+        transform: translate3d(0, 14px, 0) scale(0.95);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+    }
+}
+
+@keyframes cblSpringPop {
+    0% {
+        opacity: 0;
+        transform: scale(0.45);
+    }
+    55% {
+        opacity: 1;
+        transform: scale(1.12);
+    }
+    78% {
+        transform: scale(0.95);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+@keyframes cblHaloPulse {
+    0% {
+        transform: scale(0.92);
+        opacity: 0.6;
+    }
+    100% {
+        transform: scale(1.48);
+        opacity: 0;
+    }
+}
+
+.cbl-modal-card {
+    animation: cblModalIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cbl-celeb-badge.is-popping {
+    animation: cblSpringPop 0.56s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cbl-celeb-badge.is-popping::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
+    border-radius: 50%;
+    border: 3px solid rgba(22, 163, 74, 0.45);
+    animation: cblHaloPulse 0.9s ease-out 0.15s both;
+    pointer-events: none;
+}
+
+/* Skeleton Loader Shimmer Utility */
+@keyframes cblShimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+}
+
+.cbl-skeleton {
+    background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 37%, #f1f5f9 63%);
+    background-size: 400% 100%;
+    animation: cblShimmer 1.35s ease infinite;
+    border-radius: 8px;
+}
+
+/* Leaflet Interactive Customer Map Popup Polish */
+.cbl-leaflet-popup .leaflet-popup-content-wrapper {
+    border-radius: 14px;
+    box-shadow: 0 14px 32px rgba(15, 23, 42, 0.2);
+    border: 1px solid #e2e8f0;
+    padding: 0;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+.cbl-leaflet-popup .leaflet-popup-content {
+    margin: 12px 14px;
+    line-height: 1.4;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cbl-slide-in-right,
+    .cbl-slide-in-left,
+    .cbl-fade-up,
+    .cbl-modal-card,
+    .cbl-celeb-badge.is-popping,
+    .cbl-celeb-badge.is-popping::after,
+    .cbl-skeleton {
+        animation: none !important;
+    }
+    button:not(:disabled):active,
+    .nav-item:active,
+    .driver-nav-btn:active,
+    .radio-btn:active {
+        transform: none !important;
+    }
+}
+
 

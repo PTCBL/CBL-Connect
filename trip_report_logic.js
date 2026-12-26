@@ -1553,7 +1553,7 @@ function bukaModalValidasiTripCBL(opts) {
         document.getElementById('modal-validasi-trip-cbl')?.remove();
         let wrap = document.createElement('div');
         wrap.id = 'modal-validasi-trip-cbl';
-        wrap.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.72); backdrop-filter:blur(2px); z-index:10095; display:flex; align-items:center; justify-content:center; padding:16px; box-sizing:border-box;';
+        wrap.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.68); backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); z-index:10095; display:flex; align-items:center; justify-content:center; padding:16px; box-sizing:border-box;';
 
         let accentBg = opts.accentBg || '#fef3c7';
         let accentColor = opts.accentColor || '#b45309';
@@ -1567,8 +1567,28 @@ function bukaModalValidasiTripCBL(opts) {
             </button>
         `).join('');
 
+        let customReasonHtml = opts.allowCustomReason ? `
+            <div style="margin-top:4px; padding-top:8px; border-top:1px dashed #e2e8f0; text-align:left;">
+                <label for="input-alasan-custom-trip-cbl" style="display:block; font-size:11px; font-weight:700; color:#475569; margin-bottom:5px;">
+                    ${opts.customReasonLabel || 'Atau tulis catatan alasan lainnya:'}
+                </label>
+                <div style="display:flex; gap:6px; align-items:stretch;">
+                    <input type="text" id="input-alasan-custom-trip-cbl"
+                        placeholder="${opts.customReasonPlaceholder || 'Contoh: Sinyal susah / kendala di jalan...'}"
+                        style="flex:1; padding:9px 10px; border-radius:9px; border:1px solid #cbd5e1; font-size:12px; background:#ffffff; color:#0f172a; box-sizing:border-box;" />
+                    <button type="button" id="btn-kirim-custom-validasi-trip-cbl"
+                        style="padding:9px 12px; border-radius:9px; border:none; background:#15803d; color:#ffffff; font-size:11.5px; font-weight:800; cursor:pointer; white-space:nowrap;">
+                        Kirim
+                    </button>
+                </div>
+                <div id="err-alasan-custom-trip-cbl" style="display:none; font-size:10.5px; color:#dc2626; font-weight:700; margin-top:4px;">
+                    Mohon isi catatan minimal 3 karakter terlebih dahulu.
+                </div>
+            </div>
+        ` : '';
+
         wrap.innerHTML = `
-            <div style="background:#ffffff; border-radius:16px; width:100%; max-width:390px; padding:18px; box-shadow:0 20px 44px rgba(0,0,0,0.34); text-align:center;">
+            <div class="cbl-modal-card" style="background:#ffffff; border-radius:18px; width:100%; max-width:396px; padding:18px; box-shadow:0 22px 48px rgba(15,23,42,0.32); border:1px solid #e2e8f0; text-align:center;">
                 <div style="width:48px; height:48px; border-radius:13px; background:${accentBg}; color:${accentColor}; display:inline-flex; align-items:center; justify-content:center; margin-bottom:8px;">
                     <span class="material-symbols-outlined" style="font-size:26px;">${iconName}</span>
                 </div>
@@ -1576,8 +1596,9 @@ function bukaModalValidasiTripCBL(opts) {
                 <div style="font-size:12px; color:#475569; line-height:1.5; margin-bottom:14px; text-align:left; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:10px 12px;">${opts.message || ''}</div>
                 <div style="display:flex; flex-direction:column; gap:7px;">
                     ${btnsHtml}
+                    ${customReasonHtml}
                     <button type="button" id="btn-batal-validasi-trip-cbl"
-                        style="width:100%; padding:10px 12px; border-radius:10px; border:1.5px solid #e2e8f0; background:#f1f5f9; color:#475569; font-size:12px; font-weight:800; cursor:pointer;">
+                        style="width:100%; padding:10px 12px; border-radius:10px; border:1px solid #e2e8f0; background:#f8fafc; color:#475569; font-size:12px; font-weight:800; cursor:pointer; margin-top:2px;">
                         ${opts.cancelLabel || 'Batal'}
                     </button>
                 </div>
@@ -1596,6 +1617,25 @@ function bukaModalValidasiTripCBL(opts) {
                 finish(picked ? { proceed: true, value: picked.value, alasan: picked.value } : { proceed: false });
             });
         });
+
+        let customInput = wrap.querySelector('#input-alasan-custom-trip-cbl');
+        let customBtn = wrap.querySelector('#btn-kirim-custom-validasi-trip-cbl');
+        let customErr = wrap.querySelector('#err-alasan-custom-trip-cbl');
+        const submitCustom = () => {
+            let txt = String(customInput?.value || '').trim();
+            if (txt.length < 3) {
+                if (customErr) customErr.style.display = 'block';
+                customInput?.focus();
+                return;
+            }
+            finish({ proceed: true, value: txt, alasan: txt, isCustom: true });
+        };
+        customBtn?.addEventListener('click', submitCustom);
+        customInput?.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Enter') { ev.preventDefault(); submitCustom(); }
+            else if (customErr) customErr.style.display = 'none';
+        });
+
         wrap.querySelector('#btn-batal-validasi-trip-cbl')?.addEventListener('click', () => finish({ proceed: false }));
         document.body.appendChild(wrap);
     });
@@ -1637,16 +1677,34 @@ async function validasiGpsBerangkatGudang(gpsStart, relasiText) {
                 bg: '#fef3c7', color: '#92400e', border: '1.5px solid #fcd34d'
             }
         ],
+        allowCustomReason: true,
+        customReasonLabel: 'Atau tulis catatan alasan lainnya:',
+        customReasonPlaceholder: 'Tulis alasan keberangkatan di luar gudang...',
         cancelLabel: 'Batal'
     });
 }
 
-// VALIDASI KETAT #2: Durasi < 3 menit (Percobaan pertama DITOLAK + suggest "Lokasi Pengantaran dekat gudang")
+// VALIDASI KETAT #2: Durasi < 3 menit (Percobaan pertama DITOLAK + pilihan dekat gudang / lupa laporan berangkat / catatan sendiri)
 async function validasiDurasiSelesaiCBL(warnKey, durasiMs, targetRelasi) {
     let totalDetik = Math.max(1, Math.floor(durasiMs / 1000));
     let mnt = Math.floor(totalDetik / 60);
     let dtk = totalDetik % 60;
     let durasiStr = mnt > 0 ? `${mnt} menit ${dtk} detik` : `${dtk} detik`;
+
+    const quickReasonOptions = [
+        {
+            label: 'Lokasi Pengantaran dekat gudang',
+            value: 'Lokasi Pengantaran dekat gudang',
+            icon: 'near_me',
+            bg: '#fffbeb', color: '#92400e', border: '1px solid #fde68a'
+        },
+        {
+            label: 'Lupa laporan berangkat (baru klik di tujuan)',
+            value: 'Lupa laporan berangkat (baru klik saat sampai tujuan)',
+            icon: 'history',
+            bg: '#f8fafc', color: '#1e293b', border: '1px solid #cbd5e1'
+        }
+    ];
 
     // Percobaan pertama: tahan / tolak terlebih dahulu
     if (!window._cblShortTripWarnedMap[warnKey]) {
@@ -1656,32 +1714,32 @@ async function validasiDurasiSelesaiCBL(warnKey, durasiMs, targetRelasi) {
             accentBg: '#fee2e2',
             accentColor: '#dc2626',
             title: 'Waktu Pengantaran Kurang dari 3 Menit!',
-            message: `Pengantaran ke <b>${targetRelasi}</b> baru berjalan <b>${durasiStr}</b> sejak berangkat.<br><br>Percobaan pertama ditahan otomatis untuk mencegah salah klik. Jika belum sampai lokasi, pilih <b>Batal</b> agar pengiriman tetap berjalan.`,
-            options: [
-                {
-                    label: 'Tetap Konfirmasi: Lokasi Pengantaran dekat gudang',
-                    value: 'RETRY_DEKAT_GUDANG',
-                    icon: 'near_me',
-                    bg: '#fef3c7', color: '#92400e', border: '1.5px solid #fcd34d'
-                }
-            ],
+            message: `Pengantaran ke <b>${targetRelasi}</b> baru berjalan <b>${durasiStr}</b> sejak berangkat.<br><br>Percobaan pertama ditahan otomatis untuk mencegah salah klik. Pilih alasan jika memang sudah sampai, atau pilih <b>Batal</b> agar pengiriman tetap berjalan.`,
+            options: quickReasonOptions,
+            allowCustomReason: true,
+            customReasonLabel: 'Atau isi catatan alasan lainnya:',
+            customReasonPlaceholder: 'Contoh: HP mati / sinyal hilang saat berangkat...',
             cancelLabel: 'Batal — Lanjutkan Pengiriman ke Lokasi'
         });
 
         if (!firstRes || !firstRes.proceed) {
             return { proceed: false };
         }
+
+        let alasanDipilih = firstRes.alasan || 'Lokasi Pengantaran dekat gudang';
+        let alasanEsc = String(alasanDipilih).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
         // Konfirmasi kedua agar benar-benar yakin (tidak lolos di percobaan pertama)
         let secondRes = await bukaModalValidasiTripCBL({
             icon: 'verified_user',
             accentBg: '#fef3c7',
             accentColor: '#b45309',
             title: 'Konfirmasi Ulang Pengantaran Cepat',
-            message: `Yakin pakan untuk <b>${targetRelasi}</b> benar-benar sudah selesai diturunkan?<br><br>Alasan yang akan dicatat di laporan Admin:`,
+            message: `Yakin pakan untuk <b>${targetRelasi}</b> benar-benar sudah selesai diturunkan?<br><br>Catatan yang akan tersimpan di laporan Admin:<br><b>"${alasanEsc}"</b>`,
             options: [
                 {
-                    label: 'Ya, Lokasi Pengantaran dekat gudang',
-                    value: 'Lokasi Pengantaran dekat gudang',
+                    label: 'Ya, Konfirmasi Selesai Sekarang',
+                    value: alasanDipilih,
                     icon: 'check_circle',
                     bg: '#15803d', color: '#ffffff', border: 'none'
                 }
@@ -1692,21 +1750,17 @@ async function validasiDurasiSelesaiCBL(warnKey, durasiMs, targetRelasi) {
         return { proceed: true, alasan: secondRes.alasan };
     }
 
-    // Percobaan berikutnya: tetap minta pilih alasan atau batal
+    // Percobaan berikutnya: tetap minta pilih alasan atau isi catatan sendiri
     let resNext = await bukaModalValidasiTripCBL({
         icon: 'schedule',
         accentBg: '#fef3c7',
         accentColor: '#b45309',
         title: `Durasi Pengantaran Baru ${durasiStr}`,
-        message: `Konfirmasi ulang untuk <b>${targetRelasi}</b>. Pilih alasan atau batal untuk melanjutkan perjalanan:`,
-        options: [
-            {
-                label: 'Lokasi Pengantaran dekat gudang',
-                value: 'Lokasi Pengantaran dekat gudang',
-                icon: 'near_me',
-                bg: '#15803d', color: '#ffffff', border: 'none'
-            }
-        ],
+        message: `Konfirmasi ulang untuk <b>${targetRelasi}</b>. Pilih alasan atau tulis catatan, atau batal untuk melanjutkan perjalanan:`,
+        options: quickReasonOptions,
+        allowCustomReason: true,
+        customReasonLabel: 'Atau isi catatan alasan lainnya:',
+        customReasonPlaceholder: 'Contoh: HP mati / sinyal hilang saat berangkat...',
         cancelLabel: 'Batal — Lanjutkan Pengiriman ke Lokasi'
     });
     return resNext || { proceed: false };
@@ -2057,6 +2111,7 @@ async function loadLiveArmadaTrackerLaporan(force = false) {
         let rows = await res.json();
         let filtered = (Array.isArray(rows) ? rows : []).filter(tr => {
             if (!tr || tr.armada === KLAIM_KRU_ARMADA_SENTINEL) return false;
+            if (typeof GPS_VERIFIED_REGISTRY_SENTINEL !== 'undefined' && tr.armada === GPS_VERIFIED_REGISTRY_SENTINEL) return false;
             let meta = getTripMetaInfo(tr);
             if (meta.isBongkarMasuk) return false;
             let isMandiri = (tr.armada === 'Ambil Mandiri' || String(tr.armada || '').toLowerCase().includes('ambil'));
@@ -2099,11 +2154,10 @@ function renderLiveArmadaTrackerUI() {
     let userDict = {};
     (window.tripState?.cachedUsers || []).forEach(u => { userDict[u.id] = u.nama; });
 
-    // Cek armada kantor mana saja yang sedang standby di gudang
+    // Cek armada pickup pengantaran pakan yang standby di gudang (Truk D 8749 UA tidak ditampilkan di standby)
     let armadaKantor = [
         { key: '8707', label: 'Carry (8707)' },
-        { key: '8142', label: 'Grand Max (8142)' },
-        { key: '8749', label: 'Truk (8749)' }
+        { key: '8142', label: 'Grand Max (8142)' }
     ];
     let activeArmadaStr = activeGroups.map(g => String(g.armadaText || '').toUpperCase()).join(' | ');
     let standbyList = armadaKantor.filter(a => !activeArmadaStr.includes(a.key));
@@ -2151,15 +2205,15 @@ function renderLiveArmadaTrackerUI() {
         box.style.background = '#f0fdf4';
         box.style.borderColor = '#bbf7d0';
         box.innerHTML = `
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                <div style="display:flex; align-items:center; gap:7px; font-size:11.5px; color:#166534; font-weight:700;">
-                    <span class="cbl-live-dot"></span>
-                    <span>Semua Armada Standby: <b>${standbyTxt}</b></span>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:nowrap;">
+                <div style="display:flex; align-items:center; gap:7px; font-size:11.5px; color:#166534; font-weight:700; min-width:0; flex:1;">
+                    <span class="cbl-live-dot" style="flex-shrink:0;"></span>
+                    <span style="line-height:1.35;">Standby: <b>${standbyTxt}</b></span>
                 </div>
-                <div style="display:flex; align-items:center; gap:6px;">
+                <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
                     ${waitingBtnHtml}
                     <button type="button" onclick="loadLiveArmadaTrackerLaporan(true)" title="Segarkan status armada"
-                        style="background:#fff; border:1px solid #bbf7d0; color:#15803d; border-radius:6px; width:26px; height:26px; display:inline-flex; align-items:center; justify-content:center; cursor:pointer;">
+                        style="background:#fff; border:1px solid #bbf7d0; color:#15803d; border-radius:6px; width:26px; height:26px; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0;">
                         <span class="material-symbols-outlined" style="font-size:15px;">refresh</span>
                     </button>
                 </div>
@@ -2173,6 +2227,7 @@ function renderLiveArmadaTrackerUI() {
     box.style.background = '#ffffff';
     box.style.borderColor = '#bfdbfe';
 
+    let isAdminPusatView = isCurrentUserAdminPusatCBL();
     let nowDate = new Date();
     let activeCardsHtml = activeGroups.map(g => {
         let brktDate = g.waktuBerangkat ? new Date(g.waktuBerangkat) : nowDate;
@@ -2194,10 +2249,12 @@ function renderLiveArmadaTrackerUI() {
         let elapsedBadgeTxt = `${elapsedMin} mnt`;
 
         if (hasGps) {
+            let estObj = (typeof estimasiJarakDanMenitDariGudangCBL === 'function')
+                ? estimasiJarakDanMenitDariGudangCBL(rData.lat, rData.lng, firstRel)
+                : null;
             let straightKm = hitungHaversineKm(LAT_GUDANG_CBL, LNG_GUDANG_CBL, parseFloat(rData.lat), parseFloat(rData.lng));
-            let estRoadKm = Math.max(1.5, straightKm * 1.28);
-            // Kecepatan rata-rata mobil pakan 30 km/jam
-            let oneWayMin = Math.max(8, Math.round((estRoadKm / 30) * 60));
+            let estRoadKm = (estObj && estObj.jarakKm > 0) ? estObj.jarakKm : Math.max(1.5, straightKm * 1.28);
+            let oneWayMin = (estObj && estObj.estMenit > 0) ? estObj.estMenit : Math.max(8, Math.round((estRoadKm / 30) * 60));
             let bongkarMin = Math.max(10, 10 + Math.round(((parseFloat(g.totalKg) || 0) / 1000) * 10));
             let totalRoundMin = (oneWayMin * 2) + bongkarMin;
 
@@ -2217,6 +2274,56 @@ function renderLiveArmadaTrackerUI() {
                 <span style="color:#94a3b8;">•</span>
                 <span style="color:#1d4ed8; font-weight:800;">Est. Kembali ~${formatJamDariDate(etaKembaliDate)}</span>
                 <span style="color:#64748b;">(~${Math.round(estRoadKm * 10) / 10} km)</span>
+            `;
+        }
+
+        // KHUSUS ADMIN PUSAT: Audit Selisih Waktu (Laporan Barang Keluar vs Barang Berangkat) + Tombol Kirim WA Konsumen
+        let adminPusatBarHtml = '';
+        if (isAdminPusatView && !g.isMutasi) {
+            let createdTimes = (g.trips || [])
+                .map(t => t?.created_at ? new Date(t.created_at).getTime() : NaN)
+                .filter(ms => !isNaN(ms) && ms > 0);
+            let earliestCreatedMs = createdTimes.length > 0 ? Math.min(...createdTimes) : null;
+            let delayInfoHtml = '';
+            if (earliestCreatedMs && g.waktuBerangkat) {
+                let jamInputStr = formatJamDariDate(new Date(earliestCreatedMs));
+                let diffMin = Math.max(0, Math.round((brktDate.getTime() - earliestCreatedMs) / 60000));
+                let diffBadgeStyle = diffMin <= 15
+                    ? 'background:#dcfce7; color:#15803d; border:1px solid #bbf7d0;'
+                    : (diffMin <= 45
+                        ? 'background:#fef3c7; color:#b45309; border:1px solid #fde68a;'
+                        : 'background:#fee2e2; color:#b91c1c; border:1px solid #fecaca;');
+                let diffTxt = diffMin >= 60
+                    ? `${Math.floor(diffMin / 60)}j ${diffMin % 60}m`
+                    : `${diffMin} mnt`;
+                delayInfoHtml = `
+                    <div style="font-size:10px; color:#475569; display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                        <span>Keluar <b>${jamInputStr}</b> → Berangkat <b>${jamBrktStr}</b></span>
+                        <span style="${diffBadgeStyle} font-size:9.5px; font-weight:800; padding:1px 6px; border-radius:99px;">Selisih ${diffTxt}</span>
+                    </div>
+                `;
+            }
+
+            let relTargets = (Array.isArray(g.relasiList) && g.relasiList.length > 0) ? g.relasiList : [g.relasiText || 'Konsumen'];
+            let waBtnsHtml = relTargets.map(rName => {
+                let encRel = encodeURIComponent(rName);
+                let btnLbl = relTargets.length > 1 ? `WA ${rName}` : 'WA Konsumen (OTW)';
+                return `
+                    <button type="button" onclick="kirimWaOtwKonsumenAdminPusat('${g.groupKey}', '${encRel}')"
+                        title="Kirim pesan WhatsApp pengantaran berangkat ke ${rName}"
+                        style="background:#15803d; color:#ffffff; border:none; padding:4px 9px; border-radius:7px; font-size:10px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                        <span class="material-symbols-outlined" style="font-size:13px;">send</span> ${btnLbl}
+                    </button>
+                `;
+            }).join('');
+
+            adminPusatBarHtml = `
+                <div style="margin-top:6px; padding-top:6px; border-top:1px dashed #cbd5e1; display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+                    ${delayInfoHtml || '<span style="font-size:10px; color:#64748b;">Kontrol Admin Pusat</span>'}
+                    <div style="display:inline-flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                        ${waBtnsHtml}
+                    </div>
+                </div>
             `;
         }
 
@@ -2263,6 +2370,7 @@ function renderLiveArmadaTrackerUI() {
                         ${etaHtml}
                     </div>
                 </div>
+                ${adminPusatBarHtml}
             </div>
         `;
     }).join('');
@@ -2293,6 +2401,133 @@ function renderLiveArmadaTrackerUI() {
         ${waitingPanelHtml}
     `;
 }
+
+// Cek ketat: Fitur WA Konsumen OTW & Audit Selisih Waktu HANYA untuk Admin Pusat (Wildan / PIN 1234)
+function isCurrentUserAdminPusatCBL() {
+    let pin = String(window.currentLoggedPin || (typeof currentLoggedPin !== 'undefined' ? currentLoggedPin : '') || localStorage.getItem('cbl_user_pin') || '').trim();
+    if (pin === '1234') return true;
+    let role = String(typeof currentRole !== 'undefined' ? currentRole : '').trim().toLowerCase();
+    let uname = String(typeof activeUser !== 'undefined' ? activeUser : '').trim().toLowerCase();
+    return role === 'admin' && (uname.includes('wildan') || uname.includes('admin pusat'));
+}
+window.isCurrentUserAdminPusatCBL = isCurrentUserAdminPusatCBL;
+
+function _formatNomorWaKonsumenCBL(rawHp) {
+    if (!rawHp) return '';
+    if (typeof formatWA === 'function') {
+        let f = formatWA(rawHp);
+        if (f) return f;
+    }
+    let clean = String(rawHp).replace(/[^0-9]/g, '');
+    if (clean.startsWith('08')) clean = '62' + clean.slice(1);
+    else if (clean.startsWith('8')) clean = '62' + clean;
+    return clean.length >= 10 ? clean : '';
+}
+
+async function kirimWaOtwKonsumenAdminPusat(groupKey, encodedRelasi) {
+    if (!isCurrentUserAdminPusatCBL()) {
+        alert('Fitur ini hanya untuk Admin Pusat.');
+        return;
+    }
+    let relasiNama = encodedRelasi ? decodeURIComponent(encodedRelasi) : '';
+    let activeGroups = window._liveArmadaTrackerState?.activeGroups || [];
+    let g = activeGroups.find(x => x.groupKey === groupKey);
+    if (!g) return alert('Data pengiriman aktif tidak ditemukan. Silakan segarkan status armada.');
+
+    let targetNama = relasiNama || g.relasiList?.[0] || g.relasiText || 'Bapak/Ibu';
+    let nf = new Intl.NumberFormat('id-ID');
+    let userDict = {};
+    (window.tripState?.cachedUsers || []).forEach(u => { userDict[u.id] = u.nama; });
+    let kruNames = (g.kruIds && g.kruIds.length > 0)
+        ? g.kruIds.map(id => userDict[id] || `Kru #${id}`).join(', ')
+        : 'Tim Logistik CBL';
+
+    // Ambil rincian pakan khusus konsumen ini (penting jika Multi-Drop)
+    let itemsForRelasi = (g.manifestAll || []).filter(m => !relasiNama || String(m.relasi || '').trim().toLowerCase() === relasiNama.trim().toLowerCase());
+    let totalKgRelasi = itemsForRelasi.length > 0
+        ? itemsForRelasi.reduce((s, m) => s + (parseFloat(m.qty) || 0), 0)
+        : (parseFloat(g.totalKg) || 0);
+    let rincianPakanLines = itemsForRelasi.length > 0
+        ? itemsForRelasi.map(m => `  - ${m.pakan}: *${nf.format(parseFloat(m.qty) || 0)} Kg*`).join('\n')
+        : `  - Total Muatan: *${nf.format(totalKgRelasi)} Kg*`;
+
+    let brktDate = g.waktuBerangkat ? new Date(g.waktuBerangkat) : new Date();
+    let jamBrktStr = formatJamDariDate(brktDate);
+
+    let rMapObj = window.tripState?.cachedRelasiMap?.[targetNama]
+        || window.tripState?.cachedRelasiLowerMap?.[targetNama.toLowerCase()]
+        || {};
+    let globalRelObj = (typeof globalRelasi !== 'undefined' && Array.isArray(globalRelasi))
+        ? (globalRelasi.find(r => String(r.nama || '').trim().toLowerCase() === targetNama.toLowerCase()) || {})
+        : {};
+
+    let etaLine = '';
+    if (rMapObj.lat && rMapObj.lng) {
+        let estObj = (typeof estimasiJarakDanMenitDariGudangCBL === 'function')
+            ? estimasiJarakDanMenitDariGudangCBL(rMapObj.lat, rMapObj.lng, targetNama)
+            : null;
+        let oneWayMin = (estObj && estObj.estMenit > 0)
+            ? estObj.estMenit
+            : Math.max(8, Math.round((Math.max(1.5, hitungHaversineKm(LAT_GUDANG_CBL, LNG_GUDANG_CBL, parseFloat(rMapObj.lat), parseFloat(rMapObj.lng)) * 1.28) / 30) * 60));
+        let etaTibaDate = new Date(brktDate.getTime() + oneWayMin * 60000);
+        etaLine = `• Estimasi Tiba: *~${formatJamDariDate(etaTibaDate)} WIB*\n`;
+    }
+
+    let teksWA =
+        `Assalamualaikum Bpk/Ibu *${targetNama}*,\n\n` +
+        `Menginformasikan pesanan pakan dari *PT CBL* sedang dalam perjalanan menuju lokasi:\n` +
+        `${rincianPakanLines}\n` +
+        `• Total: *${nf.format(totalKgRelasi)} Kg*\n` +
+        `• Armada: *${g.armadaText || '-'}*\n` +
+        `• Petugas Pengantar: *${kruNames}*\n` +
+        `• Jam Berangkat: *${jamBrktStr} WIB*\n` +
+        `${etaLine}\n` +
+        `Mohon disiapkan tempat penurunan pakan. Terima kasih.`;
+
+    let hpRaw = globalRelObj.wa || globalRelObj.hp || rMapObj.wa || rMapObj.hp || rMapObj.no_hp || rMapObj.telepon || '';
+    let hpFormatted = _formatNomorWaKonsumenCBL(hpRaw);
+
+    if (!hpFormatted) {
+        let inputHp = prompt(`Nomor WA "${targetNama}" belum terdaftar di database.\n\nKetik nomor WA konsumen (contoh: 0812...) untuk langsung kirim & simpan, atau biarkan kosong lalu klik OK untuk menyalin teks WA:`, '');
+        if (inputHp === null) return; // dibatalkan
+        let tryHp = _formatNomorWaKonsumenCBL(inputHp);
+        if (tryHp) {
+            hpFormatted = tryHp;
+            // Simpan ke master_relasi & cache lokal agar pengiriman berikutnya langsung 1-klik
+            try {
+                await fetch(`${SUPA_URL}/rest/v1/master_relasi?nama=eq.${encodeURIComponent(targetNama)}`, {
+                    method: 'PATCH',
+                    headers: getSupaWriteHeaders('minimal'),
+                    body: JSON.stringify({ wa: inputHp.trim() })
+                });
+                if (rMapObj) rMapObj.wa = inputHp.trim();
+                if (globalRelObj) globalRelObj.wa = inputHp.trim();
+            } catch (e) { }
+        }
+    }
+
+    if (hpFormatted) {
+        let waUrl = `https://wa.me/${hpFormatted}?text=${encodeURIComponent(teksWA)}`;
+        window.open(waUrl, '_blank') || (window.location.href = waUrl);
+    } else {
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(teksWA);
+            } else {
+                let ta = document.createElement('textarea');
+                ta.value = teksWA;
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                ta.remove();
+            }
+            alert(`✅ Pesan WA pengiriman untuk "${targetNama}" berhasil disalin! Silakan paste langsung di chat WhatsApp konsumen.`);
+        } catch (e) {
+            prompt('Salin pesan WA berikut:', teksWA);
+        }
+    }
+}
+window.kirimWaOtwKonsumenAdminPusat = kirimWaOtwKonsumenAdminPusat;
 window.renderLiveArmadaTrackerUI = renderLiveArmadaTrackerUI;
 
 // DOMPET PAK AGUS (1 SALDO GABUNGAN: UPAH PANGGUL Rp 25/kg + INSENTIF MUAT)

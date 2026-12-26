@@ -1891,6 +1891,37 @@
                         });
                     }
 
+                    // OPR EKSPEDISI TRUK KANTOR (D 8749 UA: SJM Rp 600.000/rit, KF Rp 100/kg -> Cashflow & Dompet Rembes)
+                    if (pl.oprEkspedisi && Number(pl.oprEkspedisi.nominal) > 0) {
+                        let oprTgl = pl.tanggal || new Date().toISOString().split('T')[0];
+                        let oprNom = Math.round(Number(pl.oprEkspedisi.nominal) || 0);
+                        let oprRelasi = 'D 8749 UA (Truk)';
+                        let oprKet = pl.oprEkspedisi.keterangan || `OPR Ekspedisi Truk Kantor (${cabangStr})`;
+                        cashflowRows.push({
+                            tanggal: oprTgl,
+                            jenis: "Keluar",
+                            metode: "Cash",
+                            kategori: "OPR Ekspedisi",
+                            relasi: oprRelasi,
+                            nominal: oprNom,
+                            diskon: 0,
+                            keterangan: oprKet,
+                            bukti_url: urlSJ,
+                            petugas: pl.petugas || 'Admin'
+                        });
+
+                        pendingDompetItems.push({
+                            kategori: 'OPR Ekspedisi',
+                            tanggal: oprTgl,
+                            nominal: oprNom,
+                            keterangan: oprKet,
+                            relasi: oprRelasi,
+                            cabangStr: cabangStr,
+                            petugas: pl.petugas || 'Wildan',
+                            buktiUrl: urlSJ
+                        });
+                    }
+
                     supabaseRows = normalisasiBatchKeys(supabaseRows);
                     cashflowRows = normalisasiBatchKeys(cashflowRows);
                     return { supabaseRows, cashflowRows, pendingDompetItems };
@@ -2743,8 +2774,103 @@
                     }
                 }
 
+                // Self-healing DOM guard: pastikan #main-nav, #driver-nav, dan #submenu-rekap selalu tersedia di #app-screen
+                function ensureNavigationBarsExistCBL() {
+                    let appScr = document.getElementById('app-screen') || document.body;
+                    if (!appScr) return;
+
+                    if (!document.getElementById('main-nav')) {
+                        let tmp = document.createElement('div');
+                        tmp.innerHTML = `
+                            <div class="bottom-nav hidden" id="main-nav">
+                                <div class="nav-item active" id="nav-input" onclick="pindahMenu('input')">
+                                    <span class="material-symbols-outlined nav-icon">edit_document</span><span>Laporan</span>
+                                </div>
+                                <div class="nav-item hidden" id="nav-order-monitor" onclick="pindahMenu('order-monitor')">
+                                    <span class="material-symbols-outlined nav-icon">local_shipping</span><span>Order</span>
+                                </div>
+                                <div class="nav-item" id="nav-rekap-group" onclick="toggleSubMenu(event)">
+                                    <span class="material-symbols-outlined nav-icon">space_dashboard</span><span>Rekap</span>
+                                </div>
+                                <div class="nav-item" id="nav-po" onclick="pindahMenu('po')">
+                                    <span class="material-symbols-outlined nav-icon">local_shipping</span><span>Buku PO</span>
+                                </div>
+                                <div class="nav-item" id="nav-analytics" onclick="pindahMenu('analytics')">
+                                    <span class="material-symbols-outlined nav-icon">analytics</span><span>Analisa</span>
+                                </div>
+                                <div class="nav-item" id="nav-stok" onclick="pindahMenu('stok')">
+                                    <span class="material-symbols-outlined nav-icon">inventory_2</span><span>Stok</span>
+                                </div>
+                                <div class="nav-item" id="nav-piutang" onclick="pindahMenu('piutang')">
+                                    <span class="material-symbols-outlined nav-icon">receipt_long</span><span>Piutang</span>
+                                </div>
+                                <div class="nav-item" id="nav-jurnal" onclick="pindahMenu('jurnal')">
+                                    <span class="material-symbols-outlined nav-icon">menu_book</span><span>Jurnal</span>
+                                </div>
+                                <div class="nav-item hidden" id="nav-dompet-agus" onclick="pindahMenu('dompet-agus')">
+                                    <span class="material-symbols-outlined nav-icon">account_balance_wallet</span><span>Dompet</span>
+                                </div>
+                                <div class="nav-item" id="nav-logout" onclick="keluarAkunAplikasi()" style="color:#dc2626;">
+                                    <span class="material-symbols-outlined nav-icon" style="color:#dc2626;">logout</span><span>Keluar</span>
+                                </div>
+                            </div>
+                        `;
+                        if (tmp.firstElementChild) appScr.appendChild(tmp.firstElementChild);
+                    }
+
+                    if (!document.getElementById('driver-nav')) {
+                        let tmpDrv = document.createElement('div');
+                        tmpDrv.innerHTML = `
+                            <div class="driver-bottom-nav hidden" id="driver-nav">
+                                <button type="button" class="driver-nav-btn active" id="nav-driver-order" onclick="switchDriverPortalTab('order')">
+                                    <span class="material-symbols-outlined">local_shipping</span><span>Order Kirim</span>
+                                </button>
+                                <button type="button" class="driver-nav-btn" id="nav-driver-riwayat" onclick="switchDriverPortalTab('riwayat')">
+                                    <span class="material-symbols-outlined">history</span><span>Riwayat</span>
+                                </button>
+                                <button type="button" class="driver-nav-btn" id="nav-driver-armada" onclick="switchDriverPortalTab('armada')">
+                                    <span class="material-symbols-outlined">directions_car</span><span>Log Armada</span>
+                                </button>
+                                <button type="button" class="driver-nav-btn" id="nav-driver-dompet" onclick="switchDriverPortalTab('dompet')">
+                                    <span class="material-symbols-outlined">account_balance_wallet</span><span>Dompet Saya</span>
+                                </button>
+                            </div>
+                        `;
+                        if (tmpDrv.firstElementChild) appScr.appendChild(tmpDrv.firstElementChild);
+                    }
+
+                    if (!document.getElementById('submenu-rekap')) {
+                        let tmpSub = document.createElement('div');
+                        tmpSub.innerHTML = `
+                            <div id="submenu-rekap" class="nav-submenu">
+                                <div id="sub-rekap-harian" class="submenu-item" onclick="pindahMenu('rekap')">
+                                    <span class="material-symbols-outlined" style="color:#8AA624;">fact_check</span> Rekap Harian
+                                </div>
+                                <div id="sub-rekap-giling" class="submenu-item" onclick="pindahMenu('giling')">
+                                    <span class="material-symbols-outlined" style="color:#FEA405;">manufacturing</span> Rekap Giling
+                                </div>
+                                <div id="sub-rekap-panggul" class="submenu-item" onclick="pindahMenu('panggul')">
+                                    <span class="material-symbols-outlined" style="color:#1a5c40;">fitness_center</span> Upah Panggul
+                                </div>
+                                <div id="sub-rekap-trip" class="submenu-item" onclick="pindahMenu('trip')">
+                                    <span class="material-symbols-outlined" style="color:#2563eb;">local_shipping</span> Manajemen Trip &amp; Insentif
+                                </div>
+                                <div id="sub-rekap-bbm" class="submenu-item" onclick="pindahMenu('trip-bbm')">
+                                    <span class="material-symbols-outlined" style="color:#d97706;">local_shipping</span> Log &amp; Perawatan Armada
+                                </div>
+                                <div id="sub-rekap-bapera" class="submenu-item hidden" onclick="pindahMenu('bapera')">
+                                    <span class="material-symbols-outlined" style="color:#0284c7;">account_balance</span> Kas BAPERA
+                                </div>
+                            </div>
+                        `;
+                        if (tmpSub.firstElementChild) appScr.appendChild(tmpSub.firstElementChild);
+                    }
+                }
+                ensureNavigationBarsExistCBL();
+
                 // Fungsi baru untuk mengatur visibilitas menu berdasarkan Role dari Supabase
                 function aturAksesMenu(role) {
+                    ensureNavigationBarsExistCBL();
                     // Navigasi Khusus Supir / Kernek vs Navigasi Kantor/Pabrik
                     let drvNav = document.getElementById('driver-nav');
                     let mainNav = document.getElementById('main-nav');
@@ -2923,10 +3049,21 @@
                     let submenuEl = document.getElementById('submenu-rekap');
                     if (submenuEl) submenuEl.classList.remove('show');
 
+                    let isSameMenu = (window._lastMainMenu === menu);
+                    window._lastMainMenu = menu;
+                    if (!isSameMenu) {
+                        try { if (navigator.vibrate) navigator.vibrate(6); } catch (e) { }
+                    }
+
                     document.querySelectorAll('.container').forEach(p => p.classList.add('hidden'));
                     document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
                     let targetPage = document.getElementById('page-' + (menu === 'trip-bbm' ? 'trip' : menu));
-                    if (targetPage) targetPage.classList.remove('hidden');
+                    if (targetPage) {
+                        targetPage.classList.remove('hidden');
+                        targetPage.classList.remove('cbl-fade-up');
+                        void targetPage.offsetWidth;
+                        targetPage.classList.add('cbl-fade-up');
+                    }
                     let targetNav = document.getElementById('nav-' + (menu === 'trip-bbm' || menu === 'bapera' ? 'rekap-group' : menu));
                     if (targetNav) targetNav.classList.add('active');
                     tutupKeyboard();
@@ -2976,7 +3113,12 @@
                         document.querySelectorAll('.container').forEach(p => p.classList.add('hidden'));
                         document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
                         let targetPage = document.getElementById('page-trip');
-                        if (targetPage) targetPage.classList.remove('hidden');
+                        if (targetPage) {
+                            targetPage.classList.remove('hidden');
+                            targetPage.classList.remove('cbl-fade-up');
+                            void targetPage.offsetWidth;
+                            targetPage.classList.add('cbl-fade-up');
+                        }
                         let targetNav = document.getElementById('nav-order-monitor');
                         if (targetNav) targetNav.classList.add('active');
                         tutupKeyboard();
@@ -3067,6 +3209,9 @@
                 }
 
                 function switchTabAnalytics(tab) {
+                    if (typeof window.ensurePetaSebaranAnalyticsUI === 'function') {
+                        window.ensurePetaSebaranAnalyticsUI();
+                    }
                     // SULAP DOM: Tarik paksa layar Pakan ke dalam wadah Analytics (Menyembuhkan blank HP & layout Desktop)
                     let viewPakan = document.getElementById('view-pakan');
                     let pageAnalytics = document.getElementById('page-analytics');
@@ -3075,16 +3220,21 @@
                     }
 
                     // Reset warna tab
-                    document.getElementById('tab-global').classList.remove('active');
-                    document.getElementById('tab-konsumen').classList.remove('active');
-                    if (document.getElementById('tab-pakan')) document.getElementById('tab-pakan').classList.remove('active');
+                    document.getElementById('tab-global')?.classList.remove('active');
+                    document.getElementById('tab-konsumen')?.classList.remove('active');
+                    document.getElementById('tab-pakan')?.classList.remove('active');
+                    document.getElementById('tab-peta')?.classList.remove('active');
 
                     // Sembunyikan semua konten
                     document.querySelectorAll('.analytics-view').forEach(v => v.classList.add('hidden'));
 
                     // Tampilkan tab yang dipilih
-                    document.getElementById('tab-' + tab).classList.add('active');
-                    document.getElementById('view-' + tab).classList.remove('hidden');
+                    document.getElementById('tab-' + tab)?.classList.add('active');
+                    document.getElementById('view-' + tab)?.classList.remove('hidden');
+
+                    if (tab === 'peta' && typeof window.openTabPetaSebaranCBL === 'function') {
+                        window.openTabPetaSebaranCBL();
+                    }
 
                     // Jika admin membuka tab konsumen, sembunyikan sub-menu portal
                     if (tab === 'konsumen' && !window.isCustomerPortal) {
@@ -3132,7 +3282,82 @@
                 function ketikKeyboard(val) { if (activeKeyboardIndex !== null) { let el = document.getElementById('qty-' + activeKeyboardIndex); if (val === '+' && el.value.endsWith('+')) return; if (val === '+' && el.value === '') return; if (val === ',' && el.value.endsWith(',')) return; el.value += val; hitungCalc(activeKeyboardIndex); setTimeout(() => { el.scrollLeft = el.scrollWidth; }, 10); } }
                 function hapusKeyboard() { if (activeKeyboardIndex !== null) { let el = document.getElementById('qty-' + activeKeyboardIndex); el.value = el.value.slice(0, -1); hitungCalc(activeKeyboardIndex); setTimeout(() => { el.scrollLeft = el.scrollWidth; }, 10); } }
 
+                function hitungOprEkspedisiTrukAktif() {
+                    let statusVal = document.querySelector('input[name="status"]:checked')?.value || '';
+                    let nopolVal = String(document.getElementById('input_nopol_masuk')?.value || '').toUpperCase();
+                    let isTrukKantor = nopolVal.includes('8749');
+                    if (statusVal !== 'Masuk' || !isTrukKantor) {
+                        return { eligible: false, nominal: 0, isSjm: false, kfKg: 0, sjmKg: 0, keterangan: '' };
+                    }
+                    let isSjm = false;
+                    let sjmKg = 0;
+                    let kfKg = 0;
+                    let kfNames = [];
+                    if (typeof currentItems !== 'undefined' && Array.isArray(currentItems)) {
+                        currentItems.forEach((item, index) => {
+                            let el = document.getElementById('qty-' + index);
+                            let qty = el ? (parseFloat(el.getAttribute('data-total')) || 0) : 0;
+                            if (qty <= 0) return;
+                            let nm = String(item.nama || item || '').toLowerCase();
+                            if (nm.includes('sjm') || nm.includes('silase jagung manis')) {
+                                isSjm = true;
+                                sjmKg += qty;
+                            } else if (/\bkf\b|kf3|kfzs|kf\s*\d|kurnia/.test(nm)) {
+                                kfKg += qty;
+                                kfNames.push(item.nama || 'KF');
+                            }
+                        });
+                    }
+                    let nomSjm = isSjm ? 600000 : 0;
+                    let nomKf = Math.round(kfKg * 100);
+                    let totalNom = nomSjm + nomKf;
+                    if (totalNom <= 0) {
+                        return { eligible: false, nominal: 0, isSjm: false, kfKg: 0, sjmKg: 0, keterangan: '' };
+                    }
+                    let nf = new Intl.NumberFormat('id-ID');
+                    let parts = [];
+                    if (isSjm) parts.push(`SJM (${nf.format(sjmKg)} Kg) Flat Rp 600.000/rit`);
+                    if (kfKg > 0) parts.push(`Kurnia Feed ${[...new Set(kfNames)].join('/')} (${nf.format(kfKg)} Kg × Rp 100)`);
+                    return {
+                        eligible: true,
+                        nominal: totalNom,
+                        isSjm,
+                        kfKg,
+                        sjmKg,
+                        keterangan: `OPR Ekspedisi Truk D 8749 UA - ${parts.join(' + ')}`
+                    };
+                }
+                window.hitungOprEkspedisiTrukAktif = hitungOprEkspedisiTrukAktif;
+
+                function updateEstimasiOprEkspedisi() {
+                    let grp = document.getElementById('group-opr-ekspedisi');
+                    let chk = document.getElementById('includeOprEkspedisi');
+                    let est = document.getElementById('estimasi-opr-ekspedisi');
+                    if (!grp || !chk || !est) return;
+                    let info = hitungOprEkspedisiTrukAktif();
+                    if (!info.eligible) {
+                        grp.classList.add('hidden');
+                        chk.checked = false;
+                        window._oprEkspedisiUserToggled = false;
+                        est.style.display = 'none';
+                        return;
+                    }
+                    grp.classList.remove('hidden');
+                    if (!window._oprEkspedisiUserToggled) {
+                        chk.checked = true;
+                    }
+                    let nf = new Intl.NumberFormat('id-ID');
+                    if (chk.checked) {
+                        est.style.display = 'block';
+                        est.innerHTML = `Total OPR Ekspedisi: <b>Rp ${nf.format(info.nominal)}</b><br><span style="font-weight:600; color:#475569; font-size:10px;">${info.keterangan}</span>`;
+                    } else {
+                        est.style.display = 'none';
+                    }
+                }
+                window.updateEstimasiOprEkspedisi = updateEstimasiOprEkspedisi;
+
                 function updateEstimasiBongkar() {
+                    if (typeof updateEstimasiOprEkspedisi === 'function') updateEstimasiOprEkspedisi();
                     let checkbox = document.getElementById('uangBongkar');
                     let estimasiEl = document.getElementById('estimasi-bongkar');
                     if (!checkbox || !checkbox.checked) {

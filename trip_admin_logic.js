@@ -150,18 +150,20 @@ async function renderAdminRankingKinerjaKru() {
     });
 
     // Hitung Poin Langsung (Opsi A — Transparan & Tanpa Dobel Hitung)
-    // Muat Keluar: 1 poin / 100 Kg | Bongkar Masuk: 1 poin / 100 Kg | Rit Jual: 5 poin | Rit Mutasi: 15 poin
+    // Muat Keluar (Penjualan + Mutasi): 1 poin / 100 Kg | Bongkar Masuk: 1 poin / 100 Kg | Rit Jual: 5 poin | Rit Mutasi: 15 poin
     let rows = Object.values(map).map(u => {
-        let poinMuat = Math.round(u.kgMuat / 100);
+        let totalKgKeluar = u.kgMuat + u.kgMutasi;
+        let poinMuat = Math.round(totalKgKeluar / 100);
         let poinBongkar = Math.round(u.kgBongkar / 100);
         let poinRitJual = u.ritJual * 5;
         let poinRitMutasi = u.ritMutasi * 15;
         let totalPoin = poinMuat + poinBongkar + poinRitJual + poinRitMutasi;
-        let totalKgFisik = u.kgMuat + u.kgBongkar + u.kgMutasi;
+        let totalKgFisik = totalKgKeluar + u.kgBongkar;
         let totalRit = u.ritJual + u.ritMutasi;
         let totalSuportif = u.ritMutasi + u.sesiBongkar;
         return {
             ...u,
+            kgMuat: totalKgKeluar,
             poinMuat,
             poinBongkar,
             poinRitJual,
@@ -567,60 +569,284 @@ async function prosesKlaimInsentifAdmin(klaimId, newStatus) {
     let klaim = (cachedAdminAllClaims || []).find(k => k.id == klaimId);
     if (!klaim) return alert("Data pengajuan tidak ditemukan.");
 
-    let nf = new Intl.NumberFormat('id-ID');
-    let alasan = '';
     if (newStatus === 'CAIR') {
-        let isUpahPanggul = (klaim.jenis_klaim === 'UPAH_PANGGUL');
-        let chkCf = document.getElementById('chk-klaim-auto-cashflow');
-        let autoCfMsg = isUpahPanggul
-            ? '\n(Upah Panggul = Operasional Kandang, TIDAK dicatat ke Cashflow Pakan).'
-            : ((!chkCf || chkCf.checked) ? '\nNominal juga akan dicatat otomatis sebagai Uang Keluar di Cashflow Pakan.' : '');
-        let labelJenis = isUpahPanggul ? 'Upah Panggul' : 'tabungan Insentif Muat';
-        if (!confirm(`Setujui & cairkan ${labelJenis} ${klaim.nama_kru} sebesar Rp ${nf.format(klaim.nominal)}?${autoCfMsg}`)) return;
-    } else {
-        alasan = prompt(`Alasan menolak pengajuan pencairan ${klaim.nama_kru} (opsional):`, '') || '';
+        bukaModalAccKlaimAdmin(klaim);
+        return;
     }
+
+    let alasan = prompt(`Alasan menolak pengajuan pencairan ${klaim.nama_kru} (opsional):`, '') || '';
+    try {
+        let oldMeta = parseManifestSafe(klaim._raw)[0] || {};
+        let newMeta = {
+            ...oldMeta,
+            status: 'DITOLAK',
+            tanggal_cair: null,
+            disetujui_oleh: activeUser || 'Admin',
+            alasan_tolak: alasan,
+            cashflow_id: null
+        };
+        let res = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?id=eq.${klaimId}`, {
+            method: 'PATCH',
+            headers: getSupaWriteHeaders('minimal'),
+            body: JSON.stringify({
+                status_klaim: 'DITOLAK',
+                manifest_items: [newMeta]
+            })
+        });
+        if (!res.ok) throw new Error("Gagal menolak pengajuan.");
+        alert(`Pengajuan pencairan ${klaim.nama_kru} ditolak.`);
+        await renderRekapPayrollAdmin();
+    } catch (err) {
+        alert("Gagal memproses penolakan: " + err.message);
+    }
+}
+
+function bukaModalAccKlaimAdmin(klaim) {
+    if (!klaim) return;
+    let nf = new Intl.NumberFormat('id-ID');
+    let isUpahPanggul = (klaim.jenis_klaim === 'UPAH_PANGGUL');
+    let labelJenis = isUpahPanggul ? 'Upah Panggul' : 'Tabungan Insentif Muat';
+    let isTfDefault = String(klaim.catatan || '').toLowerCase().includes('transfer');
+
+    document.getElementById('modal-acc-klaim-kru-admin')?.remove();
+    let wrap = document.createElement('div');
+    wrap.id = 'modal-acc-klaim-kru-admin';
+    wrap.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.72); backdrop-filter:blur(2px); z-index:10098; display:flex; align-items:center; justify-content:center; padding:16px; box-sizing:border-box;';
+    wrap.innerHTML = `
+        <div style="background:#ffffff; border-radius:16px; width:100%; max-width:410px; padding:18px; box-shadow:0 20px 44px rgba(0,0,0,0.34);">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <div style="font-size:15px; font-weight:900; color:#0f172a; display:flex; align-items:center; gap:6px;">
+                    <span class="material-symbols-outlined" style="font-size:21px; color:#15803d;">verified</span>
+                    ACC &amp; Pencairan Saldo Kru
+                </div>
+                <button type="button" onclick="document.getElementById('modal-acc-klaim-kru-admin')?.remove()"
+                    style="background:#f1f5f9; border:none; width:28px; height:28px; border-radius:8px; cursor:pointer; font-weight:800; color:#475569;">✕</button>
+            </div>
+
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:10px 12px; margin-bottom:12px; font-size:12px;">
+                <div style="font-weight:800; color:#0f172a;">${klaim.nama_kru} <span style="font-weight:600; color:#64748b;">(${labelJenis})</span></div>
+                <div style="font-size:18px; font-weight:900; color:#15803d; margin-top:3px;">Rp ${nf.format(klaim.nominal || 0)}</div>
+                ${klaim.catatan ? `<div style="font-size:11px; color:#475569; margin-top:3px;">Catatan: ${klaim.catatan}</div>` : ''}
+            </div>
+
+            <div style="margin-bottom:10px;">
+                <label style="display:block; font-size:11.5px; font-weight:800; color:#334155; margin-bottom:4px;">Metode Pembayaran</label>
+                <select id="acc-klaim-metode" style="width:100%; padding:8px 10px; border:1.5px solid #cbd5e1; border-radius:8px; font-size:12px; font-weight:700; background:#ffffff;">
+                    <option value="Cash" ${!isTfDefault ? 'selected' : ''}>Cash / Tunai</option>
+                    <option value="Transfer" ${isTfDefault ? 'selected' : ''}>Transfer Bank / E-Wallet</option>
+                </select>
+            </div>
+
+            <div style="margin-bottom:12px;">
+                <label style="display:block; font-size:11.5px; font-weight:800; color:#334155; margin-bottom:5px;">Lampirkan Bukti Transfer / Foto Kuitansi TTD (Opsional)</label>
+                <input type="file" id="acc-klaim-bukti-file" accept="image/*" class="hidden" onchange="window._accKlaimPastedFile=null; if(typeof previewFotoKameraBbmCBL==='function') previewFotoKameraBbmCBL(this, 'acc-klaim-bukti-preview', 'btn-pilih-bukti-acc-klaim')">
+                <div style="display:flex; gap:6px;">
+                    <button type="button" id="btn-pilih-bukti-acc-klaim" onclick="document.getElementById('acc-klaim-bukti-file').click()"
+                        style="flex:1; padding:9px 10px; border:1.5px solid #2563eb; border-radius:9px; background:#eff6ff; color:#1d4ed8; font-size:11.5px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px;">
+                        <span class="material-symbols-outlined" style="font-size:16px;">photo_camera</span> Foto / File
+                    </button>
+                    <button type="button" id="btn-paste-bukti-acc-klaim" onclick="pasteBuktiAccKlaimDariClipboard()"
+                        style="flex:1; padding:9px 10px; border:1.5px dashed #16a34a; border-radius:9px; background:#f0fdf4; color:#15803d; font-size:11.5px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px;">
+                        <span class="material-symbols-outlined" style="font-size:16px;">content_paste</span> Paste Gambar
+                    </button>
+                </div>
+                <div id="acc-klaim-bukti-preview" class="hidden" style="margin-top:7px; text-align:center;"></div>
+            </div>
+
+            ${!isUpahPanggul ? `
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:9px 11px; margin-bottom:14px; display:flex; flex-direction:column; gap:7px; font-size:11.5px; font-weight:700; color:#1e293b;">
+                    <label style="display:flex; align-items:center; gap:7px; cursor:pointer; margin:0;">
+                        <input type="checkbox" id="acc-klaim-chk-cashflow" checked style="width:16px; height:16px; accent-color:#15803d;">
+                        <span>Catat otomatis ke Cashflow Pakan (Uang Keluar)</span>
+                    </label>
+                    <label style="display:flex; align-items:center; gap:7px; cursor:pointer; margin:0;">
+                        <input type="checkbox" id="acc-klaim-chk-rembes" checked style="width:16px; height:16px; accent-color:#2563eb;">
+                        <span>Sinkron ke Dompet Rembes (jika ditalangi pribadi)</span>
+                    </label>
+                </div>
+            ` : `
+                <div style="font-size:11px; color:#64748b; margin-bottom:12px;">ℹ️ Upah Panggul = Operasional Kandang (tidak masuk Cashflow Pakan).</div>
+            `}
+
+            <div style="display:flex; gap:8px;">
+                <button type="button" onclick="document.getElementById('modal-acc-klaim-kru-admin')?.remove()"
+                    style="flex:1; padding:10px; border-radius:9px; border:1px solid #cbd5e1; background:#f8fafc; color:#475569; font-size:12px; font-weight:800; cursor:pointer;">Batal</button>
+                <button type="button" id="btn-submit-acc-klaim-admin" onclick="eksekusiAccKlaimAdmin(${klaim.id})"
+                    style="flex:2; padding:10px; border-radius:9px; border:none; background:#15803d; color:#ffffff; font-size:12px; font-weight:800; cursor:pointer;">Setujui &amp; Cairkan</button>
+            </div>
+        </div>
+    `;
+    window._accKlaimPastedFile = null;
+    document.body.appendChild(wrap);
+}
+window.bukaModalAccKlaimAdmin = bukaModalAccKlaimAdmin;
+
+function setPreviewPastedAccKlaim(file) {
+    if (!file) return;
+    window._accKlaimPastedFile = file;
+    let fr = new FileReader();
+    fr.onload = (ev) => {
+        let previewEl = document.getElementById('acc-klaim-bukti-preview');
+        let btnPaste = document.getElementById('btn-paste-bukti-acc-klaim');
+        if (previewEl) {
+            previewEl.innerHTML = `<img src="${ev.target.result}" alt="Preview Bukti" style="max-width:100%; max-height:130px; border-radius:8px; border:1.5px solid #86efac; object-fit:contain; background:#ffffff;">`;
+            previewEl.classList.remove('hidden');
+        }
+        if (btnPaste) {
+            btnPaste.style.background = '#dcfce7';
+            btnPaste.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px;">check_circle</span> Gambar Ditempel`;
+        }
+    };
+    fr.readAsDataURL(file);
+}
+
+async function pasteBuktiAccKlaimDariClipboard() {
+    try {
+        if (!navigator.clipboard || !navigator.clipboard.read) {
+            return alert("Browser ini tidak mendukung tombol paste langsung. Gunakan Ctrl+V / Cmd+V saat modal terbuka, atau klik Foto / File.");
+        }
+        let items = await navigator.clipboard.read();
+        for (let item of items) {
+            let imgType = item.types.find(t => t.startsWith('image/'));
+            if (imgType) {
+                let blob = await item.getType(imgType);
+                let file = new File([blob], `paste_bukti_${Date.now()}.png`, { type: imgType });
+                setPreviewPastedAccKlaim(file);
+                return;
+            }
+        }
+        alert("Tidak ada gambar di clipboard. Copy gambar/screenshot dulu dari WA, lalu klik Paste Gambar.");
+    } catch (err) {
+        alert("Gagal membaca clipboard (atau izin ditolak). Anda juga bisa langsung tekan Ctrl+V / Cmd+V.");
+    }
+}
+window.pasteBuktiAccKlaimDariClipboard = pasteBuktiAccKlaimDariClipboard;
+
+// Dukung Ctrl+V / Cmd+V langsung saat modal ACC Pencairan terbuka
+document.addEventListener('paste', (e) => {
+    if (!document.getElementById('modal-acc-klaim-kru-admin')) return;
+    let items = e.clipboardData?.items || [];
+    for (let i = 0; i < items.length; i++) {
+        if (items[i].type && items[i].type.startsWith('image/')) {
+            let file = items[i].getAsFile();
+            if (file) {
+                e.preventDefault();
+                setPreviewPastedAccKlaim(file);
+                break;
+            }
+        }
+    }
+});
+
+async function eksekusiAccKlaimAdmin(klaimId) {
+    let klaim = (cachedAdminAllClaims || []).find(k => k.id == klaimId);
+    if (!klaim) return alert("Data pengajuan tidak ditemukan.");
+
+    let btn = document.getElementById('btn-submit-acc-klaim-admin');
+    if (btn) { btn.disabled = true; btn.innerText = 'Memproses pencairan...'; }
+
+    let nf = new Intl.NumberFormat('id-ID');
+    let isUpahPanggul = (klaim.jenis_klaim === 'UPAH_PANGGUL');
+    let metode = document.getElementById('acc-klaim-metode')?.value || 'Cash';
+    let catatCF = !isUpahPanggul && (document.getElementById('acc-klaim-chk-cashflow')?.checked ?? true);
+    let masukRembes = !isUpahPanggul && (document.getElementById('acc-klaim-chk-rembes')?.checked ?? true);
+    let fileInput = document.getElementById('acc-klaim-bukti-file');
+    let file = fileInput?.files?.[0] || window._accKlaimPastedFile || null;
 
     let nowIso = new Date().toISOString();
     let tglToday = nowIso.split('T')[0];
     let cashflowId = null;
+    let buktiUrl = '';
 
     try {
-        if (newStatus === 'CAIR' && klaim.jenis_klaim !== 'UPAH_PANGGUL') {
-            let chkCf = document.getElementById('chk-klaim-auto-cashflow');
-            if (!chkCf || chkCf.checked) {
-                cashflowId = await catatPencairanKruKeCashflow(klaim.nama_kru, klaim.nominal, klaim.catatan, tglToday);
+        if (file && typeof uploadGambarKeSupabase === 'function') {
+            if (btn) btn.innerText = 'Mengunggah bukti...';
+            let rawDataUrl = await new Promise((resolve, reject) => {
+                let fr = new FileReader();
+                fr.onload = () => resolve(fr.result);
+                fr.onerror = () => reject(new Error('Gagal membaca file bukti'));
+                fr.readAsDataURL(file);
+            });
+            let compRes = (typeof kompresDataUrlAgarRamping === 'function')
+                ? await kompresDataUrlAgarRamping(rawDataUrl, 380000)
+                : rawDataUrl;
+            let finalDataUrl = (compRes && typeof compRes === 'object') ? (compRes.dataUrl || rawDataUrl) : compRes;
+            let parts = finalDataUrl.split(',');
+            let mimeMatch = parts[0].match(/:(.*?);/);
+            let mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+            let base64 = parts[1];
+            let rawFilename = `bukti_pencairan_${String(klaim.nama_kru || 'kru').replace(/[^a-zA-Z0-9]/g, '_')}_${tglToday}_${Date.now()}.jpg`;
+            buktiUrl = await uploadGambarKeSupabase(base64, mime, 'cashflow', rawFilename);
+        }
+
+        if (catatCF) {
+            cashflowId = await catatPencairanKruKeCashflow(klaim.nama_kru, klaim.nominal, klaim.catatan, tglToday, buktiUrl || '-', metode);
+        }
+
+        if (masukRembes) {
+            try {
+                let nowTimeStr = new Date().toTimeString().slice(0, 5);
+                let ketRem = `Pencairan Insentif Kru - ${klaim.nama_kru}${klaim.catatan ? ` (${klaim.catatan})` : ''}`;
+                await fetch(`${SUPA_URL}/rest/v1/dompet_rembes`, {
+                    method: 'POST',
+                    headers: {
+                        'apikey': SUPA_ANON_KEY,
+                        'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                        'Content-Type': 'application/json',
+                        'Prefer': 'return=minimal'
+                    },
+                    body: JSON.stringify({
+                        tanggal: tglToday,
+                        waktu: nowTimeStr,
+                        jenis: 'Keluar',
+                        metode: metode,
+                        kategori: 'Insentif / Sharing Kru',
+                        relasi: klaim.nama_kru,
+                        nominal: Math.round(Number(klaim.nominal) || 0),
+                        keterangan: ketRem,
+                        bukti_url: buktiUrl || '-',
+                        struk_status: buktiUrl ? 'ADA' : 'BELUM',
+                        masuk_cashflow: catatCF,
+                        cashflow_id: cashflowId,
+                        status_reimburse: 'BELUM',
+                        petugas: activeUser || 'Admin'
+                    })
+                });
+            } catch (errRemK) {
+                console.warn("Sinkron pencairan kru ke dompet_rembes gagal (non-fatal):", errRemK);
             }
         }
 
         let oldMeta = parseManifestSafe(klaim._raw)[0] || {};
         let newMeta = {
             ...oldMeta,
-            status: newStatus,
-            tanggal_cair: newStatus === 'CAIR' ? nowIso : null,
+            status: 'CAIR',
+            tanggal_cair: nowIso,
             disetujui_oleh: activeUser || 'Admin',
-            alasan_tolak: alasan,
-            cashflow_id: cashflowId
+            alasan_tolak: '',
+            cashflow_id: cashflowId,
+            bukti_url: buktiUrl || oldMeta.bukti_url || ''
         };
 
         let res = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?id=eq.${klaimId}`, {
             method: 'PATCH',
             headers: getSupaWriteHeaders('minimal'),
             body: JSON.stringify({
-                status_klaim: newStatus,
+                status_klaim: 'CAIR',
                 manifest_items: [newMeta]
             })
         });
         if (!res.ok) throw new Error("Gagal memperbarui status pengajuan.");
 
-        alert(newStatus === 'CAIR'
-            ? `Pencairan Rp ${nf.format(klaim.nominal)} untuk ${klaim.nama_kru} telah disetujui.`
-            : `Pengajuan pencairan ${klaim.nama_kru} ditolak.`);
+        document.getElementById('modal-acc-klaim-kru-admin')?.remove();
+        alert(`✅ Pencairan Rp ${nf.format(klaim.nominal)} untuk ${klaim.nama_kru} telah disetujui${masukRembes ? ' & tersinkron ke Dompet Rembes' : ''}.`);
         await renderRekapPayrollAdmin();
     } catch (err) {
         alert("Gagal memproses pengajuan: " + err.message);
+        if (btn) { btn.disabled = false; btn.innerText = 'Setujui & Cairkan'; }
     }
 }
+window.eksekusiAccKlaimAdmin = eksekusiAccKlaimAdmin;
 
 function bukaModalCairkanManualAdmin(userId) {
     let users = window.tripState.cachedUsers || [];
@@ -689,7 +915,7 @@ async function resetTitikGpsKonsumenAdmin(encodedRelasi, tripId) {
     let relasiNama = encodedRelasi ? decodeURIComponent(encodedRelasi) : '';
     let labelTarget = relasiNama || `Trip #${tripId}`;
     if (!confirm(`Reset & hapus titik koordinat GPS untuk "${labelTarget}"?\n\nKoordinat di Master Relasi dan trip ini akan dikosongkan sehingga akan terkunci ulang saat pengantaran berikutnya.`)) {
-        return;
+        return false;
     }
 
     let headers = getSupaWriteHeaders('minimal');
@@ -704,6 +930,9 @@ async function resetTitikGpsKonsumenAdmin(encodedRelasi, tripId) {
                 window.tripState.cachedRelasiMap[relasiNama].lat = null;
                 window.tripState.cachedRelasiMap[relasiNama].lng = null;
             }
+            if (typeof removeGpsVerifiedInfoCBL === 'function') {
+                await removeGpsVerifiedInfoCBL(relasiNama);
+            }
         }
         if (tripId) {
             await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?id=eq.${tripId}`, {
@@ -712,13 +941,324 @@ async function resetTitikGpsKonsumenAdmin(encodedRelasi, tripId) {
                 body: JSON.stringify({ lat_end: null, lng_end: null, jarak_tempuh_km: 0 })
             });
         }
+        document.getElementById('modal-status-gps-konsumen-admin')?.remove();
         await renderRekapPayrollAdmin();
         alert(`Titik koordinat GPS untuk "${labelTarget}" berhasil direset (kosong kembali).`);
+        return true;
     } catch (err) {
         alert("Gagal mereset titik GPS: " + err.message);
+        return false;
     }
 }
 window.resetTitikGpsKonsumenAdmin = resetTitikGpsKonsumenAdmin;
+
+// ====================================================================
+// TAHAP 3: MODAL DETAIL, ALAMAT LENGKAP & VERIFIKASI TITIK GPS KONSUMEN
+// ====================================================================
+async function fetchReverseGeocodeDanRuteGudangCBL(lat, lng) {
+    let la = parseFloat(lat), ln = parseFloat(lng);
+    let fallbackKm = Math.round(hitungEstimasiJarakRealistis(LAT_GUDANG_CBL, LNG_GUDANG_CBL, la, ln) * 10) / 10;
+    let fallbackMin = Math.max(4, Math.round((fallbackKm / 30) * 60));
+    let result = {
+        fullAddress: '',
+        postcode: '-',
+        desaKecamatan: '',
+        kotaProvinsi: '',
+        jarakKm: fallbackKm,
+        estMenit: fallbackMin
+    };
+
+    let pNom = fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${la}&lon=${ln}&accept-language=id`, {
+        headers: { 'Accept': 'application/json' }
+    }).then(r => r.ok ? r.json() : null).catch(() => null);
+
+    let pOsrm = fetch(`https://router.project-osrm.org/route/v1/driving/${LNG_GUDANG_CBL},${LAT_GUDANG_CBL};${ln},${la}?overview=false`)
+        .then(r => r.ok ? r.json() : null).catch(() => null);
+
+    let [nomData, osrmData] = await Promise.all([pNom, pOsrm]);
+
+    if (nomData) {
+        let a = nomData.address || {};
+        result.postcode = a.postcode || '-';
+        let desa = a.village || a.suburb || a.hamlet || a.neighbourhood || '';
+        let kec = a.municipality || a.city_district || a.county || a.town || '';
+        let kota = a.city || a.regency || a.state_district || '';
+        let prov = a.state || '';
+        result.desaKecamatan = [desa, kec].filter(Boolean).join(', ');
+        result.kotaProvinsi = [kota, prov].filter(Boolean).join(', ');
+        result.fullAddress = nomData.display_name || [a.road, desa, kec, kota, prov, a.postcode].filter(Boolean).join(', ');
+    }
+
+    if (osrmData && osrmData.code === 'Ok' && osrmData.routes && osrmData.routes[0]) {
+        let distKm = Math.round((osrmData.routes[0].distance / 1000) * 10) / 10;
+        // Durasi OSRM mobil penumpang dikali faktor 1.25 untuk armada pickup bermuatan pakan
+        let durMin = Math.max(3, Math.round((osrmData.routes[0].duration / 60) * 1.25));
+        if (distKm > 0) result.jarakKm = distKm;
+        if (durMin > 0) result.estMenit = durMin;
+    }
+
+    return result;
+}
+
+async function bukaModalStatusGpsKonsumenAdmin(encodedRelasi, tripId) {
+    let relasiNama = encodedRelasi ? decodeURIComponent(encodedRelasi) : '';
+    let tr = (typeof cachedAdminAllCutoffTrips !== 'undefined' ? cachedAdminAllCutoffTrips : []).find(t => Number(t.id) === Number(tripId))
+        || (window.tripState?.cachedTrips || []).find(t => Number(t.id) === Number(tripId)) || null;
+    if (!relasiNama && tr) {
+        let m = parseManifestSafe(tr);
+        relasiNama = m[0]?.relasi || tr.catatan || `Trip #${tripId}`;
+    }
+
+    let rData = window.tripState?.cachedRelasiMap?.[relasiNama] || {};
+    let lat = (tr && tr.lat_end ? parseFloat(tr.lat_end) : null) || (rData.lat ? parseFloat(rData.lat) : null);
+    let lng = (tr && tr.lng_end ? parseFloat(tr.lng_end) : null) || (rData.lng ? parseFloat(rData.lng) : null);
+
+    if (!lat || !lng) {
+        alert(`Titik koordinat GPS untuk "${relasiNama || 'Konsumen'}" belum tercatat di sistem.`);
+        return;
+    }
+
+    let regInfo = (typeof getGpsVerifiedInfoCBL === 'function') ? getGpsVerifiedInfoCBL(relasiNama) : null;
+    let isVerified = !!(regInfo && regInfo.verified);
+    let selesaiOlehRaw = tr?.selesai_oleh ? String(tr.selesai_oleh).replace(/\s*\(Darurat\)/i, '').trim() : (regInfo?.lockedBy || '');
+    let safeEnc = encodeURIComponent(relasiNama);
+
+    let initEst = (typeof estimasiJarakDanMenitDariGudangCBL === 'function')
+        ? estimasiJarakDanMenitDariGudangCBL(lat, lng, relasiNama)
+        : { jarakKm: 0, estMenit: 0 };
+
+    document.getElementById('modal-status-gps-konsumen-admin')?.remove();
+    let wrap = document.createElement('div');
+    wrap.id = 'modal-status-gps-konsumen-admin';
+    wrap.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.66); backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); z-index:10098; display:flex; align-items:center; justify-content:center; padding:16px; box-sizing:border-box;';
+
+    wrap.innerHTML = `
+        <div class="cbl-modal-card" style="background:#ffffff; border-radius:18px; width:100%; max-width:430px; padding:20px; box-shadow:0 24px 48px rgba(15,23,42,0.32); border:1px solid #e2e8f0; max-height:92vh; overflow-y:auto;">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:12px;">
+                <div>
+                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                        <span id="gps-modal-status-badge" style="background:${isVerified ? '#dcfce7' : '#fef3c7'}; color:${isVerified ? '#15803d' : '#b45309'}; border:1px solid ${isVerified ? '#86efac' : '#fde68a'}; font-size:10px; font-weight:800; padding:2px 8px; border-radius:99px; display:inline-flex; align-items:center; gap:3px;">
+                            <span class="material-symbols-outlined" style="font-size:13px;">${isVerified ? 'verified' : 'pending'}</span>
+                            ${isVerified ? 'TITIK GPS TERVERIFIKASI' : 'BELUM DIVERIFIKASI'}
+                        </span>
+                    </div>
+                    <h3 style="margin:6px 0 2px 0; font-size:17px; font-weight:800; color:#0f172a;">${relasiNama || 'Konsumen'}</h3>
+                    <div style="font-size:11px; color:#64748b;">
+                        Koordinat: <b>${lat.toFixed(6)}, ${lng.toFixed(6)}</b>
+                        ${selesaiOlehRaw ? ` · Dikunci oleh: <b style="color:#0f172a;">${selesaiOlehRaw}</b>` : ''}
+                    </div>
+                </div>
+                <button type="button" onclick="document.getElementById('modal-status-gps-konsumen-admin')?.remove()"
+                    style="background:#f1f5f9; border:none; width:30px; height:30px; border-radius:8px; cursor:pointer; font-weight:800; color:#475569; flex-shrink:0;">✕</button>
+            </div>
+
+            <!-- Metrik Jarak & Waktu Tempuh dari Gudang CBL -->
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px;">
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:10px 12px;">
+                    <div style="font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase;">Jarak dari Gudang</div>
+                    <div id="gps-modal-jarak" class="cbl-stat-val" style="font-size:16px; font-weight:800; color:#0f172a; margin-top:2px;">
+                        ${initEst.jarakKm > 0 ? `${initEst.jarakKm} Km` : 'Menghitung...'}
+                    </div>
+                    <div id="gps-modal-jarak-pp" style="font-size:10px; color:#64748b; margin-top:1px;">
+                        ${initEst.jarakKm > 0 ? `Pulang-Pergi ~${Math.round(initEst.jarakKm * 2 * 10) / 10} Km` : '-'}
+                    </div>
+                </div>
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:10px 12px;">
+                    <div style="font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase;">Waktu Tempuh</div>
+                    <div id="gps-modal-menit" class="cbl-stat-val" style="font-size:16px; font-weight:800; color:#15803d; margin-top:2px;">
+                        ${initEst.estMenit > 0 ? `~${initEst.estMenit} Menit` : 'Menghitung...'}
+                    </div>
+                    <div style="font-size:10px; color:#64748b; margin-top:1px;">Sekali jalan armada pakan</div>
+                </div>
+            </div>
+
+            <!-- Alamat Lengkap & Kode Pos (Reverse Geocoding) -->
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:12px; margin-bottom:12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:5px;">
+                    <span style="font-size:10.5px; font-weight:800; color:#334155; text-transform:uppercase; display:inline-flex; align-items:center; gap:4px;">
+                        <span class="material-symbols-outlined" style="font-size:14px; color:#15803d;">place</span> Alamat Lengkap Titik GPS
+                    </span>
+                    <span id="gps-modal-postcode" style="background:#ffffff; border:1px solid #cbd5e1; color:#0f172a; font-size:10px; font-weight:800; padding:2px 7px; border-radius:6px;">
+                        Kode Pos: ${regInfo?.postcode || '...'}
+                    </span>
+                </div>
+                <div id="gps-modal-address" style="font-size:12px; color:#1e293b; line-height:1.45; font-weight:500;">
+                    ${regInfo?.address ? regInfo.address : '<span style="color:#64748b; font-style:italic;">Mengambil detail jalan, desa/kecamatan & kode pos dari koordinat...</span>'}
+                </div>
+                <div style="margin-top:9px; padding-top:8px; border-top:1px dashed #e2e8f0; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <a href="https://www.google.com/maps?q=${lat},${lng}" target="_blank"
+                        style="font-size:11px; font-weight:800; color:#1d4ed8; text-decoration:none; display:inline-flex; align-items:center; gap:4px;">
+                        <span class="material-symbols-outlined" style="font-size:15px;">open_in_new</span> Cek Titik di Google Maps
+                    </a>
+                    <a href="https://www.google.com/maps/dir/?api=1&origin=${LAT_GUDANG_CBL},${LNG_GUDANG_CBL}&destination=${lat},${lng}&travelmode=driving" target="_blank"
+                        style="font-size:11px; font-weight:800; color:#15803d; text-decoration:none; display:inline-flex; align-items:center; gap:4px;">
+                        <span class="material-symbols-outlined" style="font-size:15px;">directions</span> Lihat Rute dari Gudang
+                    </a>
+                </div>
+            </div>
+
+            ${isVerified ? `
+                <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:10px; padding:9px 11px; margin-bottom:12px; font-size:11px; color:#166534;">
+                    <b>Sudah diverifikasi</b> oleh ${regInfo.verifiedBy || 'Admin'}${regInfo.verifiedAt ? ` (${new Date(regInfo.verifiedAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })})` : ''}.
+                </div>
+            ` : ''}
+
+            <div style="display:flex; flex-direction:column; gap:8px;">
+                <button type="button" id="btn-verifikasi-gps-konsumen" onclick="verifikasiTitikGpsKonsumenAdmin('${safeEnc}', ${tripId || 0}, ${lat}, ${lng})"
+                    style="width:100%; padding:12px 14px; border-radius:11px; border:none; background:#15803d; color:#ffffff; font-size:12.5px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; box-shadow:0 4px 12px rgba(21,128,61,0.22);">
+                    <span class="material-symbols-outlined" style="font-size:17px;">verified</span>
+                    ${isVerified ? 'Verifikasi Ulang & Kirim Notif Apresiasi' : 'Verifikasi Titik GPS & Kirim Notif ke Kru'}
+                </button>
+                <div style="display:flex; gap:8px;">
+                    <button type="button" onclick="resetTitikGpsKonsumenAdmin('${safeEnc}', ${tripId || 0})"
+                        style="flex:1; padding:10px 12px; border-radius:10px; border:1px solid #fecaca; background:#fef2f2; color:#dc2626; font-size:11.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:4px;">
+                        <span class="material-symbols-outlined" style="font-size:15px;">wrong_location</span> Hapus / Reset Koordinat
+                    </button>
+                    <button type="button" onclick="document.getElementById('modal-status-gps-konsumen-admin')?.remove()"
+                        style="padding:10px 14px; border-radius:10px; border:1px solid #cbd5e1; background:#f8fafc; color:#475569; font-size:11.5px; font-weight:800; cursor:pointer;">
+                        Tutup
+                    </button>
+                </div>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(wrap);
+
+    // Fetch live reverse geocoding & OSRM distance
+    window._lastGpsModalGeoCache = {
+        relasiNama,
+        lat,
+        lng,
+        address: regInfo?.address || '',
+        postcode: regInfo?.postcode || '-',
+        jarakKm: initEst.jarakKm || 0,
+        estMenit: initEst.estMenit || 0
+    };
+
+    if (!regInfo?.address || !regInfo?.jarakKm) {
+        let geo = await fetchReverseGeocodeDanRuteGudangCBL(lat, lng);
+        window._lastGpsModalGeoCache = {
+            relasiNama,
+            lat,
+            lng,
+            address: geo.fullAddress || `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+            postcode: geo.postcode || '-',
+            jarakKm: geo.jarakKm,
+            estMenit: geo.estMenit
+        };
+        let elAddr = document.getElementById('gps-modal-address');
+        let elPost = document.getElementById('gps-modal-postcode');
+        let elJarak = document.getElementById('gps-modal-jarak');
+        let elJarakPp = document.getElementById('gps-modal-jarak-pp');
+        let elMenit = document.getElementById('gps-modal-menit');
+        if (elAddr) elAddr.innerText = window._lastGpsModalGeoCache.address;
+        if (elPost) elPost.innerText = `Kode Pos: ${window._lastGpsModalGeoCache.postcode}`;
+        if (elJarak) elJarak.innerText = `${geo.jarakKm} Km`;
+        if (elJarakPp) elJarakPp.innerText = `Pulang-Pergi ~${Math.round(geo.jarakKm * 2 * 10) / 10} Km`;
+        if (elMenit) elMenit.innerText = `~${geo.estMenit} Menit`;
+
+        // Simpan cache alamat & jarak meskipun belum diklik verifikasi agar buka berikutnya instan
+        if (typeof upsertGpsVerifiedInfoCBL === 'function' && relasiNama) {
+            upsertGpsVerifiedInfoCBL(relasiNama, {
+                lat,
+                lng,
+                address: window._lastGpsModalGeoCache.address,
+                postcode: window._lastGpsModalGeoCache.postcode,
+                jarakKm: geo.jarakKm,
+                estMenit: geo.estMenit,
+                lockedBy: selesaiOlehRaw || regInfo?.lockedBy || ''
+            }).catch(() => {});
+        }
+    }
+}
+window.bukaModalStatusGpsKonsumenAdmin = bukaModalStatusGpsKonsumenAdmin;
+
+async function verifikasiTitikGpsKonsumenAdmin(encodedRelasi, tripId, lat, lng) {
+    let relasiNama = encodedRelasi ? decodeURIComponent(encodedRelasi) : 'Konsumen';
+    let btn = document.getElementById('btn-verifikasi-gps-konsumen');
+    let origHtml = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.innerText = 'Memverifikasi & mengirim apresiasi...'; }
+
+    try {
+        let tr = (typeof cachedAdminAllCutoffTrips !== 'undefined' ? cachedAdminAllCutoffTrips : []).find(t => Number(t.id) === Number(tripId))
+            || (window.tripState?.cachedTrips || []).find(t => Number(t.id) === Number(tripId)) || null;
+        let cache = (window._lastGpsModalGeoCache && window._lastGpsModalGeoCache.relasiNama === relasiNama)
+            ? window._lastGpsModalGeoCache
+            : await fetchReverseGeocodeDanRuteGudangCBL(lat, lng);
+
+        let selesaiOlehNama = tr?.selesai_oleh ? String(tr.selesai_oleh).replace(/\s*\(Darurat\)/i, '').trim() : '';
+        let nowIso = new Date().toISOString();
+        let verifikator = (typeof activeUser !== 'undefined' && activeUser) ? activeUser : 'Admin Pusat';
+
+        // 1. Simpan ke Cloud Registry Verifikasi GPS
+        await upsertGpsVerifiedInfoCBL(relasiNama, {
+            verified: true,
+            verifiedBy: verifikator,
+            verifiedAt: nowIso,
+            lat: parseFloat(lat),
+            lng: parseFloat(lng),
+            address: cache.address || cache.fullAddress || '',
+            postcode: cache.postcode || '-',
+            jarakKm: Number(cache.jarakKm) || 0,
+            estMenit: Number(cache.estMenit) || 0,
+            lockedBy: selesaiOlehNama
+        });
+
+        // 2. Sinkron jarak_pp_km & alamat (jika alamat di master_relasi masih kosong)
+        let rData = window.tripState?.cachedRelasiMap?.[relasiNama];
+        if (rData) {
+            let patchRel = { lat: parseFloat(lat), lng: parseFloat(lng) };
+            if (Number(cache.jarakKm) > 0) {
+                patchRel.jarak_pp_km = Math.round(Number(cache.jarakKm) * 2 * 10) / 10;
+            }
+            let addrClean = String(cache.address || cache.fullAddress || '').trim();
+            if (!rData.alamat && addrClean) {
+                patchRel.alamat = addrClean.slice(0, 180);
+            }
+            await fetch(`${SUPA_URL}/rest/v1/master_relasi?nama=eq.${encodeURIComponent(relasiNama)}`, {
+                method: 'PATCH',
+                headers: getSupaWriteHeaders('minimal'),
+                body: JSON.stringify(patchRel)
+            }).catch(() => {});
+            Object.assign(rData, patchRel);
+        }
+
+        // 3. Cari kru yang menentukan titik koordinat untuk dikirimi notif apresiasi singkat
+        let users = window.tripState?.cachedUsers || [];
+        let targetUserIds = [];
+        if (selesaiOlehNama) {
+            let uMatch = users.find(u => String(u.nama || '').trim().toLowerCase() === selesaiOlehNama.toLowerCase());
+            if (uMatch && uMatch.id) targetUserIds.push(Number(uMatch.id));
+        }
+        if (targetUserIds.length === 0 && tr) {
+            let antarIds = getTripKruAntarIds(tr);
+            if (antarIds.length > 0) targetUserIds = antarIds.map(Number).filter(n => n > 0);
+            else targetUserIds = getTripKruIds(tr).map(Number).filter(n => n > 0);
+        }
+
+        let notifSentNames = targetUserIds
+            .map(uid => users.find(u => Number(u.id) === uid)?.nama)
+            .filter(Boolean);
+
+        if (targetUserIds.length > 0 && typeof window.kirimPushNotifCBL === 'function') {
+            await window.kirimPushNotifCBL({
+                targetUserIds,
+                title: 'Titik GPS Terverifikasi',
+                body: `Titik GPS ${relasiNama} telah terverifikasi. Hatur Nuhun..`,
+                tag: `gps-verified-${normalizeRelasiKeyCBL(relasiNama)}`,
+                url: './?go=driver'
+            });
+        }
+
+        document.getElementById('modal-status-gps-konsumen-admin')?.remove();
+        await renderRekapPayrollAdmin();
+        alert(`✅ Titik GPS "${relasiNama}" telah terverifikasi!${notifSentNames.length > 0 ? `\n\nNotifikasi apresiasi ("Titik GPS ${relasiNama} telah terverifikasi. Hatur Nuhun..") telah dikirim ke: ${notifSentNames.join(', ')}.` : ''}`);
+    } catch (err) {
+        alert('Gagal memverifikasi titik GPS: ' + err.message);
+        if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
+    }
+}
+window.verifikasiTitikGpsKonsumenAdmin = verifikasiTitikGpsKonsumenAdmin;
 
 async function overrideSelesaiTripAdmin(tripId) {
     let tr = (cachedAdminAllCutoffTrips || []).find(t => t.id == tripId);
@@ -1041,7 +1581,13 @@ async function loadLogBBMAdmin() {
         // 4. Ambil transaksi penjualan/mutasi keluar dalam periode aktif untuk tab Ambil Mandiri / Belum Diantar
         let p4 = fetchAllPakanFn(`${SUPA_URL}/rest/v1/transaksi_pakan?status=in.(Keluar,Mutasi)&tanggal=gte.${startDate}&tanggal=lte.${endDate}&pakan=neq.Ongkir Pengiriman&select=id,tanggal,waktu_input,status,cabang,petugas,relasi,alamat,pakan,qty,satuan,armada,trip_id,catatan&order=id.desc`).catch(() => []);
 
-        let [rawCF, rawTripsAll, rawOngkir, rawKeluar] = await Promise.all([p1, p2, p3, p4]);
+        let [rawCF, rawTripsAll, rawOngkir, rawKeluar] = await Promise.all([
+            p1,
+            p2,
+            p3,
+            p4,
+            typeof fetchArmadaOilServiceHistoryCBL === 'function' ? fetchArmadaOilServiceHistoryCBL() : Promise.resolve([])
+        ]);
         // Abaikan catatan Bongkar Masuk & Ambil Mandiri dari Rapor Armada kendaraan
         let rawTrips = (Array.isArray(rawTripsAll) ? rawTripsAll : []).filter(t => t && t.armada !== 'Bongkar Masuk' && t.armada !== 'Ambil Mandiri');
 
@@ -1583,7 +2129,21 @@ function renderArmadaLogViews() {
 
     if (summaryBox) {
         let filterLabel = (filter === 'all') ? 'Semua Armada' : filter;
+        let oilBoxHtml = '';
+        if (typeof computeArmadaOilServiceStatusCBL === 'function' && typeof renderArmadaOilReminderCardHtmlCBL === 'function') {
+            if (filter === 'all') {
+                let armList = ['D 8707 UE', 'D 8142 UK', 'D 8749 UA'];
+                oilBoxHtml = `
+                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:10px; margin-bottom:15px;">
+                        ${armList.map(code => renderArmadaOilReminderCardHtmlCBL(code, computeArmadaOilServiceStatusCBL(code, allExpenses), { compact: true })).join('')}
+                    </div>
+                `;
+            } else {
+                oilBoxHtml = renderArmadaOilReminderCardHtmlCBL(filter, computeArmadaOilServiceStatusCBL(filter, allExpenses), { compact: false });
+            }
+        }
         summaryBox.innerHTML = `
+            ${oilBoxHtml}
             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px; margin-bottom:15px;">
                 <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:12px;">
                     <span style="font-size:11px; color:#1e40af; font-weight:700;">Biaya Pengantaran (${filterLabel})</span>

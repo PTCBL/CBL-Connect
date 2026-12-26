@@ -16,6 +16,7 @@ const TARIF_BONGKAR_MASUK_SUPPLIER = 15;
 const CUTOFF_SHARING_KRU_DATE = '2026-12-01'; // Sebelum tanggal ini dinolkan di tabungan baru
 const TRANSISI_SHARING_15_DATE = '2027-01-01'; // Mulai 01 Jan 2027 penuh Rp 15/kg
 const KLAIM_KRU_ARMADA_SENTINEL = '__KLAIM_KRU__'; // Penyimpanan cloud pencairan per-kru
+const GPS_VERIFIED_REGISTRY_SENTINEL = '__GPS_VERIFIED_REGISTRY__'; // Penyimpanan cloud verifikasi GPS & alamat lengkap konsumen
 
 function getTarifSharingKruPerKg(tanggalStr) {
     let tgl = String(tanggalStr || '').trim();
@@ -734,13 +735,11 @@ async function autoLockTitikKandang(namaRelasi, lat, lng) {
 
 async function loadMasterDataTrip() {
     try {
-        let [resUsers, resRelasi] = await Promise.all([
-            fetch(`${SUPA_URL}/rest/v1/users_app?select=*&order=nama.asc`, {
-                headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
-            }),
-            fetch(`${SUPA_URL}/rest/v1/master_relasi?select=*`, {
-                headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
-            })
+        let supaHeaders = { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` };
+        let [resUsers, resRelasi, resGpsReg] = await Promise.all([
+            fetch(`${SUPA_URL}/rest/v1/users_app?select=*&order=nama.asc`, { headers: supaHeaders }),
+            fetch(`${SUPA_URL}/rest/v1/master_relasi?select=*`, { headers: supaHeaders }),
+            fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?armada=eq.${encodeURIComponent(GPS_VERIFIED_REGISTRY_SENTINEL)}&select=id,manifest_items&order=id.asc&limit=1`, { headers: supaHeaders }).catch(() => null)
         ]);
 
         if (resUsers.ok) {
@@ -757,10 +756,388 @@ async function loadMasterDataTrip() {
             window.tripState.cachedRelasiMap = rMap;
             window.tripState.cachedRelasiLowerMap = rLowerMap;
         }
+        if (resGpsReg && resGpsReg.ok) {
+            let regRows = await resGpsReg.json().catch(() => []);
+            let firstRow = Array.isArray(regRows) && regRows[0] ? regRows[0] : null;
+            if (firstRow) {
+                let mArr = parseManifestSafe(firstRow);
+                let regObj = (mArr[0] && mArr[0]._registry && typeof mArr[0]._registry === 'object') ? mArr[0]._registry : {};
+                window._gpsVerifiedRegistryState = { rowId: firstRow.id, map: regObj };
+            }
+        }
     } catch (e) {
         console.error("Gagal load master data:", e);
     }
 }
+
+window._gpsVerifiedRegistryState = window._gpsVerifiedRegistryState || { rowId: null, map: {} };
+
+function normalizeRelasiKeyCBL(nama) {
+    return String(nama || '').trim().toLowerCase();
+}
+
+function getGpsVerifiedInfoCBL(namaRelasi) {
+    let key = normalizeRelasiKeyCBL(namaRelasi);
+    if (!key) return null;
+    let map = window._gpsVerifiedRegistryState?.map || {};
+    return map[key] || null;
+}
+window.getGpsVerifiedInfoCBL = getGpsVerifiedInfoCBL;
+
+async function persistGpsVerifiedRegistryCBL() {
+    let st = window._gpsVerifiedRegistryState || { rowId: null, map: {} };
+    let headers = getSupaWriteHeaders('representation');
+    let manifestPayload = [{ _registry: st.map, _updated_at: new Date().toISOString() }];
+
+    if (st.rowId) {
+        let res = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?id=eq.${st.rowId}`, {
+            method: 'PATCH',
+            headers: getSupaWriteHeaders('minimal'),
+            body: JSON.stringify({ manifest_items: manifestPayload })
+        });
+        if (!res.ok) throw new Error('Gagal memperbarui registry verifikasi GPS.');
+        return st.rowId;
+    }
+
+    // Cek dulu apakah sudah ada di DB sebelum membuat baris baru
+    let resCheck = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?armada=eq.${encodeURIComponent(GPS_VERIFIED_REGISTRY_SENTINEL)}&select=id,manifest_items&order=id.asc&limit=1`, {
+        headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+    });
+    let checkRows = resCheck.ok ? await resCheck.json().catch(() => []) : [];
+    if (Array.isArray(checkRows) && checkRows[0]) {
+        st.rowId = checkRows[0].id;
+        let existingMap = parseManifestSafe(checkRows[0])[0]?._registry || {};
+        st.map = { ...existingMap, ...st.map };
+        window._gpsVerifiedRegistryState = st;
+        await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?id=eq.${st.rowId}`, {
+            method: 'PATCH',
+            headers: getSupaWriteHeaders('minimal'),
+            body: JSON.stringify({ manifest_items: [{ _registry: st.map, _updated_at: new Date().toISOString() }] })
+        });
+        return st.rowId;
+    }
+
+    let resCreate = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+            tanggal: '2000-01-01',
+            armada: GPS_VERIFIED_REGISTRY_SENTINEL,
+            status_trip: 'ARSIP_GPS',
+            total_kg: 0,
+            catatan: 'Registry Verifikasi Titik GPS Konsumen CBL',
+            manifest_items: manifestPayload
+        })
+    });
+    if (!resCreate.ok) throw new Error('Gagal membuat registry verifikasi GPS.');
+    let created = await resCreate.json().catch(() => []);
+    if (Array.isArray(created) && created[0]?.id) {
+        st.rowId = created[0].id;
+    }
+    return st.rowId;
+}
+
+async function upsertGpsVerifiedInfoCBL(namaRelasi, entryPatch) {
+    let key = normalizeRelasiKeyCBL(namaRelasi);
+    if (!key) return null;
+    if (!window._gpsVerifiedRegistryState) window._gpsVerifiedRegistryState = { rowId: null, map: {} };
+    let prev = window._gpsVerifiedRegistryState.map[key] || {};
+    let next = { ...prev, ...entryPatch, nama: namaRelasi };
+    window._gpsVerifiedRegistryState.map[key] = next;
+    await persistGpsVerifiedRegistryCBL();
+    return next;
+}
+window.upsertGpsVerifiedInfoCBL = upsertGpsVerifiedInfoCBL;
+
+async function removeGpsVerifiedInfoCBL(namaRelasi) {
+    let key = normalizeRelasiKeyCBL(namaRelasi);
+    if (!key || !window._gpsVerifiedRegistryState?.map?.[key]) return;
+    delete window._gpsVerifiedRegistryState.map[key];
+    await persistGpsVerifiedRegistryCBL().catch(() => { });
+}
+window.removeGpsVerifiedInfoCBL = removeGpsVerifiedInfoCBL;
+
+function estimasiJarakDanMenitDariGudangCBL(lat, lng, namaRelasi = '') {
+    let reg = namaRelasi ? getGpsVerifiedInfoCBL(namaRelasi) : null;
+    if (reg && Number(reg.jarakKm) > 0 && Number(reg.estMenit) > 0) {
+        return { jarakKm: Number(reg.jarakKm), estMenit: Number(reg.estMenit), verified: !!reg.verified };
+    }
+    let la = parseFloat(lat), ln = parseFloat(lng);
+    if (!la || !ln) return { jarakKm: 0, estMenit: 0, verified: false };
+    let roadKm = Math.round(hitungEstimasiJarakRealistis(LAT_GUDANG_CBL, LNG_GUDANG_CBL, la, ln) * 10) / 10;
+    let estMenit = Math.max(4, Math.round((roadKm / 30) * 60));
+    return { jarakKm: roadKm, estMenit, verified: !!(reg && reg.verified) };
+}
+window.estimasiJarakDanMenitDariGudangCBL = estimasiJarakDanMenitDariGudangCBL;
+
+// ====================================================================
+// ENGINE KESEHATAN SERVIS RUTIN & PENGINGAT GANTI OLI ARMADA (SPIDO)
+// ====================================================================
+const OIL_INTERVAL_STORAGE_KEY_CBL = 'cbl_oil_interval_map_v1';
+window._armadaOilHistoryCache = window._armadaOilHistoryCache || null;
+
+function normalizeArmadaCodeCBL(armStr) {
+    let up = String(armStr || '').toUpperCase();
+    if (up.includes('8707') || up.includes('8070') || up.includes('CARRY')) return 'D 8707 UE';
+    if (up.includes('8142') || up.includes('GRAND') || up.includes('GRAN')) return 'D 8142 UK';
+    if (up.includes('8749') || up.includes('TRUK') || up.includes('TRUCK')) return 'D 8749 UA';
+    return String(armStr || 'D 8707 UE').trim();
+}
+window.normalizeArmadaCodeCBL = normalizeArmadaCodeCBL;
+
+function getArmadaOilIntervalKmCBL(armadaStr) {
+    let code = normalizeArmadaCodeCBL(armadaStr);
+    try {
+        let map = JSON.parse(localStorage.getItem(OIL_INTERVAL_STORAGE_KEY_CBL) || '{}');
+        let saved = parseInt(map[code], 10);
+        if (saved >= 1000 && saved <= 50000) return saved;
+    } catch (e) { }
+    // Default aman standar bengkel untuk armada niaga muatan berat (pakan 1-7 ton)
+    return 5000;
+}
+window.getArmadaOilIntervalKmCBL = getArmadaOilIntervalKmCBL;
+
+function setArmadaOilIntervalKmCBL(armadaStr, intervalKm) {
+    let code = normalizeArmadaCodeCBL(armadaStr);
+    let val = parseInt(intervalKm, 10) || 5000;
+    try {
+        let map = JSON.parse(localStorage.getItem(OIL_INTERVAL_STORAGE_KEY_CBL) || '{}');
+        map[code] = val;
+        localStorage.setItem(OIL_INTERVAL_STORAGE_KEY_CBL, JSON.stringify(map));
+    } catch (e) { }
+    if (typeof loadArmadaDriver === 'function' && !document.getElementById('driver-view-armada')?.classList.contains('hidden')) {
+        loadArmadaDriver();
+    }
+    if (typeof renderArmadaLogViews === 'function' && !document.getElementById('view-adm-bbm')?.classList.contains('hidden')) {
+        renderArmadaLogViews();
+    }
+}
+window.setArmadaOilIntervalKmCBL = setArmadaOilIntervalKmCBL;
+
+async function fetchArmadaOilServiceHistoryCBL(force = false) {
+    let now = Date.now();
+    if (!force && window._armadaOilHistoryCache && (now - window._armadaOilHistoryCache.at) < 60000) {
+        return window._armadaOilHistoryCache.rows;
+    }
+    try {
+        let url = `${SUPA_URL}/rest/v1/cashflow?jenis=eq.Keluar&or=(keterangan.ilike.*Spido:*,kategori.ilike.*Servis*,kategori.ilike.*Oli*,keterangan.ilike.*oli*,keterangan.ilike.*servis*)&select=id,tanggal,kategori,relasi,keterangan,nominal&order=tanggal.desc,id.desc&limit=350`;
+        let res = await fetch(url, {
+            headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+        });
+        let rows = res.ok ? await res.json() : [];
+        if (Array.isArray(rows)) {
+            window._armadaOilHistoryCache = { at: now, rows };
+            return rows;
+        }
+    } catch (e) {
+        console.warn('Gagal fetch riwayat servis/spido armada:', e);
+    }
+    return window._armadaOilHistoryCache?.rows || [];
+}
+window.fetchArmadaOilServiceHistoryCBL = fetchArmadaOilServiceHistoryCBL;
+
+function computeArmadaOilServiceStatusCBL(armadaStr, extraExpenses = []) {
+    let code = normalizeArmadaCodeCBL(armadaStr);
+    let intervalKm = getArmadaOilIntervalKmCBL(code);
+    let baseRows = window._armadaOilHistoryCache?.rows || [];
+    let mergedMap = new Map();
+    [...(Array.isArray(extraExpenses) ? extraExpenses : []), ...baseRows].forEach(r => {
+        if (!r) return;
+        let key = r.id ? `ID_${r.id}` : `${r.tanggal}_${r.nominal}_${r.keterangan}`;
+        if (!mergedMap.has(key)) mergedMap.set(key, r);
+    });
+
+    let armRows = Array.from(mergedMap.values()).filter(r => doesCashflowMatchArmadaCBL(r, code));
+    armRows.sort((a, b) => String(b.tanggal || '').localeCompare(String(a.tanggal || '')) || (Number(b.id || 0) - Number(a.id || 0)));
+
+    let latestKm = 0;
+    let latestKmDate = '';
+    let lastOilRow = null;
+    let lastOilKm = 0;
+    let lastServiceRow = null;
+
+    for (let r of armRows) {
+        let ket = String(r.keterangan || '');
+        let kat = String(r.kategori || '');
+        let textLow = `${kat} ${ket}`.toLowerCase();
+        let mSpido = ket.match(/Spido:\s*([0-9]+)\s*KM/i);
+        let spidoVal = mSpido ? parseInt(mSpido[1], 10) : 0;
+
+        if (spidoVal > 0 && latestKm === 0) {
+            latestKm = spidoVal;
+            latestKmDate = r.tanggal || '';
+        }
+        // Gunakan nilai KM tertinggi jika ada input tanggal mundur yang spido-nya lebih baru
+        if (spidoVal > latestKm) {
+            latestKm = spidoVal;
+            latestKmDate = r.tanggal || latestKmDate;
+        }
+
+        let isOilChange = /ganti\s*oli|oli\s*mesin|servis.*oli|oli.*filter/i.test(textLow) ||
+            (kat.toLowerCase().includes('oli') && !/oli\s*rem\s*tambah/i.test(textLow));
+        if (isOilChange && !lastOilRow) {
+            lastOilRow = r;
+            lastOilKm = spidoVal;
+        } else if (isOilChange && lastOilRow && lastOilKm === 0 && spidoVal > 0) {
+            // Ambil catatan ganti oli terakhir yang mencantumkan angka Spido sebagai patokan KM
+            lastOilRow = r;
+            lastOilKm = spidoVal;
+        }
+
+        let isRoutineService = kat.toLowerCase().includes('servis') || kat.toLowerCase().includes('oli') ||
+            /servis|ganti\s*oli|filter\s*(oli|udara|solar)|kampas\s*rem|cek\s*rem|kopling|tune\s*up/i.test(textLow);
+        if (isRoutineService && !lastServiceRow) {
+            lastServiceRow = r;
+        }
+    }
+
+    if (lastOilKm > 0 && latestKm >= lastOilKm) {
+        let kmSinceOil = latestKm - lastOilKm;
+        let nextOilKm = lastOilKm + intervalKm;
+        let remainingKm = nextOilKm - latestKm;
+        let pctUsed = Math.max(4, Math.min(100, Math.round((kmSinceOil / intervalKm) * 100)));
+        let status = remainingKm <= 0 ? 'due' : (remainingKm <= 500 ? 'warn' : 'ok');
+        return {
+            armadaCode: code,
+            intervalKm,
+            latestKm,
+            latestKmDate,
+            lastOilRow,
+            lastOilKm,
+            lastOilDate: lastOilRow?.tanggal || '',
+            lastServiceRow,
+            kmSinceOil,
+            nextOilKm,
+            remainingKm,
+            pctUsed,
+            status
+        };
+    }
+
+    return {
+        armadaCode: code,
+        intervalKm,
+        latestKm,
+        latestKmDate,
+        lastOilRow,
+        lastOilKm,
+        lastOilDate: lastOilRow?.tanggal || '',
+        lastServiceRow,
+        kmSinceOil: 0,
+        nextOilKm: lastOilKm > 0 ? (lastOilKm + intervalKm) : 0,
+        remainingKm: null,
+        pctUsed: 0,
+        status: 'no_baseline'
+    };
+}
+window.computeArmadaOilServiceStatusCBL = computeArmadaOilServiceStatusCBL;
+
+function bukaModalCatatServisCBL(armadaStr = '') {
+    if (typeof bukaModalCatatBBM !== 'function') return;
+    bukaModalCatatBBM();
+    let katSel = document.getElementById('bbm-input-kategori');
+    if (katSel) {
+        katSel.value = 'Servis / Ganti Oli';
+        if (typeof toggleKategoriOperasionalForm === 'function') toggleKategoriOperasionalForm();
+    }
+    if (armadaStr) {
+        let armSel = document.getElementById('bbm-input-armada');
+        if (armSel) armSel.value = normalizeArmadaCodeCBL(armadaStr);
+    }
+}
+window.bukaModalCatatServisCBL = bukaModalCatatServisCBL;
+
+function renderArmadaOilReminderCardHtmlCBL(armadaStr, statusObj, opts = {}) {
+    let st = statusObj || computeArmadaOilServiceStatusCBL(armadaStr);
+    let nf = new Intl.NumberFormat('id-ID');
+    let compact = !!opts.compact;
+    let armLabel = formatArmadaShortLabel(st.armadaCode);
+
+    let cfg = {
+        ok: { bg: '#ffffff', border: '#e2e8f0', badgeBg: '#dcfce7', badgeColor: '#15803d', barColor: '#16a34a', badgeTxt: 'Oli Aman' },
+        warn: { bg: '#fffbeb', border: '#fde68a', badgeBg: '#fef3c7', badgeColor: '#b45309', barColor: '#d97706', badgeTxt: 'Segera Ganti Oli' },
+        due: { bg: '#fef2f2', border: '#fecaca', badgeBg: '#fee2e2', badgeColor: '#b91c1c', barColor: '#dc2626', badgeTxt: 'Waktunya Ganti Oli!' },
+        no_baseline: { bg: '#f8fafc', border: '#e2e8f0', badgeBg: '#f1f5f9', badgeColor: '#475569', barColor: '#94a3b8', badgeTxt: 'Menunggu Patokan KM Oli' }
+    }[st.status] || { bg: '#ffffff', border: '#e2e8f0', badgeBg: '#f1f5f9', badgeColor: '#475569', barColor: '#94a3b8', badgeTxt: '-' };
+
+    let lastSrvClean = '';
+    if (st.lastServiceRow) {
+        let rawK = String(st.lastServiceRow.keterangan || st.lastServiceRow.kategori || '').replace(/\|\s*Spido:\s*[0-9]+\s*KM/ig, '').replace(/\[[^\]]+\]/g, '').trim();
+        lastSrvClean = `${st.lastServiceRow.tanggal || '-'}${rawK ? ' · ' + rawK.slice(0, 48) : ''}`;
+    }
+
+    if (compact) {
+        let subLine = st.status === 'no_baseline'
+            ? (st.latestKm > 0 ? `Spido: <b>${nf.format(st.latestKm)} KM</b> · Belum ada KM ganti oli` : `Belum ada catatan KM ganti oli`)
+            : (st.remainingKm <= 0
+                ? `<b style="color:#b91c1c;">Lewat ${nf.format(Math.abs(st.remainingKm))} Km</b> (Jadwal: ${nf.format(st.nextOilKm)} KM)`
+                : `Sisa <b>${nf.format(st.remainingKm)} Km</b> lagi · Jadwal ${nf.format(st.nextOilKm)} KM`);
+        return `
+            <div style="background:${cfg.bg}; border:1px solid ${cfg.border}; border-radius:10px; padding:10px 12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                    <span style="font-size:11.5px; font-weight:800; color:#0f172a; display:inline-flex; align-items:center; gap:4px;">
+                        <span class="material-symbols-outlined" style="font-size:15px; color:#475569;">oil_barrel</span>${armLabel}
+                    </span>
+                    <span style="background:${cfg.badgeBg}; color:${cfg.badgeColor}; font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:99px;">${cfg.badgeTxt}</span>
+                </div>
+                ${st.status !== 'no_baseline' ? `
+                    <div style="height:5px; background:#e2e8f0; border-radius:99px; overflow:hidden; margin:7px 0 5px 0;">
+                        <div style="width:${st.pctUsed}%; height:100%; background:${cfg.barColor}; border-radius:99px;"></div>
+                    </div>
+                ` : ''}
+                <div style="font-size:10.5px; color:#475569; margin-top:4px; line-height:1.35;">${subLine}</div>
+                ${lastSrvClean ? `<div style="font-size:9.5px; color:#64748b; margin-top:3px;">Servis terakhir: ${lastSrvClean}</div>` : ''}
+            </div>
+        `;
+    }
+
+    let intervalOpts = [4000, 5000, 7500, 10000].map(v =>
+        `<option value="${v}" ${st.intervalKm === v ? 'selected' : ''}>Tiap ${nf.format(v)} Km</option>`
+    ).join('');
+
+    let bodyDetailHtml = st.status === 'no_baseline'
+        ? `
+            <div style="font-size:11px; color:#475569; line-height:1.45; margin-top:6px;">
+                ${st.latestKm > 0 ? `Spido terakhir tercatat <b>${nf.format(st.latestKm)} KM</b>. ` : ''}Belum ada catatan <b>Ganti Oli Mesin</b> yang menyertakan angka Spido. Saat ganti oli berikutnya, catat lewat tombol di bawah beserta KM Spido agar pengingat otomatis aktif.
+            </div>
+        `
+        : `
+            <div style="height:7px; background:#e2e8f0; border-radius:99px; overflow:hidden; margin:8px 0 6px 0;">
+                <div style="width:${st.pctUsed}%; height:100%; background:${cfg.barColor}; border-radius:99px; transition:width 0.3s ease;"></div>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; font-size:11px; color:#334155;">
+                <span>Terpakai <b>${nf.format(st.kmSinceOil)}</b> / ${nf.format(st.intervalKm)} Km <span style="color:#64748b;">(Oli terakhir: ${nf.format(st.lastOilKm)} KM)</span></span>
+                <span style="font-weight:800; color:${cfg.badgeColor};">
+                    ${st.remainingKm <= 0 ? `Lewat ${nf.format(Math.abs(st.remainingKm))} Km! (Jadwal ${nf.format(st.nextOilKm)} KM)` : `Ganti berikutnya: ${nf.format(st.nextOilKm)} KM (Sisa ${nf.format(st.remainingKm)} Km)`}
+                </span>
+            </div>
+        `;
+
+    return `
+        <div style="background:${cfg.bg}; border:1px solid ${cfg.border}; border-radius:12px; padding:12px 14px; margin-bottom:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <div style="display:flex; align-items:center; gap:6px;">
+                    <span class="material-symbols-outlined" style="font-size:19px; color:${cfg.badgeColor};">oil_barrel</span>
+                    <span style="font-size:12.5px; font-weight:800; color:#0f172a;">Kesehatan Oli &amp; Servis Rutin (${armLabel})</span>
+                    <span style="background:${cfg.badgeBg}; color:${cfg.badgeColor}; font-size:10px; font-weight:800; padding:2px 8px; border-radius:99px;">${cfg.badgeTxt}</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:6px;">
+                    <select onchange="setArmadaOilIntervalKmCBL('${st.armadaCode}', this.value)" title="Target interval ganti oli"
+                        style="width:auto; padding:4px 8px; font-size:10.5px; font-weight:700; border-radius:7px; border:1px solid #cbd5e1; background:#ffffff; color:#334155; cursor:pointer;">
+                        ${intervalOpts}
+                    </select>
+                    <button type="button" onclick="bukaModalCatatServisCBL('${st.armadaCode}')"
+                        style="background:#0f172a; color:#ffffff; border:none; padding:5px 10px; border-radius:7px; font-size:10.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
+                        <span class="material-symbols-outlined" style="font-size:13px;">build</span> Catat Servis
+                    </button>
+                </div>
+            </div>
+            ${bodyDetailHtml}
+            ${lastSrvClean ? `<div style="font-size:10.5px; color:#64748b; margin-top:6px; padding-top:6px; border-top:1px dashed #e2e8f0;">Catatan servis terakhir: <b style="color:#334155;">${lastSrvClean}</b></div>` : ''}
+        </div>
+    `;
+}
+window.renderArmadaOilReminderCardHtmlCBL = renderArmadaOilReminderCardHtmlCBL;
 
 // Ambil Seluruh DO Pengiriman Hari Ini yang Belum Selesai Terkirim
 async function fetchAntreanDOPengiriman(tanggalPilihan) {
@@ -850,7 +1227,7 @@ async function fetchTripsByDateRange(startDate, endDate) {
         });
         if (res.ok) {
             let raw = await res.json();
-            window.tripState.cachedTrips = (Array.isArray(raw) ? raw : []).filter(t => t && t.armada !== KLAIM_KRU_ARMADA_SENTINEL);
+            window.tripState.cachedTrips = (Array.isArray(raw) ? raw : []).filter(t => t && t.armada !== KLAIM_KRU_ARMADA_SENTINEL && t.armada !== GPS_VERIFIED_REGISTRY_SENTINEL);
             return window.tripState.cachedTrips;
         }
     } catch (e) {
@@ -1132,6 +1509,61 @@ function doesCashflowMatchArmadaCBL(cf, targetArmada) {
 }
 window.doesCashflowMatchArmadaCBL = doesCashflowMatchArmadaCBL;
 
+window._reimbursedCashflowIds = window._reimbursedCashflowIds || new Set();
+window._reimbursedDompetRows = window._reimbursedDompetRows || [];
+
+function _extractPlatKeyCBL(str) {
+    let up = String(str || '').toUpperCase();
+    if (up.includes('8707') || up.includes('8070') || up.includes('CARRY')) return '8707';
+    if (up.includes('8142') || up.includes('GRAND') || up.includes('GRAN')) return '8142';
+    if (up.includes('8749') || up.includes('TRUK') || up.includes('TRUCK')) return '8749';
+    return '';
+}
+
+function setReimbursedDompetCacheCBL(rows) {
+    if (!Array.isArray(rows)) return;
+    let doneRows = rows.filter(x => {
+        let st = String(x?.status_reimburse || '').trim().toUpperCase();
+        return st === 'SELESAI' || st === 'LUNAS' || st === 'CAIR';
+    });
+    window._reimbursedCashflowIds = new Set(doneRows.map(x => Number(x.cashflow_id)).filter(n => n > 0));
+    window._reimbursedDompetRows = doneRows;
+}
+window.setReimbursedDompetCacheCBL = setReimbursedDompetCacheCBL;
+
+function isCashflowReimbursedCBL(cf) {
+    if (!cf) return false;
+    // 1. Exact match via cashflow_id
+    if (cf.id && window._reimbursedCashflowIds && window._reimbursedCashflowIds.has(Number(cf.id))) {
+        return true;
+    }
+    // 2. Fallback match untuk transaksi lama yang cashflow_id-nya null/terpisah:
+    //    cocokkan tanggal (±1 hari), nominal sama persis, dan armada/kategori BBM cocok
+    let doneRows = window._reimbursedDompetRows || [];
+    if (doneRows.length === 0) return false;
+    let cfNom = Math.round(Number(cf.nominal) || 0);
+    let cfTgl = String(cf.tanggal || '').slice(0, 10);
+    if (!cfNom || !cfTgl) return false;
+    let cfTime = new Date(cfTgl + 'T00:00:00').getTime();
+    let cfPlat = _extractPlatKeyCBL(`${cf.armada || ''} ${cf.relasi || ''} ${cf.keterangan || ''}`);
+
+    return doneRows.some(r => {
+        let rNom = Math.round(Number(r.nominal) || 0);
+        if (rNom !== cfNom) return false;
+        let rTgl = String(r.tanggal || '').slice(0, 10);
+        if (!rTgl) return false;
+        if (rTgl !== cfTgl) {
+            let rTime = new Date(rTgl + 'T00:00:00').getTime();
+            if (isNaN(cfTime) || isNaN(rTime) || Math.abs(cfTime - rTime) > 86400000) return false;
+        }
+        let rPlat = _extractPlatKeyCBL(`${r.relasi || ''} ${r.keterangan || ''}`);
+        if (cfPlat && rPlat) return cfPlat === rPlat;
+        let rKat = `${r.kategori || ''} ${r.keterangan || ''}`.toLowerCase();
+        return rKat.includes('bbm') || rKat.includes('solar') || rKat.includes('bensin') || rKat.includes('pertalite') || rKat.includes('pertamax');
+    });
+}
+window.isCashflowReimbursedCBL = isCashflowReimbursedCBL;
+
 function getBbmMissingStatusCBL(cf) {
     if (!cf || isUangJalanSolarTrukRow(cf)) {
         return { isBbm: false, hasBukti: true, hasSpido: true, needsBukti: false, needsSpido: false, needsAction: false, badgeLabel: '', btnLabel: '' };
@@ -1139,6 +1571,10 @@ function getBbmMissingStatusCBL(cf) {
     let kat = String(cf.kategori || '').toLowerCase();
     let ket = String(cf.keterangan || '').toLowerCase();
     let isBbm = kat.includes('bbm') || kat.includes('solar') || kat.includes('bensin') || ket.includes('bensin') || ket.includes('solar') || ket.includes('bbm') || ket.includes('pertalite') || ket.includes('pertamax');
+    // Jika sudah dirembes / lunas di Dompet Rembes (by cashflow_id atau fallback tanggal+nominal+armada), hilangkan kewajiban upload struk
+    if (isCashflowReimbursedCBL(cf)) {
+        return { isBbm, hasBukti: true, hasSpido: true, isSpidoRequired: false, needsBukti: false, needsSpido: false, needsAction: false, badgeLabel: '', btnLabel: '' };
+    }
     let hasBukti = !!(cf.bukti_url && cf.bukti_url !== '-');
     let hasSpido = /Spido:\s*[0-9]+\s*KM/i.test(cf.keterangan || '');
     // Keringanan trial: wajib spido mulai 1 Januari 2027 (Desember 2026 cukup foto struk)
@@ -1373,7 +1809,7 @@ async function simpanKonfirmasiBbmDariKinerja(cfId) {
                 struk_status: (finalBuktiUrl && finalBuktiUrl !== '-') ? 'ADA' : 'BELUM',
                 keterangan: newKet
             })
-        }).catch(() => {});
+        }).catch(() => { });
 
         alert('✅ Laporan BBM berhasil dilengkapi dan tersinkron ke Cashflow & Dompet Rembes!');
         window._driverKinerjaPeekMode = false;
@@ -1411,11 +1847,16 @@ async function loadDriverMonthlyStats(mode = currentStatBulanMode) {
 
     try {
         let supaHeaders = { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` };
-        let [trips, cfRes] = await Promise.all([
+        let [trips, cfRes, remRes] = await Promise.all([
             fetchTripsByDateRange(firstDay, lastDay),
             fetch(`${SUPA_URL}/rest/v1/cashflow?jenis=eq.Keluar&tanggal=gte.${firstDay}&tanggal=lte.${lastDay}`, { headers: supaHeaders })
+                .then(r => r.ok ? r.json() : []).catch(() => []),
+            fetch(`${SUPA_URL}/rest/v1/dompet_rembes?status_reimburse=neq.BELUM&select=cashflow_id,tanggal,nominal,relasi,kategori,keterangan,status_reimburse&order=tanggal.desc&limit=1000`, { headers: supaHeaders })
                 .then(r => r.ok ? r.json() : []).catch(() => [])
         ]);
+        if (Array.isArray(remRes)) {
+            setReimbursedDompetCacheCBL(remRes);
+        }
 
         // Seluruh trip SELESAI bulan ini yang melibatkan kru ini (Penjualan + Mutasi + Bongkar Masuk)
         let myMonthlyTrips = (trips || []).filter(tr =>
@@ -1457,6 +1898,7 @@ async function loadDriverMonthlyStats(mode = currentStatBulanMode) {
         // Hitung total biaya BBM bulan ini untuk armada aktif sopir (kecualikan Uang Jalan Solar Truk utk pickup)
         let curArmStr = window.tripState.currentArmada || 'D 8707 UE';
         let pendingBbmForArmada = [];
+        let bbmSpidoPoints = [];
         let totalBbm = (Array.isArray(cfRes) ? cfRes : []).reduce((sum, cf) => {
             if (isUangJalanSolarTrukRow(cf) && !isArmadaTrukCBL(curArmStr)) return sum;
             let stBbm = getBbmMissingStatusCBL(cf);
@@ -1465,6 +1907,22 @@ async function loadDriverMonthlyStats(mode = currentStatBulanMode) {
             let matchPetugas = String(cf.petugas || '').toLowerCase() === String(activeUser || '').toLowerCase();
             if (matchArm) {
                 if (stBbm.needsAction) pendingBbmForArmada.push(cf);
+                let ketStr = String(cf.keterangan || '');
+                let mSpido = ketStr.match(/Spido:\s*([0-9]+)\s*KM/i);
+                let mLiter = ketStr.match(/([0-9]+(?:[.,][0-9]+)?)\s*(?:Liter|Ltr|L)\b/i);
+                if (mSpido) {
+                    let spidoNum = parseInt(mSpido[1], 10) || 0;
+                    let literNum = mLiter ? parseFloat(String(mLiter[1]).replace(',', '.')) || 0 : 0;
+                    if (spidoNum > 0) {
+                        bbmSpidoPoints.push({
+                            id: Number(cf.id) || 0,
+                            tanggal: String(cf.tanggal || ''),
+                            spido: spidoNum,
+                            nominal: parseFloat(cf.nominal) || 0,
+                            liter: literNum
+                        });
+                    }
+                }
                 return sum + (parseFloat(cf.nominal) || 0);
             }
             if (matchPetugas) {
@@ -1488,10 +1946,43 @@ async function loadDriverMonthlyStats(mode = currentStatBulanMode) {
         let elMuat = document.getElementById('driver-stat-muat');
         let elKg = document.getElementById('driver-stat-kg');
 
+        // Hitung Efisiensi BBM HANYA jika data Spido sudah lengkap (>= 2 pencatatan berurutan di periode ini)
+        let bbmEfficiencyText = `${nf.format(totalKm)} Km`;
+        let bbmEfficiencyTitle = 'Total estimasi jarak rute pengantaran bulan ini';
+        let bbmEfficiencyColor = '#64748b';
+        if (bbmSpidoPoints.length >= 2) {
+            bbmSpidoPoints.sort((a, b) => a.tanggal.localeCompare(b.tanggal) || (a.spido - b.spido) || (a.id - b.id));
+            let firstPt = bbmSpidoPoints[0];
+            let lastPt = bbmSpidoPoints[bbmSpidoPoints.length - 1];
+            let deltaSpidoKm = lastPt.spido - firstPt.spido;
+            if (deltaSpidoKm >= 15) {
+                let afterPoints = bbmSpidoPoints.slice(1);
+                let costAfterFirst = afterPoints.reduce((s, p) => s + p.nominal, 0);
+                let allHaveLiter = afterPoints.every(p => p.liter > 0);
+                let literAfterFirst = allHaveLiter ? afterPoints.reduce((s, p) => s + p.liter, 0) : 0;
+                let rpPerKm = costAfterFirst > 0 ? Math.round(costAfterFirst / deltaSpidoKm) : 0;
+
+                if (literAfterFirst > 0 && rpPerKm > 0) {
+                    let kmPerLiter = (Math.round((deltaSpidoKm / literAfterFirst) * 10) / 10).toLocaleString('id-ID');
+                    bbmEfficiencyText = `${kmPerLiter} Km/L • Rp ${nf.format(rpPerKm)}/Km`;
+                    bbmEfficiencyTitle = `Efisiensi Spido ${curArmStr}: ${nf.format(deltaSpidoKm)} Km (${nf.format(firstPt.spido)} → ${nf.format(lastPt.spido)} KM) / ${literAfterFirst.toFixed(1)} L`;
+                    bbmEfficiencyColor = '#0f766e';
+                } else if (rpPerKm > 0) {
+                    bbmEfficiencyText = `Rp ${nf.format(rpPerKm)}/Km (${nf.format(deltaSpidoKm)} Km)`;
+                    bbmEfficiencyTitle = `Efisiensi Biaya BBM ${curArmStr}: Selisih Spido ${nf.format(deltaSpidoKm)} Km (${nf.format(firstPt.spido)} → ${nf.format(lastPt.spido)} KM)`;
+                    bbmEfficiencyColor = '#0f766e';
+                }
+            }
+        }
+
         if (elRit) elRit.innerText = `${nf.format(totalRit)} Rit`;
         if (elRitMutasi) elRitMutasi.innerText = totalRitMutasi > 0 ? `${totalRitMutasi} Mutasi` : '0 Mutasi';
         if (elBbm) elBbm.innerText = `Rp ${nf.format(Math.round(totalBbm))}`;
-        if (elKm) elKm.innerText = `${nf.format(totalKm)} Km`;
+        if (elKm) {
+            elKm.innerText = bbmEfficiencyText;
+            elKm.title = bbmEfficiencyTitle;
+            elKm.style.color = bbmEfficiencyColor;
+        }
         if (elMuat) elMuat.innerText = `${nf.format(totalKgMuat)} Kg`;
         if (elBongkar) elBongkar.innerText = `${nf.format(totalKgBongkar)} Kg`;
         let elBongkarEst = document.getElementById('driver-stat-bongkar-est');
@@ -1505,6 +1996,20 @@ async function loadDriverMonthlyStats(mode = currentStatBulanMode) {
 // ====================================================================
 // 5A. PORTAL KRU V3: STACKED ACTIVE CARDS, MULTI-DROP, PILIH KRU PER DO & SOP GPS
 // ====================================================================
+
+function hitungEstimasiPoinMutasiCBL(totalKg, nKru, ikutAntar = true) {
+    let div = Math.max(1, parseInt(nKru, 10) || 1);
+    let porsiKg = Math.round((parseFloat(totalKg) || 0) / div);
+    let poinTonase = Math.round(porsiKg / 100);
+    let poinBonusRit = ikutAntar ? 15 : 0;
+    return {
+        porsiKg,
+        poinTonase,
+        poinBonusRit,
+        totalPoin: poinBonusRit + poinTonase
+    };
+}
+window.hitungEstimasiPoinMutasiCBL = hitungEstimasiPoinMutasiCBL;
 
 window._portalKruState = {
     activeGroups: [],
@@ -1761,8 +2266,9 @@ function renderStackedActiveDeliveryCards(container, activeGroups) {
                 let dropTime = relItems.find(m => m._drop_time)?._drop_time;
                 let rData = window.tripState.cachedRelasiMap?.[relName] || {};
                 let hasGps = !!(rData.lat && rData.lng);
+                let estNav = hasGps ? estimasiJarakDanMenitDariGudangCBL(rData.lat, rData.lng, relName) : null;
                 let mapsLink = hasGps
-                    ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${rData.lat},${rData.lng}" target="_blank" style="display:inline-flex; align-items:center; gap:2px; font-size:10px; font-weight:700; color:#1d4ed8; background:#eff6ff; padding:2px 6px; border-radius:6px; text-decoration:none; border:1px solid #bfdbfe;"><span class="material-symbols-outlined" style="font-size:12px;">map</span>Maps</a>`
+                    ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${rData.lat},${rData.lng}&travelmode=driving" target="_blank" style="display:inline-flex; align-items:center; gap:3px; font-size:10.5px; font-weight:800; color:#15803d; background:#f0fdf4; padding:3px 8px; border-radius:7px; text-decoration:none; border:1px solid #86efac;"><span class="material-symbols-outlined" style="font-size:13px;">${estNav?.verified ? 'verified' : 'navigation'}</span>Navigasi${estNav?.jarakKm ? ` (~${estNav.jarakKm} km)` : ''}</a>`
                     : `<span style="font-size:9.5px; color:#b45309; background:#fef3c7; padding:2px 6px; border-radius:6px; font-weight:700;">GPS belum ada</span>`;
                 let escRel = encodeURIComponent(relName);
                 return `
@@ -1795,18 +2301,43 @@ function renderStackedActiveDeliveryCards(container, activeGroups) {
             let firstRel = g.relasiList[0] || '';
             let rData = window.tripState.cachedRelasiMap?.[firstRel] || {};
             let hasGps = !!(rData.lat && rData.lng);
-            let gpsNoticeHtml = hasGps
+            let estNav = hasGps ? estimasiJarakDanMenitDariGudangCBL(rData.lat, rData.lng, firstRel) : null;
+            let estPoinMutasiAct = g.isMutasi ? hitungEstimasiPoinMutasiCBL(g.totalKg, nKru, true) : null;
+            let gpsNoticeHtml = g.isMutasi
                 ? `
-                        <div style="margin-top:8px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px;">
-                            <span style="display:inline-flex; align-items:center; gap:3px; font-size:10.5px; color:#15803d; background:#dcfce7; border:1px solid #bbf7d0; padding:4px 8px; border-radius:8px; font-weight:800;">
-                                <span class="material-symbols-outlined" style="font-size:13px;">verified</span>GPS Kandang Tersimpan
-                            </span>
-                            <a href="https://www.google.com/maps/dir/?api=1&destination=${rData.lat},${rData.lng}" target="_blank" style="display:inline-flex; align-items:center; gap:3px; font-size:11px; font-weight:700; color:#1d4ed8; background:#eff6ff; padding:5px 10px; border-radius:8px; text-decoration:none; border:1px solid #bfdbfe;">
-                                <span class="material-symbols-outlined" style="font-size:14px;">map</span>Buka Maps
+                        <div style="margin-top:8px; background:#faf5ff; border:1px solid #d8b4fe; border-radius:10px; padding:8px 10px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+                            <div style="display:flex; align-items:flex-start; gap:7px;">
+                                <span class="material-symbols-outlined" style="font-size:18px; color:#7c3aed; flex-shrink:0; margin-top:1px;">emoji_events</span>
+                                <div style="font-size:10.5px; color:#581c87; line-height:1.35;">
+                                    <b style="color:#6b21a8;">MUTASI ANTAR GUDANG • BONUS 3× POIN RIT</b><br>
+                                    Tekan tombol <b>Sampai Tujuan</b> saat pakan sudah tiba (+${estPoinMutasiAct.poinBonusRit} Poin Rit + ${estPoinMutasiAct.poinTonase} Poin Tonase).
+                                </div>
+                            </div>
+                            ${hasGps ? `
+                                <a href="https://www.google.com/maps/dir/?api=1&destination=${rData.lat},${rData.lng}&travelmode=driving" target="_blank"
+                                    style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:800; color:#6d28d9; background:#ffffff; border:1px solid #c4b5fd; padding:5px 10px; border-radius:8px; text-decoration:none;">
+                                    <span class="material-symbols-outlined" style="font-size:14px;">navigation</span>Navigasi
+                                </a>
+                            ` : ''}
+                        </div>
+                    `
+                : (hasGps
+                    ? `
+                        <div style="margin-top:8px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:8px 10px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+                            <div>
+                                <div style="display:inline-flex; align-items:center; gap:4px; font-size:11px; color:#15803d; font-weight:800;">
+                                    <span class="material-symbols-outlined" style="font-size:15px;">${estNav?.verified ? 'verified' : 'location_on'}</span>
+                                    <span>${estNav?.verified ? 'Titik GPS Terverifikasi' : 'Titik GPS Kandang Tersimpan'}</span>
+                                </div>
+                                ${estNav?.jarakKm ? `<div style="font-size:10px; color:#64748b; margin-top:1px;">~${estNav.jarakKm} Km dari gudang • Est. ~${estNav.estMenit} mnt</div>` : ''}
+                            </div>
+                            <a href="https://www.google.com/maps/dir/?api=1&destination=${rData.lat},${rData.lng}&travelmode=driving" target="_blank"
+                                style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:800; color:#ffffff; background:#15803d; padding:7px 12px; border-radius:8px; text-decoration:none; box-shadow:0 2px 6px rgba(21,128,61,0.2);">
+                                <span class="material-symbols-outlined" style="font-size:15px;">navigation</span>Navigasi Maps
                             </a>
                         </div>
                     `
-                : `
+                    : `
                         <div style="margin-top:8px; background:#fffbeb; border:1.5px solid #f59e0b; border-radius:9px; padding:8px 10px; display:flex; align-items:flex-start; gap:7px;">
                             <span class="material-symbols-outlined" style="font-size:18px; color:#d97706; flex-shrink:0; margin-top:1px;">pin_drop</span>
                             <div style="font-size:10.5px; color:#78350f; line-height:1.35;">
@@ -1814,15 +2345,20 @@ function renderStackedActiveDeliveryCards(container, activeGroups) {
                                 Mohon tekan tombol selesai <b>saat sudah tiba di kandang</b> agar lokasi konsumen terekam otomatis.
                             </div>
                         </div>
-                    `;
-            let selesaiBtnLabel = hasGps
-                ? `Selesai & Claim (+Rp ${nf.format(perOrang)} / org)`
-                : `Selesai, Kunci GPS & Claim (+Rp ${nf.format(perOrang)} / org)`;
+                    `);
+            let selesaiBtnLabel = g.isMutasi
+                ? `Sampai Tujuan & Klaim (+${estPoinMutasiAct.totalPoin} Poin Kinerja)`
+                : (hasGps
+                    ? `Selesai & Claim (+Rp ${nf.format(perOrang)} / org)`
+                    : `Selesai, Kunci GPS & Claim (+Rp ${nf.format(perOrang)} / org)`);
+            let selesaiBtnBg = g.isMutasi
+                ? 'linear-gradient(135deg, #7c3aed, #6d28d9)'
+                : 'linear-gradient(135deg, #16a34a, #15803d)';
             dropRowsHtml = `
                     ${gpsNoticeHtml}
                     ${isInvolved ? `
                         <button type="button" id="btn-selesai-claim-${idx}" onclick="eksekusiSelesaiDanClaimDO('${g.groupKey}', '')"
-                            style="width:100%; margin-top:10px; background:linear-gradient(135deg, #16a34a, #15803d); color:#ffffff; border:none; padding:12px 14px; border-radius:10px; font-size:12.5px; font-weight:900; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; box-shadow:0 3px 10px rgba(22,163,74,0.28);">
+                            style="width:100%; margin-top:10px; background:${selesaiBtnBg}; color:#ffffff; border:none; padding:12px 14px; border-radius:10px; font-size:12.5px; font-weight:900; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; box-shadow:0 3px 10px rgba(22,163,74,0.22);">
                             <span class="material-symbols-outlined" style="font-size:19px;">where_to_vote</span>
                             ${selesaiBtnLabel}
                         </button>
@@ -1852,8 +2388,8 @@ function renderStackedActiveDeliveryCards(container, activeGroups) {
                             <div style="font-size:11px; color:#64748b; margin-top:2px;">${g.itemsSummary.slice(0, 4).join(', ')}</div>
                         </div>
                         <div style="text-align:right; flex-shrink:0;">
-                            <div style="font-size:13.5px; font-weight:900; color:#15803d;">${nf.format(g.totalKg)} Kg</div>
-                            <div style="font-size:10px; color:#64748b; font-weight:700;">Pool Rp ${nf.format(g.poolRp)}</div>
+                            <div style="font-size:13.5px; font-weight:900; color:${g.isMutasi ? '#7e22ce' : '#15803d'};">${nf.format(g.totalKg)} Kg</div>
+                            <div style="font-size:10px; color:${g.isMutasi ? '#6d28d9' : '#64748b'}; font-weight:700;">${g.isMutasi ? `Bonus +15 Poin/Rit` : `Pool Rp ${nf.format(g.poolRp)}`}</div>
                         </div>
                     </div>
 
@@ -2020,19 +2556,23 @@ function renderWaitingDOCards(container, waitingGroups) {
     container.innerHTML = waitingGroups.map(g => {
         let isEligibleMD = eligibleKeySet.has(g.groupKey);
         let isCheckedMD = selectedSet.has(g.groupKey);
-        let hasPrefillKru = Array.isArray(g.kruIds) && g.kruIds.length > 0 && !g.isMutasi && !g.isBongkarMasuk;
+        let hasPrefillKru = Array.isArray(g.kruIds) && g.kruIds.length > 0 && !g.isBongkarMasuk;
         let prefillKruNames = hasPrefillKru ? g.kruIds.map(id => userDict[id] || `Kru #${id}`).join(', ') : '';
-        let prefillPerOrg = hasPrefillKru ? Math.floor(g.poolRp / g.kruIds.length) : 0;
+        let prefillPerOrg = (hasPrefillKru && !g.isMutasi) ? Math.floor(g.poolRp / g.kruIds.length) : 0;
+        let prefillMutasiPoin = (hasPrefillKru && g.isMutasi) ? hitungEstimasiPoinMutasiCBL(g.totalKg, g.kruIds.length, true) : null;
         let prefillHistoryBadge = hasPrefillKru ? formatKruHistoryBadgeHtml(g.kruHistory, userDict, false) : '';
+        let prefillRewardChip = g.isMutasi
+            ? `<span style="font-size:10px; font-weight:800; color:#6d28d9; background:#f3e8ff; padding:1px 7px; border-radius:6px;">+${prefillMutasiPoin.totalPoin} Poin/antar</span>`
+            : `<span style="font-size:10px; font-weight:800; color:#15803d; background:#dcfce7; padding:1px 6px; border-radius:6px;">+Rp ${nf.format(prefillPerOrg)}/org</span>`;
         let prefillBoxHtml = hasPrefillKru
             ? `
-                <div style="margin-top:8px; padding:7px 9px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; font-size:11px; color:#1e3a8a;">
+                <div style="margin-top:8px; padding:7px 9px; background:${g.isMutasi ? '#faf5ff' : '#eff6ff'}; border:1px solid ${g.isMutasi ? '#d8b4fe' : '#bfdbfe'}; border-radius:8px; font-size:11px; color:${g.isMutasi ? '#581c87' : '#1e3a8a'};">
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
                         <span style="display:inline-flex; align-items:center; gap:4px; font-weight:800;">
-                            <span class="material-symbols-outlined" style="font-size:14px; color:#2563eb;">groups</span>
+                            <span class="material-symbols-outlined" style="font-size:14px; color:${g.isMutasi ? '#7c3aed' : '#2563eb'};">groups</span>
                             Kru (${g.kruIds.length} org): ${prefillKruNames}
                         </span>
-                        <span style="font-size:10px; font-weight:800; color:#15803d; background:#dcfce7; padding:1px 6px; border-radius:6px;">+Rp ${nf.format(prefillPerOrg)}/org</span>
+                        ${prefillRewardChip}
                     </div>
                     <div style="font-size:10px; color:#475569; margin-top:3px; display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
                         <span>${g.kruSetBy ? `Diisi oleh: <b>${g.kruSetBy}</b>` : 'Kru sudah ditetapkan'}</span>
@@ -2045,8 +2585,9 @@ function renderWaitingDOCards(container, waitingGroups) {
         let firstRel = g.relasiList[0] || '';
         let rData = window.tripState.cachedRelasiMap?.[firstRel] || {};
         let hasGps = !!(rData.lat && rData.lng);
+        let estWaitNav = hasGps ? estimasiJarakDanMenitDariGudangCBL(rData.lat, rData.lng, firstRel) : null;
         let gpsBadge = hasGps
-            ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${rData.lat},${rData.lng}" target="_blank" style="display:inline-flex; align-items:center; gap:2px; font-size:10px; font-weight:700; color:#15803d; background:#dcfce7; border:1px solid #bbf7d0; padding:2px 7px; border-radius:6px; text-decoration:none;"><span class="material-symbols-outlined" style="font-size:12px;">verified</span>GPS Ada</a>`
+            ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${rData.lat},${rData.lng}&travelmode=driving" target="_blank" title="Buka Navigasi Google Maps ke lokasi ${firstRel}" style="display:inline-flex; align-items:center; gap:3px; font-size:10.5px; font-weight:800; color:#15803d; background:#f0fdf4; border:1px solid #86efac; padding:3px 8px; border-radius:7px; text-decoration:none;"><span class="material-symbols-outlined" style="font-size:13px;">${estWaitNav?.verified ? 'verified' : 'navigation'}</span>Navigasi${estWaitNav?.jarakKm ? ` (${estWaitNav.jarakKm} km)` : ''}</a>`
             : `<span style="display:inline-flex; align-items:center; gap:2px; font-size:10px; font-weight:800; color:#92400e; background:#fef3c7; border:1px solid #f59e0b; padding:2px 7px; border-radius:6px;"><span class="material-symbols-outlined" style="font-size:12px;">pin_drop</span>Perlu Kunci GPS</span>`;
 
         let armadaBadge = g.isBongkarMasuk
@@ -2071,13 +2612,26 @@ function renderWaitingDOCards(container, waitingGroups) {
                 </div>
             `
             : (g.isMutasi
-                ? `
-                    <button type="button" onclick="bukaModalPilihKruUntukDO('${g.groupKey}', 'mutasi')"
-                        style="width:100%; margin-top:10px; background:linear-gradient(135deg,#7c3aed,#6d28d9); color:#fff; border:none; padding:11px 14px; border-radius:9px; font-size:12px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px;">
-                        <span class="material-symbols-outlined" style="font-size:17px;">group_add</span>
-                        Catat Kru Mutasi (Non-Insentif Rp 0)
-                    </button>
-                `
+                ? (hasPrefillKru
+                    ? `
+                        <div style="display:flex; gap:6px; margin-top:10px;">
+                            <button type="button" onclick="mulaiAntarLangsungDenganKruDO('${g.groupKey}', false)"
+                                style="flex:2; background:linear-gradient(135deg,#7c3aed,#6d28d9); color:#fff; border:none; padding:11px 12px; border-radius:9px; font-size:12px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; box-shadow:0 2px 6px rgba(109,40,217,0.22);">
+                                <span class="material-symbols-outlined" style="font-size:17px;">local_shipping</span> Berangkat Mutasi (+${prefillMutasiPoin.totalPoin} Poin)
+                            </button>
+                            <button type="button" onclick="bukaModalPilihKruUntukDO('${g.groupKey}', 'mutasi')"
+                                style="flex:1; background:#ffffff; color:#6d28d9; border:1px solid #d8b4fe; padding:11px 8px; border-radius:9px; font-size:11.5px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:4px;">
+                                <span class="material-symbols-outlined" style="font-size:15px;">edit</span> Ubah Kru
+                            </button>
+                        </div>
+                    `
+                    : `
+                        <button type="button" onclick="bukaModalPilihKruUntukDO('${g.groupKey}', 'mutasi')"
+                            style="width:100%; margin-top:10px; background:linear-gradient(135deg,#7c3aed,#6d28d9); color:#fff; border:none; padding:11px 14px; border-radius:9px; font-size:12px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; box-shadow:0 2px 6px rgba(109,40,217,0.22);">
+                            <span class="material-symbols-outlined" style="font-size:17px;">local_shipping</span>
+                            Pilih Kru &amp; Berangkat Mutasi (Bonus +15 Poin Rit)
+                        </button>
+                    `)
                 : (g.isMandiri
                     ? (hasPrefillKru
                         ? `
@@ -2149,7 +2703,7 @@ function renderWaitingDOCards(container, waitingGroups) {
                     </div>
                     <div style="text-align:right; flex-shrink:0;">
                         <div style="font-size:14px; font-weight:900; color:${g.isBongkarMasuk ? '#0f766e' : (g.isMutasi ? '#7e22ce' : '#15803d')};">${nf.format(g.totalKg)} Kg</div>
-                        <div style="font-size:10px; color:${g.isBongkarMasuk ? '#0f766e' : (g.isMutasi ? '#7e22ce' : '#166534')}; font-weight:700;">${g.isBongkarMasuk ? 'Upah Langsung Cair' : (g.isMutasi ? 'Non-Insentif (Rp 0)' : `@ Rp ${g.tarifPerKg}/kg`)}</div>
+                        <div style="font-size:10px; color:${g.isBongkarMasuk ? '#0f766e' : (g.isMutasi ? '#7e22ce' : '#166534')}; font-weight:700;">${g.isBongkarMasuk ? 'Upah Langsung Cair' : (g.isMutasi ? 'Bonus +15 Poin/Rit' : `@ Rp ${g.tarifPerKg}/kg`)}</div>
                         ${(!g.isBongkarMasuk && !g.isMutasi) ? `<div style="margin-top:4px;">${gpsBadge}</div>` : ''}
                     </div>
                 </div>
@@ -2388,7 +2942,7 @@ function renderCompletedTodayBox(container, completedGroups) {
                         <div style="display:flex; align-items:center; gap:4px;">
                             ${getCabangBadgeHtml(g.cabang)}
                             <span style="background:${g.isBongkarMasuk ? '#ccfbf1' : (g.isMutasi ? '#f3e8ff' : '#dcfce7')}; color:${g.isBongkarMasuk ? '#0f766e' : (g.isMutasi ? '#7e22ce' : '#15803d')}; font-size:10px; font-weight:800; padding:2px 6px; border-radius:6px;">
-                                ${g.isBongkarMasuk ? `Est. ~Rp ${nf.format(estBongkarPerOrg)}/org (Cair)` : (g.isMutasi ? 'Mutasi (Rp 0)' : (nKru > 0 ? `+Rp ${nf.format(perOrang)}/org` : 'Rp 0'))}
+                                ${g.isBongkarMasuk ? `Est. ~Rp ${nf.format(estBongkarPerOrg)}/org (Cair)` : (g.isMutasi ? `Mutasi (+${hitungEstimasiPoinMutasiCBL(g.totalKg, nDiv, true).totalPoin} Poin)` : (nKru > 0 ? `+Rp ${nf.format(perOrang)}/org` : 'Rp 0'))}
                             </span>
                         </div>
                     </div>
@@ -2423,7 +2977,7 @@ async function bukaModalPilihKruDO(config) {
 
     let meUser = (window.tripState.cachedUsers || []).find(u => u.nama === activeUser);
     let initIds = Array.isArray(config.initialKruIds) ? config.initialKruIds.map(Number).filter(n => n > 0) : [];
-    let isDeliveryModal = (config.mode === 'antar' || config.mode === 'multidrop' || (config.mode === 'edit' && !config.isMandiri && !config.isBongkarMasuk && !config.isMutasi));
+    let isDeliveryModal = (config.mode === 'antar' || config.mode === 'mutasi' || config.mode === 'multidrop' || (config.mode === 'edit' && !config.isMandiri && !config.isBongkarMasuk));
     let isTrukModal = isArmadaTrukCBL(config.armadaText || (config.trips?.[0]?.armada || ''));
 
     let initRoleMap = {};
@@ -2485,14 +3039,16 @@ async function bukaModalPilihKruDO(config) {
     if (titleEl) {
         if (config.mode === 'multidrop') titleEl.innerText = 'Gabung 1 Rit (Multi-Drop) & Pilih Kru';
         else if (config.mode === 'mandiri_pm') titleEl.innerText = 'Pilih Kru Bantu Muat (Ambil Mandiri PM)';
-        else if (config.mode === 'mutasi' || config.mode === 'mutasi_form') titleEl.innerText = 'Pilih Kru / Sopir Mutasi (Opsional)';
+        else if (config.mode === 'mutasi') titleEl.innerText = 'Pilih Kru & Berangkat Mutasi';
+        else if (config.mode === 'mutasi_form') titleEl.innerText = 'Pilih Kru / Sopir Mutasi (Opsional)';
         else if (config.mode === 'bongkar_masuk') titleEl.innerText = 'Catat Kru Bongkar Barang Masuk';
         else if (config.mode === 'edit') titleEl.innerText = 'Ubah Daftar Kru Terlibat';
         else titleEl.innerText = 'Pilih Kru Terlibat & Mulai Antar';
     }
     if (subEl) {
         if (config.mode === 'mandiri_pm') subEl.innerText = 'Centang kru yang ikut membantu muat pakan konsumen di Gudang PM';
-        else if (config.mode === 'mutasi' || config.mode === 'mutasi_form') subEl.innerText = 'Catat siapa yang bertugas di rit mutasi ini (Rp 0 — untuk keseimbangan beban rit)';
+        else if (config.mode === 'mutasi') subEl.innerText = 'Atur peran kru pengantar mutasi: Pengantar dapat +15 Poin Bonus Rit (+1 Poin/100 Kg)';
+        else if (config.mode === 'mutasi_form') subEl.innerText = 'Opsional — kru juga bisa konfirmasi berangkat langsung dari Portal Kru';
         else if (config.mode === 'bongkar_masuk') subEl.innerText = 'Catatan kru yang ikut bongkar barang masuk (upah cair hari itu, tidak masuk dompet)';
         else if (isTrukModal) subEl.innerText = 'Armada Truk (Sopir Pak Agus — insentif solar terpisah). Pilih Kernek (maks. 2) atau Ikut Muat Saja.';
         else subEl.innerText = 'Atur peran tiap kru: Maks. 1 Sopir, 2 Kernek (ikut antar), sisanya Ikut Muat Saja';
@@ -2538,7 +3094,7 @@ async function bukaModalPilihKruDO(config) {
         if (config.mode === 'multidrop') btnSubmit.innerHTML = `<span class="material-symbols-outlined" style="font-size:18px;">merge_type</span> Gabung 1 Rit & Mulai Antar`;
         else if (config.mode === 'mandiri_pm') btnSubmit.innerHTML = `<span class="material-symbols-outlined" style="font-size:18px;">verified</span> Selesai Bantu Muat & Claim`;
         else if (config.mode === 'mutasi_form') btnSubmit.innerHTML = `<span class="material-symbols-outlined" style="font-size:18px;">arrow_forward</span> Lanjutkan Laporan`;
-        else if (config.mode === 'mutasi') btnSubmit.innerHTML = `<span class="material-symbols-outlined" style="font-size:18px;">check_circle</span> Simpan Catatan Kru Mutasi`;
+        else if (config.mode === 'mutasi') btnSubmit.innerHTML = `<span class="material-symbols-outlined" style="font-size:18px;">local_shipping</span> Konfirmasi &amp; Berangkat Mutasi`;
         else if (config.mode === 'bongkar_masuk') btnSubmit.innerHTML = `<span class="material-symbols-outlined" style="font-size:18px;">check_circle</span> Simpan Catatan Kru Bongkar`;
         else if (config.mode === 'edit') btnSubmit.innerHTML = `<span class="material-symbols-outlined" style="font-size:18px;">save</span> Simpan Perubahan Kru`;
         else btnSubmit.innerHTML = `<span class="material-symbols-outlined" style="font-size:18px;">local_shipping</span> Konfirmasi & Mulai Antar`;
@@ -2559,8 +3115,8 @@ function renderModalPilihKruChipsAndCalc() {
     let selSet = cfg.selectedKruIds;
     let isBongkarModeChips = (cfg.mode === 'bongkar_masuk' || Boolean(cfg.isBongkarMasuk));
     let isMandiriModeChips = (cfg.mode === 'mandiri_pm' || Boolean(cfg.isMandiri));
-    let isMutasiModeChips = (cfg.mode === 'mutasi' || cfg.mode === 'mutasi_form' || Boolean(cfg.isMutasi));
-    let showRoleMode = (!isBongkarModeChips && !isMandiriModeChips && !isMutasiModeChips);
+    let isMutasiFormOnly = (cfg.mode === 'mutasi_form');
+    let showRoleMode = (!isBongkarModeChips && !isMandiriModeChips && !isMutasiFormOnly);
     let isTrukChips = Boolean(cfg.isTrukModal || isArmadaTrukCBL(cfg.armadaText || (cfg.trips?.[0]?.armada || '')));
 
     // Pada armada Truk, kecualikan Pak Agus dari daftar pilih pool kru (sudah punya insentif solar sendiri)
@@ -2581,14 +3137,14 @@ function renderModalPilihKruChipsAndCalc() {
                 ? `<div style="width:100%; display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:4px; padding-bottom:5px; border-bottom:1px dashed #cbd5e1;">
                         <div style="font-size:10px; font-weight:800; color:#334155; display:flex; gap:6px; flex-wrap:wrap;">
                             ${isTrukChips
-                                ? `<span style="background:#ccfbf1; color:#0f766e; padding:2px 7px; border-radius:6px;">Sopir: Pak Agus (Insentif Solar)</span>`
-                                : `<span style="background:#dbeafe; color:#1e40af; padding:2px 7px; border-radius:6px;">Sopir: ${normNow.sopirId ? 1 : 0}/1</span>`}
+                    ? `<span style="background:#ccfbf1; color:#0f766e; padding:2px 7px; border-radius:6px;">Sopir: Pak Agus (Insentif Solar)</span>`
+                    : `<span style="background:#dbeafe; color:#1e40af; padding:2px 7px; border-radius:6px;">Sopir: ${normNow.sopirId ? 1 : 0}/1</span>`}
                             <span style="background:#e0f2fe; color:#0369a1; padding:2px 7px; border-radius:6px;">Kernek: ${normNow.kernekIds.length}/2</span>
                             <span style="background:#fef3c7; color:#b45309; padding:2px 7px; border-radius:6px;">Muat Saja: ${normNow.muatSajaIds.length}</span>
                         </div>
                         ${defArmCheck && defArmCheck.allIds.length > 0
-                            ? `<button type="button" onclick="terapkanDefaultArmadaModalKru()" style="background:#eef2ff; color:#4338ca; border:1px solid #c7d2fe; border-radius:6px; padding:2px 7px; font-size:10px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:3px;"><span class="material-symbols-outlined" style="font-size:12px;">auto_fix_high</span>Default Armada</button>`
-                            : ''}
+                    ? `<button type="button" onclick="terapkanDefaultArmadaModalKru()" style="background:#eef2ff; color:#4338ca; border:1px solid #c7d2fe; border-radius:6px; padding:2px 7px; font-size:10px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:3px;"><span class="material-symbols-outlined" style="font-size:12px;">auto_fix_high</span>Default Armada</button>`
+                    : ''}
                    </div>`
                 : '';
 
@@ -2635,10 +3191,19 @@ function renderModalPilihKruChipsAndCalc() {
     let calcLabel = document.getElementById('modal-kru-do-calc-label');
 
     if (isMutasiMode) {
+        let estPoinM = hitungEstimasiPoinMutasiCBL(cfg.totalKg, Math.max(1, n), true);
         if (calcBox) { calcBox.style.background = '#faf5ff'; calcBox.style.borderColor = '#d8b4fe'; }
-        if (calcLabel) { calcLabel.innerText = 'Catatan Beban Rit Mutasi'; calcLabel.style.color = '#6b21a8'; }
-        if (perOrgEl) { perOrgEl.innerText = `Rp 0 (Mutasi)`; perOrgEl.style.color = '#7e22ce'; }
-        if (subCalcEl) { subCalcEl.innerText = n > 0 ? `${n} kru tercatat untuk penyeimbang beban rit mutasi` : `Opsional — klik Simpan jika tanpa catatan kru`; subCalcEl.style.color = '#6b21a8'; }
+        if (calcLabel) { calcLabel.innerText = 'Reward Poin Kinerja Mutasi (3× Poin Rit)'; calcLabel.style.color = '#6b21a8'; }
+        if (perOrgEl) {
+            perOrgEl.innerText = n > 0 ? `+${estPoinM.totalPoin} Poin / Pengantar` : `+15 Poin Bonus Rit`;
+            perOrgEl.style.color = '#7e22ce';
+        }
+        if (subCalcEl) {
+            subCalcEl.innerText = n > 0
+                ? `+15 Poin Bonus Rit Mutasi + ${estPoinM.poinTonase} Poin Tonase (${nf.format(estPoinM.porsiKg)} Kg/org) • Muat Saja: +${estPoinM.poinTonase} Poin`
+                : `Pilih kru pengantar mutasi untuk klaim poin kinerja`;
+            subCalcEl.style.color = '#6b21a8';
+        }
     } else if (isBongkarMode) {
         let extraOL = Math.max(0, parseInt(cfg.orangLuarCount || 0, 10) || 0);
         let totalOrg = n + extraOL;
@@ -2887,7 +3452,7 @@ async function simpanPilihanKruModalDO() {
     if (kruIds.length === 0 && cfg.mode !== 'edit') {
         return alert("Pilih minimal 1 orang kru yang terlibat!");
     }
-    if ((cfg.mode === 'antar' || cfg.mode === 'multidrop') && !isTrukSave && kruAntarIdsSave.length === 0) {
+    if ((cfg.mode === 'antar' || cfg.mode === 'mutasi' || cfg.mode === 'multidrop') && !isTrukSave && kruAntarIdsSave.length === 0) {
         return alert("Minimal harus ada 1 kru yang ikut mengantar (Sopir atau Kernek)!");
     }
 
@@ -2980,13 +3545,14 @@ async function simpanPilihanKruModalDO() {
                 window._portalKruState.selectedMultiDropKeys.clear();
             }
         } else {
-            // Mode: antar | mandiri_pm | edit
-            let gpsStart = (cfg.mode === 'antar')
+            // Mode: antar | mutasi | mandiri_pm | edit
+            let isDepartMode = (cfg.mode === 'antar' || cfg.mode === 'mutasi');
+            let gpsStart = isDepartMode
                 ? await getCurrentGpsPosition().catch(() => ({ lat: LAT_GUDANG_CBL, lng: LNG_GUDANG_CBL, isFallback: true }))
                 : null;
 
-            if (cfg.mode === 'antar' && gpsStart && typeof validasiGpsBerangkatGudang === 'function') {
-                let valStart = await validasiGpsBerangkatGudang(gpsStart, cfg.relasiText || 'Konsumen');
+            if (isDepartMode && gpsStart && typeof validasiGpsBerangkatGudang === 'function') {
+                let valStart = await validasiGpsBerangkatGudang(gpsStart, cfg.relasiText || 'Tujuan');
                 if (!valStart || !valStart.proceed) return;
                 alasanLuarGudang = valStart.alasan || null;
             }
@@ -2999,7 +3565,7 @@ async function simpanPilihanKruModalDO() {
                 if (cfg.isBongkarMasuk || cfg.mode === 'bongkar_masuk') {
                     extraMetaPatch._orang_luar_count = Math.max(0, parseInt(cfg.orangLuarCount || 0, 10) || 0);
                 }
-                if (alasanLuarGudang && cfg.mode === 'antar') {
+                if (alasanLuarGudang && isDepartMode) {
                     extraMetaPatch._alasan_berangkat_luar_gudang = alasanLuarGudang;
                     extraMetaPatch._jarak_berangkat_dari_gudang_m = Math.round(hitungHaversineKm(LAT_GUDANG_CBL, LNG_GUDANG_CBL, gpsStart.lat, gpsStart.lng) * 1000);
                 }
@@ -3020,7 +3586,7 @@ async function simpanPilihanKruModalDO() {
                     manifest_items: updatedManifest
                 };
 
-                if (cfg.mode === 'antar') {
+                if (isDepartMode) {
                     patchBody.status_trip = 'BERANGKAT';
                     patchBody.waktu_berangkat = nowIso;
                     patchBody.berangkat_oleh = penentu;
@@ -3034,7 +3600,7 @@ async function simpanPilihanKruModalDO() {
                         break;
                     }
                     continue;
-                } else if (cfg.mode === 'mandiri_pm' || cfg.mode === 'mutasi' || cfg.mode === 'bongkar_masuk') {
+                } else if (cfg.mode === 'mandiri_pm' || cfg.mode === 'bongkar_masuk') {
                     patchBody.status_trip = 'SELESAI';
                     patchBody.waktu_berangkat = tr.waktu_berangkat || nowIso;
                     patchBody.waktu_selesai = nowIso;
@@ -3080,10 +3646,14 @@ async function simpanPilihanKruModalDO() {
         tutupModalPilihKruDO();
 
         if (savedMode === 'mandiri_pm') {
-            tampilkanModalSelebrasi(savedRelasi, savedPerOrg, 0, false);
+            tampilkanModalSelebrasi(savedRelasi, savedPerOrg, 0, false, {
+                totalKg: savedTotalKg,
+                mode: 'mandiri_pm',
+                nKru: kruIds.length
+            });
         }
 
-        if (savedMode === 'antar' || savedMode === 'multidrop') {
+        if (savedMode === 'antar' || savedMode === 'mutasi' || savedMode === 'multidrop') {
             await kirimNotifKonfirmasiBerangkatKeKruDanAdmin({
                 tripIds: savedTripIds,
                 relasiText: savedRelasi,
@@ -3191,9 +3761,10 @@ async function eksekusiSelesaiDanClaimDO(groupKey, encodedDropRelasi = '') {
     }
 
     // =========================================================================
-    // VALIDASI KETAT #1: KONFIRMASI SELESAI DI AREA GUDANG (< 200m) — SEMUA ORDER
+    // VALIDASI KETAT #1: KONFIRMASI SELESAI DI AREA GUDANG (< 200m)
+    // Untuk Mutasi antar gudang/fasilitas, tidak memaksa kunci GPS konsumen
     // =========================================================================
-    if (!alreadyHasGps) {
+    if (!g.isMutasi && !alreadyHasGps) {
         if (gpsEnd.isFallback) {
             bukaModalSelesaiDaruratGps({
                 groupKey,
@@ -3220,7 +3791,7 @@ async function eksekusiSelesaiDanClaimDO(groupKey, encodedDropRelasi = '') {
             });
             return;
         }
-    } else if (jarakDariGudangKm !== null && jarakDariGudangKm < 0.20 && typeof validasiSelesaiDiAreaGudangCBL === 'function') {
+    } else if (!g.isMutasi && jarakDariGudangKm !== null && jarakDariGudangKm < 0.20 && typeof validasiSelesaiDiAreaGudangCBL === 'function') {
         let resGudang = await validasiSelesaiDiAreaGudangCBL(jarakDariGudangM, targetRelasi);
         if (!resGudang || !resGudang.proceed) return;
         if (resGudang.alasan) catatanValidasiSelesai.push(`Di area gudang (${jarakDariGudangM}m): ${resGudang.alasan}`);
@@ -3230,8 +3801,8 @@ async function eksekusiSelesaiDanClaimDO(groupKey, encodedDropRelasi = '') {
     let headers = getSupaWriteHeaders('minimal');
 
     try {
-        // Kunci titik koordinat kandang jika belum ada dan GPS valid
-        if (!alreadyHasGps && !gpsEnd.isFallback) {
+        // Kunci titik koordinat kandang konsumen (non-mutasi) jika belum ada dan GPS valid
+        if (!g.isMutasi && !alreadyHasGps && !gpsEnd.isFallback) {
             await autoLockTitikKandang(targetRelasi, gpsEnd.lat, gpsEnd.lng);
             if (window.tripState.cachedRelasiMap) {
                 window.tripState.cachedRelasiMap[targetRelasi] = {
@@ -3314,7 +3885,17 @@ async function eksekusiSelesaiDanClaimDO(groupKey, encodedDropRelasi = '') {
         if (allFinished) {
             let nKru = Math.max(1, g.kruIds.length);
             let perOrang = Math.floor(g.poolRp / nKru);
-            tampilkanModalSelebrasi(g.relasiText, perOrang, totalJarakKm, true);
+            let mutPoinObj = g.isMutasi ? hitungEstimasiPoinMutasiCBL(g.totalKg, nKru, true) : null;
+            tampilkanModalSelebrasi(g.relasiText, perOrang, totalJarakKm, true, {
+                totalKg: g.totalKg,
+                waktuBerangkat: g.waktuBerangkat,
+                mode: g.isMutasi ? 'mutasi' : 'gps',
+                isMutasi: Boolean(g.isMutasi),
+                poinMutasi: mutPoinObj ? mutPoinObj.totalPoin : 0,
+                poinBonusRit: mutPoinObj ? mutPoinObj.poinBonusRit : 0,
+                poinTonase: mutPoinObj ? mutPoinObj.poinTonase : 0,
+                nKru
+            });
             if (typeof window.kirimPushNotifCBL === 'function') {
                 let nfPs = new Intl.NumberFormat('id-ID');
                 let valNote = catatanValidasiSelesai.length > 0 ? ` · ⚠️ ${catatanValidasiSelesai.join('; ')}` : '';
@@ -3509,7 +4090,17 @@ async function eksekusiSelesaiDaruratTanpaGps() {
         if (allFinished) {
             let nKru = Math.max(1, g.kruIds.length);
             let perOrang = Math.floor(g.poolRp / nKru);
-            tampilkanModalSelebrasi(g.relasiText, perOrang, 0, false);
+            let mutPoinDar = g.isMutasi ? hitungEstimasiPoinMutasiCBL(g.totalKg, nKru, true) : null;
+            tampilkanModalSelebrasi(g.relasiText, perOrang, 0, false, {
+                totalKg: g.totalKg,
+                waktuBerangkat: g.waktuBerangkat,
+                mode: g.isMutasi ? 'mutasi' : 'darurat',
+                isMutasi: Boolean(g.isMutasi),
+                poinMutasi: mutPoinDar ? mutPoinDar.totalPoin : 0,
+                poinBonusRit: mutPoinDar ? mutPoinDar.poinBonusRit : 0,
+                poinTonase: mutPoinDar ? mutPoinDar.poinTonase : 0,
+                nKru
+            });
             if (typeof window.kirimPushNotifCBL === 'function') {
                 window.kirimPushNotifCBL({
                     targetRoles: ['admin'],
@@ -3557,24 +4148,178 @@ function setBawaSemuaItemRelasi() { }
 function konfirmasiSelesaiPengiriman() { }
 async function cekTripAktifDriver() { await refreshAntreanDriver(true); }
 
-// Pop-up Selebrasi Psikologis (+Rp Masuk ke Dompet!)
-function tampilkanModalSelebrasi(namaRelasi, rupiahKirim, legKm, kembaliKeGudang = true) {
+// Pop-up Selebrasi Strava-Style (+Rp Masuk ke Dompet dengan Count-Up & Confetti)
+function tampilkanModalSelebrasi(namaRelasi, rupiahKirim, legKm, kembaliKeGudang = true, extraStats = {}) {
     let modal = document.getElementById('driver-celebration-modal');
     if (!modal) return;
     let nf = new Intl.NumberFormat('id-ID');
+    let nominalAkhir = Math.max(0, Math.round(Number(rupiahKirim) || 0));
+    let jarakNum = Number(legKm) || 0;
+    let totalKg = Number(extraStats.totalKg) || 0;
+    let mode = extraStats.mode || (kembaliKeGudang ? 'gps' : 'mandiri_pm');
 
+    let elEyebrow = document.getElementById('celeb-eyebrow');
     let elNama = document.getElementById('celeb-nama-peternak');
     let elUang = document.getElementById('celeb-nominal-uang');
     let elKm = document.getElementById('celeb-km-poin');
-    if (elNama) elNama.innerText = namaRelasi;
-    if (elUang) elUang.innerText = `+Rp ${nf.format(rupiahKirim)} / org`;
+    let elTarif = document.getElementById('celeb-tarif-label');
+    let elStatJarak = document.getElementById('celeb-stat-jarak');
+    let elStatDurasi = document.getElementById('celeb-stat-durasi');
+    let elStatKg = document.getElementById('celeb-stat-kg');
+
+    let isMutasiCeleb = Boolean(extraStats.isMutasi || mode === 'mutasi');
+    let poinMutasiAkhir = isMutasiCeleb ? Math.max(0, Math.round(Number(extraStats.poinMutasi) || 15)) : 0;
+
+    if (elEyebrow) {
+        if (isMutasiCeleb) elEyebrow.innerText = 'PENGIRIMAN MUTASI SELESAI';
+        else if (mode === 'mandiri_pm') elEyebrow.innerText = 'MUAT MANDIRI SELESAI';
+        else if (mode === 'darurat') elEyebrow.innerText = 'PENGANTARAN SELESAI (DARURAT)';
+        else elEyebrow.innerText = 'PENGANTARAN SELESAI';
+    }
+    if (elNama) elNama.innerText = namaRelasi || '-';
+    if (elTarif) {
+        let nKru = Number(extraStats.nKru) || 0;
+        if (isMutasiCeleb) {
+            elTarif.innerText = 'Bonus Poin Kinerja Tercatat (3× Poin Rit)';
+        } else {
+            elTarif.innerText = nKru > 1
+                ? `Insentif Masuk Tabungan (Dibagi ${nKru} Kru)`
+                : 'Insentif Masuk ke Tabungan Dompet';
+        }
+    }
+
+    // 1. Jarak PP
+    if (elStatJarak) {
+        elStatJarak.innerText = jarakNum > 0
+            ? `${jarakNum.toLocaleString('id-ID', { maximumFractionDigits: 1 })} Km`
+            : (mode === 'mandiri_pm' ? 'Di Gudang' : '-');
+    }
+
+    // 2. Durasi Perjalanan
+    if (elStatDurasi) {
+        let durasiTxt = '-';
+        if (extraStats.waktuBerangkat) {
+            let tStart = new Date(extraStats.waktuBerangkat).getTime();
+            if (!isNaN(tStart)) {
+                let menit = Math.max(1, Math.round((Date.now() - tStart) / 60000));
+                if (menit >= 60) {
+                    let jam = Math.floor(menit / 60);
+                    let sisa = menit % 60;
+                    durasiTxt = sisa > 0 ? `${jam}j ${sisa}m` : `${jam} jam`;
+                } else {
+                    durasiTxt = `${menit} mnt`;
+                }
+            }
+        } else if (mode === 'mandiri_pm') {
+            durasiTxt = 'Muat PM';
+        }
+        elStatDurasi.innerText = durasiTxt;
+    }
+
+    // 3. Muatan Kg
+    if (elStatKg) {
+        elStatKg.innerText = totalKg > 0
+            ? `${nf.format(Math.round(totalKg))} Kg`
+            : '-';
+    }
+
     if (elKm) {
-        elKm.innerText = legKm > 0
-            ? `Estimasi jarak PP ${legKm} Km • Saldo langsung masuk Tabungan Dompet`
-            : `Saldo sharing langsung masuk ke Tabungan Dompet masing-masing kru`;
+        if (isMutasiCeleb) {
+            let pBonus = Number(extraStats.poinBonusRit) || 15;
+            let pTon = Number(extraStats.poinTonase) || 0;
+            elKm.innerText = `+${pBonus} Poin Bonus Rit Mutasi${pTon > 0 ? ` + ${pTon} Poin Tonase` : ''} otomatis masuk Rapor Kinerja Bulanan`;
+        } else if (jarakNum > 0) {
+            elKm.innerText = `Rute PP ${jarakNum.toLocaleString('id-ID', { maximumFractionDigits: 1 })} Km tercatat GPS • Saldo otomatis masuk tabungan`;
+        } else if (mode === 'darurat') {
+            elKm.innerText = 'Diselesaikan via mode darurat • Saldo otomatis masuk tabungan';
+        } else {
+            elKm.innerText = 'Terima kasih kerja kerasnya • Saldo otomatis masuk tabungan';
+        }
+    }
+
+    // Replay animasi modal & checkmark spring pop
+    let card = document.getElementById('celeb-modal-card');
+    let badge = document.getElementById('celeb-badge-wrap');
+    if (card) {
+        card.classList.remove('cbl-modal-card');
+        void card.offsetWidth;
+        card.classList.add('cbl-modal-card');
+    }
+    if (badge) {
+        badge.classList.remove('is-popping');
+        void badge.offsetWidth;
+        badge.classList.add('is-popping');
     }
 
     modal.classList.remove('hidden');
+
+    // Animasi Count-Up nominal Rp atau Poin Mutasi (Strava-style dopamine)
+    if (elUang) {
+        if (window._celebCountRaf) cancelAnimationFrame(window._celebCountRaf);
+        elUang.style.color = isMutasiCeleb ? '#7c3aed' : '#15803d';
+        let targetCount = isMutasiCeleb ? poinMutasiAkhir : nominalAkhir;
+        let fmtVal = (v) => isMutasiCeleb ? `+${nf.format(v)} Poin` : `+Rp ${nf.format(v)}`;
+        if (targetCount <= 0) {
+            elUang.innerText = fmtVal(0);
+        } else {
+            let durationMs = 680;
+            let startTime = performance.now();
+            const stepCount = (now) => {
+                let progress = Math.min(1, (now - startTime) / durationMs);
+                let eased = 1 - Math.pow(1 - progress, 3);
+                let val = Math.round(targetCount * eased);
+                elUang.innerText = fmtVal(val);
+                if (progress < 1) {
+                    window._celebCountRaf = requestAnimationFrame(stepCount);
+                } else {
+                    elUang.innerText = fmtVal(targetCount);
+                }
+            };
+            elUang.innerText = fmtVal(0);
+            window._celebCountRaf = requestAnimationFrame(stepCount);
+        }
+    }
+
+    // Subtle Haptic feedback di HP Android
+    try {
+        if (navigator.vibrate) navigator.vibrate([16, 45, 24]);
+    } catch (e) { }
+
+    // Tasteful CBL-palette Confetti Burst (aman bila offline / reduced-motion)
+    try {
+        let reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (!reduceMotion && typeof window.confetti === 'function') {
+            const cblColors = ['#15803d', '#22c55e', '#8AA624', '#eab308', '#ffffff'];
+            window.confetti({
+                particleCount: 55,
+                spread: 68,
+                startVelocity: 34,
+                origin: { y: 0.58 },
+                colors: cblColors,
+                zIndex: 10050
+            });
+            setTimeout(() => {
+                if (typeof window.confetti === 'function') {
+                    window.confetti({
+                        particleCount: 28,
+                        angle: 60,
+                        spread: 50,
+                        origin: { x: 0.15, y: 0.65 },
+                        colors: cblColors,
+                        zIndex: 10050
+                    });
+                    window.confetti({
+                        particleCount: 28,
+                        angle: 120,
+                        spread: 50,
+                        origin: { x: 0.85, y: 0.65 },
+                        colors: cblColors,
+                        zIndex: 10050
+                    });
+                }
+            }, 180);
+        }
+    } catch (e) { }
 
     try {
         let audio = new Audio('notif.wav');
@@ -3583,6 +4328,10 @@ function tampilkanModalSelebrasi(namaRelasi, rupiahKirim, legKm, kembaliKeGudang
 }
 
 function tutupModalSelebrasi() {
+    if (window._celebCountRaf) {
+        cancelAnimationFrame(window._celebCountRaf);
+        window._celebCountRaf = null;
+    }
     document.getElementById('driver-celebration-modal')?.classList.add('hidden');
 }
 

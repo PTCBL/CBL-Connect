@@ -14,9 +14,12 @@
     <link rel="apple-touch-icon"
         href="https://raw.githubusercontent.com/wildansyif/pakan-cbl/2e732398572a6ac7d3512559c4344d40ab0902f9/Logo%20CBL.png">
     <link rel="manifest" href="manifest.json">
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet"
         href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" />
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/tesseract.js@4/dist/tesseract.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
@@ -26,7 +29,7 @@
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
-    <link rel="stylesheet" href="styles.css?v=151">
+    <link rel="stylesheet" href="styles.css?v=176">
 </head>
 
 <body>
@@ -798,6 +801,20 @@
                         Total Upah: Rp 0</div>
                 </div>
 
+                <!-- OPR EKSPEDISI TRUK KANTOR (D 8749 UA: SJM 600rb/rit, KF 100/kg -> Cashflow & Dompet Rembes) -->
+                <div class="form-group hidden" id="group-opr-ekspedisi"
+                    style="margin-top: 10px; background: #eff6ff; padding: 10px; border-radius: 8px; border: 1px dashed #2563eb;">
+                    <label
+                        style="cursor: pointer; display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: bold; color: #1e3a8a; margin: 0;">
+                        <input type="checkbox" id="includeOprEkspedisi" name="includeOprEkspedisi"
+                            style="width: 20px; height: 20px; margin: 0;" onchange="window._oprEkspedisiUserToggled = true; updateEstimasiOprEkspedisi();">
+                        <span>Include OPR Ekspedisi Truk Kantor (D 8749 UA → Rembes &amp; Cashflow)</span>
+                    </label>
+                    <div id="estimasi-opr-ekspedisi"
+                        style="font-size: 11px; color: #1d4ed8; margin-top: 5px; font-weight: bold; padding-left: 28px; display: none;">
+                        Estimasi OPR Ekspedisi: Rp 0</div>
+                </div>
+
                 <!-- CATATAN KRU BONGKAR BARANG MASUK (OPSIONAL, NON-DOMPET) -->
                 <div class="form-group hidden" id="group-kru-bongkar-masuk"
                     style="margin-top: 10px; background: #f0fdfa; padding: 10px 12px; border-radius: 8px; border: 1px solid #99f6e4;">
@@ -870,14 +887,14 @@
                                 style="font-size:16px; color:#1e40af;">local_shipping</span>
                             NOPOL Truk Ekspedisi / Pengantar (Opsional)
                         </label>
-                        <button type="button" onclick="isiNopolTrukCbl()"
+                        <button type="button" onclick="isiNopolTrukCbl(); if(typeof updateEstimasiOprEkspedisi==='function') setTimeout(updateEstimasiOprEkspedisi, 50);"
                             style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; padding:3px 8px; border-radius:6px; font-size:10.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
                             <span class="material-symbols-outlined" style="font-size:13px;">bolt</span> Truk CBL (D 8749
                             UA)
                         </button>
                     </div>
                     <input type="text" id="input_nopol_masuk" placeholder="Contoh: B 9123 XYZ"
-                        oninput="this.value = this.value.toUpperCase()"
+                        oninput="this.value = this.value.toUpperCase(); if(typeof updateEstimasiOprEkspedisi==='function') updateEstimasiOprEkspedisi();"
                         style="width:100%; padding:9px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px; font-weight:700; letter-spacing:0.5px; background:#ffffff; box-sizing:border-box;"
                         autocomplete="off">
                     <div
@@ -4207,6 +4224,7 @@
 
                 <!-- List Catatan Servis & BBM Armada Ini -->
                 <div id="driver-armada-view-servis" style="margin-bottom:16px;">
+                    <div id="driver-armada-oil-reminder-box"></div>
                     <div id="driver-armada-servis-list">
                         <div style="text-align:center; padding:25px; color:#94a3b8; font-style:italic;">Memuat catatan
                             perawatan mobil...</div>
@@ -4222,34 +4240,58 @@
                 </div>
             </div>
 
-            <!-- MODAL SELEBRASI DOPAMINE (+Rp MASUK KE DOMPET) -->
+            <!-- MODAL SELEBRASI STRAVA-STYLE (+Rp MASUK KE DOMPET) -->
             <div id="driver-celebration-modal" class="hidden"
-                style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.65); z-index:9999; display:flex; justify-content:center; align-items:center; padding:15px; box-sizing:border-box;">
-                <div
-                    style="background:#ffffff; border-radius:18px; max-width:380px; width:100%; padding:25px 20px; text-align:center; box-shadow:0 12px 30px rgba(0,0,0,0.25);">
-                    <div
-                        style="width:64px; height:64px; background:#dcfce7; border-radius:50%; display:flex; align-items:center; justify-content:center; margin:0 auto 12px auto;">
+                style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(15,23,42,0.62); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); z-index:9999; display:flex; justify-content:center; align-items:center; padding:18px; box-sizing:border-box;">
+                <div id="celeb-modal-card" class="cbl-modal-card"
+                    style="background:#ffffff; border-radius:22px; max-width:380px; width:100%; padding:26px 22px 22px 22px; text-align:center; box-shadow:0 24px 48px -12px rgba(15,23,42,0.28); border:1px solid #e2e8f0;">
+                    <div id="celeb-badge-wrap" class="cbl-celeb-badge"
+                        style="width:70px; height:70px; background:linear-gradient(135deg,#16a34a 0%,#15803d 100%); border-radius:50%; display:flex; align-items:center; justify-content:center; margin:0 auto 14px auto; box-shadow:0 10px 24px rgba(22,163,74,0.28); position:relative;">
                         <span class="material-symbols-outlined"
-                            style="font-size:38px; color:#16a34a;">celebration</span>
+                            style="font-size:38px; color:#ffffff;">check_circle</span>
                     </div>
-                    <h3 style="margin:0 0 6px 0; font-size:18px; font-weight:800; color:#1e293b;">Alhamdulillah! Pakan
-                        Terkirim!</h3>
-                    <p style="margin:0 0 14px 0; font-size:12px; color:#64748b;">Pengantaran ke <b
-                            id="celeb-nama-peternak" style="color:#1e3a8a;">-</b> telah selesai.</p>
+                    <div id="celeb-eyebrow"
+                        style="font-size:10px; font-weight:800; letter-spacing:1.2px; text-transform:uppercase; color:#15803d; margin-bottom:4px;">
+                        PENGANTARAN SELESAI
+                    </div>
+                    <h3 id="celeb-nama-peternak"
+                        style="margin:0 0 16px 0; font-size:20px; font-weight:800; color:#0f172a; line-height:1.25;">-</h3>
 
+                    <!-- Hero Nominal Insentif -->
                     <div
-                        style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:12px; margin-bottom:16px;">
-                        <span style="font-size:10px; color:#64748b; text-transform:uppercase; font-weight:700;">Upah
-                            Kirim Pakan (Rp 15/kg) Ditambahkan</span>
-                        <div id="celeb-nominal-uang"
-                            style="font-size:24px; font-weight:800; color:#16a34a; margin-top:2px;">+Rp 0</div>
-                        <div id="celeb-km-poin" style="font-size:11px; color:#2563eb; margin-top:4px; font-weight:600;">
-                            +0 Km rute jalan tercatat</div>
+                        style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:14px; padding:14px 12px; margin-bottom:12px;">
+                        <div id="celeb-tarif-label"
+                            style="font-size:10px; color:#64748b; text-transform:uppercase; letter-spacing:0.6px; font-weight:700;">
+                            Insentif Masuk ke Tabungan Dompet
+                        </div>
+                        <div id="celeb-nominal-uang" class="cbl-stat-val"
+                            style="font-size:30px; font-weight:800; color:#15803d; margin-top:4px; letter-spacing:-0.5px;">+Rp 0</div>
+                    </div>
+
+                    <!-- Strava-Style 3-Column Summary Grid -->
+                    <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:14px;">
+                        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:10px 6px;">
+                            <div style="font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase;">Jarak</div>
+                            <div id="celeb-stat-jarak" class="cbl-stat-val" style="font-size:14px; font-weight:800; color:#0f172a; margin-top:3px;">-</div>
+                        </div>
+                        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:10px 6px;">
+                            <div style="font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase;">Durasi</div>
+                            <div id="celeb-stat-durasi" class="cbl-stat-val" style="font-size:14px; font-weight:800; color:#0f172a; margin-top:3px;">-</div>
+                        </div>
+                        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:10px 6px;">
+                            <div style="font-size:10px; font-weight:700; color:#64748b; text-transform:uppercase;">Muatan</div>
+                            <div id="celeb-stat-kg" class="cbl-stat-val" style="font-size:14px; font-weight:800; color:#0f172a; margin-top:3px;">-</div>
+                        </div>
+                    </div>
+
+                    <div id="celeb-km-poin"
+                        style="font-size:11px; color:#64748b; margin-bottom:16px; font-weight:500; line-height:1.4;">
+                        Saldo sharing langsung masuk ke Tabungan Dompet Anda
                     </div>
 
                     <button type="button" onclick="tutupModalSelebrasi()"
-                        style="width:100%; background:#2563eb; color:white; border:none; padding:12px; border-radius:10px; font-size:13px; font-weight:800; cursor:pointer;">
-                        Lanjut Order Berikutnya 🚀
+                        style="width:100%; background:#15803d; color:#ffffff; border:none; padding:13px 16px; border-radius:12px; font-size:14px; font-weight:800; cursor:pointer; box-shadow:0 6px 16px rgba(21,128,61,0.22);">
+                        Mantap, Lanjut Kerja!
                     </button>
                 </div>
             </div>
@@ -4313,13 +4355,24 @@
                         </div>
                     </div>
 
-                    <!-- Rincian Catatan (Khusus non-BBM) -->
+                    <!-- Rincian Catatan & Pilihan Cepat Servis Rutin (Khusus non-BBM) -->
                     <div id="bbm-row-detail" style="margin-bottom:12px; display:none;">
+                        <div id="bbm-servis-presets-box" style="margin-bottom:8px; display:none;">
+                            <label style="font-size:10.5px; font-weight:700; color:#475569; display:block; margin-bottom:5px;">Pilihan Cepat Servis Rutin (ketuk untuk menambahkan):</label>
+                            <div style="display:flex; flex-wrap:wrap; gap:5px;">
+                                <button type="button" onclick="togglePresetServisChipCBL('Ganti Oli Mesin')" style="background:#f8fafc; border:1px solid #cbd5e1; color:#1e293b; font-size:10.5px; font-weight:700; padding:4px 9px; border-radius:99px; cursor:pointer;">Ganti Oli Mesin</button>
+                                <button type="button" onclick="togglePresetServisChipCBL('Filter Oli')" style="background:#f8fafc; border:1px solid #cbd5e1; color:#1e293b; font-size:10.5px; font-weight:700; padding:4px 9px; border-radius:99px; cursor:pointer;">Filter Oli</button>
+                                <button type="button" onclick="togglePresetServisChipCBL('Filter Udara / Solar')" style="background:#f8fafc; border:1px solid #cbd5e1; color:#1e293b; font-size:10.5px; font-weight:700; padding:4px 9px; border-radius:99px; cursor:pointer;">Filter Udara / Solar</button>
+                                <button type="button" onclick="togglePresetServisChipCBL('Cek Rem / Kampas')" style="background:#f8fafc; border:1px solid #cbd5e1; color:#1e293b; font-size:10.5px; font-weight:700; padding:4px 9px; border-radius:99px; cursor:pointer;">Cek Rem / Kampas</button>
+                                <button type="button" onclick="togglePresetServisChipCBL('Kaki-kaki / Kopling')" style="background:#f8fafc; border:1px solid #cbd5e1; color:#1e293b; font-size:10.5px; font-weight:700; padding:4px 9px; border-radius:99px; cursor:pointer;">Kaki-kaki / Kopling</button>
+                                <button type="button" onclick="togglePresetServisChipCBL('Aki / Kelistrikan')" style="background:#f8fafc; border:1px solid #cbd5e1; color:#1e293b; font-size:10.5px; font-weight:700; padding:4px 9px; border-radius:99px; cursor:pointer;">Aki / Kelistrikan</button>
+                            </div>
+                        </div>
                         <label
                             style="font-size:11px; font-weight:700; color:#1e293b; display:block; margin-bottom:4px;">Keterangan
                             / Rincian Pekerjaan:</label>
                         <input type="text" id="bbm-input-detail"
-                            placeholder="Misal: Tambal ban belakang kiri, isi angin 4 roda, ganti oli mesin"
+                            placeholder="Misal: Ganti oli mesin, filter oli, cek kampas rem"
                             style="width:100%; padding:9px 10px; border-radius:8px; border:1px solid #cbd5e1; font-size:11px; box-sizing:border-box;">
                     </div>
 
@@ -4363,7 +4416,7 @@
                                 style="width:100%; padding:8px 10px; border-radius:8px; border:1px solid #cbd5e1; font-size:11px; box-sizing:border-box;">
                         </div>
                         <div style="flex:1;">
-                            <label
+                            <label id="bbm-label-km"
                                 style="font-size:11px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">KM
                                 Spido (Opsional):</label>
                             <input type="number" id="bbm-input-km" placeholder="Misal: 45200"
@@ -4724,6 +4777,10 @@
                                 (kemana aja), pengisian BBM, tambal ban/isi angin, dan servis berkala.</p>
                         </div>
                         <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                            <button type="button" onclick="bukaModalCatatServisCBL(window._armadaActiveFilter !== 'all' ? window._armadaActiveFilter : '')"
+                                style="background:#15803d; color:#ffffff; border:none; padding:8px 12px; border-radius:8px; font-size:11px; font-weight:800; cursor:pointer; display:flex; align-items:center; gap:4px;">
+                                <span class="material-symbols-outlined" style="font-size:15px;">build</span> + Catat Servis / Oli
+                            </button>
                             <button type="button" onclick="loadLogBBMAdmin()"
                                 style="background:#f1f5f9; color:#334155; border:1px solid #cbd5e1; padding:8px 12px; border-radius:8px; font-size:11px; font-weight:700; cursor:pointer; display:flex; align-items:center; gap:4px;">
                                 <span class="material-symbols-outlined" style="font-size:15px;">refresh</span> Segarkan
@@ -8262,10 +8319,10 @@
             </script>
             <script src="po_logic.js"></script>
             <script src="jurnal_logic.js"></script>
-            <script src="trip_logic.js?v=162"></script>
-            <script src="trip_dompet_logic.js?v=173"></script>
-            <script src="trip_admin_logic.js?v=158"></script>
-            <script src="trip_report_logic.js?v=160"></script>
+            <script src="trip_logic.js?v=178"></script>
+            <script src="trip_dompet_logic.js?v=178"></script>
+            <script src="trip_admin_logic.js?v=178"></script>
+            <script src="trip_report_logic.js?v=178"></script>
             <script src="push_logic.js?v=139"></script>
             <script src="tips_logic.js?v=149"></script>
             <script src="bapera_logic.js?v=105"></script>
@@ -8275,10 +8332,11 @@
             <script src="dompet_rembes_logic.js?v=160"></script>
             <script src="piutang_chart_logic.js?v=123"></script>
             <script src="analytics_growth_logic.js?v=124"></script>
-            <script src="app_core.js?v=159"></script>
+            <script src="app_core.js?v=180"></script>
             <script src="app_piutang_grosir.js?v=151"></script>
-            <script src="app_transaksi_pdf.js?v=153"></script>
-            <script src="app_operasional_admin.js?v=153"></script>
+            <script src="app_transaksi_pdf.js?v=174"></script>
+            <script src="app_operasional_admin.js?v=175"></script>
+        </div>
 </body>
 
 </html>
