@@ -3265,6 +3265,60 @@ async function renderRekapPayrollAdmin(filterMode = currentAdminPayrollFilter) {
                 `;
             }).join('');
         }
+
+        // 3B. Panel Riwayat Pencairan Selesai (Cetak Ulang Slip kapan saja)
+        let cairHistory = allClaims
+            .filter(k => k.status === 'CAIR')
+            .sort((a, b) => String(b.tanggal_cair || b.tanggal || '').localeCompare(String(a.tanggal_cair || a.tanggal || '')) || (Number(b.id) - Number(a.id)));
+        if (cairHistory.length > 0) {
+            let histRowsHtml = cairHistory.slice(0, 20).map(k => {
+                let isPanggulKlaim = (k.jenis_klaim === 'UPAH_PANGGUL');
+                let isGilingKlaim = (k.jenis_klaim === 'UPAH_GILING');
+                let tglRaw = String(k.tanggal_cair || k.tanggal || '').slice(0, 10);
+                let tglDisp = tglRaw ? tglRaw.split('-').reverse().join('/') : '-';
+                let jenisLbl = isPanggulKlaim ? 'Upah Panggul' : (isGilingKlaim ? 'Upah Giling' : 'Insentif Muat');
+                let metodeLbl = k.metode_bayar ? ` • ${k.metode_bayar}` : '';
+                let buktiBtn = (k.bukti_url && k.bukti_url !== '-')
+                    ? `<a href="${k.bukti_url}" target="_blank" style="background:#f8fafc; color:#475569; border:1px solid #cbd5e1; padding:5px 8px; border-radius:7px; font-size:10.5px; font-weight:800; text-decoration:none; display:inline-flex; align-items:center; gap:3px;"><span class="material-symbols-outlined" style="font-size:14px;">receipt_long</span> Bukti</a>`
+                    : '';
+                let slipBtn = isPanggulKlaim
+                    ? `<button type="button" onclick="cetakSlipUpahPanggulAgus({ nominalAjuan: ${k.nominal}, tglAjuan: '${k.tanggal || ''}', catatan: '${String(k.catatan || '').replace(/'/g, "\\'")}' })" style="background:#ffffff; color:#7e22ce; border:1px solid #d8b4fe; padding:5px 9px; border-radius:7px; font-size:10.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:3px;"><span class="material-symbols-outlined" style="font-size:14px;">print</span> Cetak Ulang Slip</button>`
+                    : (!isGilingKlaim
+                        ? `<button type="button" onclick="cetakSlipDariPengajuanAdmin(${k.id})" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; padding:5px 9px; border-radius:7px; font-size:10.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:3px;"><span class="material-symbols-outlined" style="font-size:14px;">print</span> Cetak Ulang Slip</button>`
+                        : '');
+                return `
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 10px; background:#ffffff; border:1px solid #e2e8f0; border-radius:9px;">
+                        <div>
+                            <div style="font-size:12px; font-weight:800; color:#0f172a;">
+                                ${k.nama_kru} <span style="font-size:10px; font-weight:700; color:#15803d; background:#dcfce7; padding:1px 6px; border-radius:99px; margin-left:4px;">CAIR</span>
+                            </div>
+                            <div style="font-size:10.5px; color:#475569; margin-top:2px;">
+                                <b style="color:#0f172a;">Rp ${nf.format(k.nominal)}</b> • ${jenisLbl}${metodeLbl} • ${tglDisp}${k.catatan ? ` • <i>${k.catatan}</i>` : ''}
+                            </div>
+                        </div>
+                        <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
+                            ${buktiBtn}
+                            ${slipBtn}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            pendingBox.innerHTML += `
+                <details style="margin-top:10px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:8px 10px;">
+                    <summary style="cursor:pointer; font-size:11.5px; font-weight:800; color:#1e293b; display:flex; align-items:center; justify-content:space-between; list-style:none;">
+                        <span style="display:inline-flex; align-items:center; gap:5px;">
+                            <span class="material-symbols-outlined" style="font-size:16px; color:#1d4ed8;">history</span>
+                            Riwayat Pencairan Selesai — Cetak Ulang Slip (${cairHistory.length})
+                        </span>
+                        <span style="font-size:10.5px; color:#1d4ed8; font-weight:700;">Klik untuk buka ▼</span>
+                    </summary>
+                    <div style="display:flex; flex-direction:column; gap:6px; margin-top:9px; max-height:300px; overflow-y:auto;">
+                        ${histRowsHtml}
+                    </div>
+                </details>
+            `;
+        }
     }
 
     // 4. Render Tabel Buku Tabungan Per-Kru
