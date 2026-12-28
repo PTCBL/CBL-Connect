@@ -606,7 +606,12 @@ function bukaModalAccKlaimAdmin(klaim) {
     let nf = new Intl.NumberFormat('id-ID');
     let isUpahPanggul = (klaim.jenis_klaim === 'UPAH_PANGGUL');
     let labelJenis = isUpahPanggul ? 'Upah Panggul' : 'Tabungan Insentif Muat';
-    let isTfDefault = String(klaim.catatan || '').toLowerCase().includes('transfer');
+    let isTfDefault = (klaim.metode_bayar === 'Transfer') || !!klaim.no_rekening || String(klaim.catatan || '').toLowerCase().includes('transfer');
+    let initBank = klaim.bank_tujuan || '';
+    let initNorek = klaim.no_rekening || '';
+    let initAn = klaim.atas_nama_rekening || klaim.nama_kru || '';
+    let safeBankOpts = ['BCA', 'BRI', 'BNI', 'Mandiri', 'BSI', 'BJB', 'SeaBank', 'DANA', 'OVO', 'GoPay', 'ShopeePay'];
+    let isCustomBank = initBank && !safeBankOpts.includes(initBank);
 
     document.getElementById('modal-acc-klaim-kru-admin')?.remove();
     let wrap = document.createElement('div');
@@ -631,10 +636,32 @@ function bukaModalAccKlaimAdmin(klaim) {
 
             <div style="margin-bottom:10px;">
                 <label style="display:block; font-size:11.5px; font-weight:800; color:#334155; margin-bottom:4px;">Metode Pembayaran</label>
-                <select id="acc-klaim-metode" style="width:100%; padding:8px 10px; border:1.5px solid #cbd5e1; border-radius:8px; font-size:12px; font-weight:700; background:#ffffff;">
+                <select id="acc-klaim-metode" onchange="document.getElementById('acc-klaim-transfer-box')?.classList.toggle('hidden', this.value !== 'Transfer')"
+                    style="width:100%; padding:8px 10px; border:1.5px solid #cbd5e1; border-radius:8px; font-size:12px; font-weight:700; background:#ffffff;">
                     <option value="Cash" ${!isTfDefault ? 'selected' : ''}>Cash / Tunai</option>
                     <option value="Transfer" ${isTfDefault ? 'selected' : ''}>Transfer Bank / E-Wallet</option>
                 </select>
+            </div>
+
+            <div id="acc-klaim-transfer-box" class="${isTfDefault ? '' : 'hidden'}" style="background:#eff6ff; border:1.5px solid #bfdbfe; border-radius:10px; padding:10px; margin-bottom:10px; display:flex; flex-direction:column; gap:7px;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span style="font-size:10.5px; font-weight:800; color:#1e3a8a; text-transform:uppercase;">Tujuan Transfer (Bank / E-Wallet)</span>
+                    ${initNorek ? `<button type="button" onclick="navigator.clipboard?.writeText('${String(initNorek).replace(/'/g, '')}').then(()=>alert('No. rekening ${String(initNorek).replace(/'/g, '')} berhasil disalin!'))" style="background:#ffffff; color:#1d4ed8; border:1px solid #93c5fd; border-radius:6px; padding:2px 7px; font-size:10px; font-weight:800; cursor:pointer;">Salin No. Rek</button>` : ''}
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1.4fr; gap:6px;">
+                    <select id="acc-klaim-bank" onchange="document.getElementById('acc-klaim-bank-lain')?.classList.toggle('hidden', this.value !== 'LAINNYA')"
+                        style="width:100%; padding:7px 8px; border:1px solid #93c5fd; border-radius:8px; font-size:11.5px; font-weight:700; background:#ffffff;">
+                        <option value="">-- Bank/E-Wallet --</option>
+                        ${safeBankOpts.map(b => `<option value="${b}" ${initBank === b ? 'selected' : ''}>${b}</option>`).join('')}
+                        <option value="LAINNYA" ${isCustomBank ? 'selected' : ''}>Lainnya...</option>
+                    </select>
+                    <input type="text" id="acc-klaim-norek" inputmode="numeric" value="${String(initNorek).replace(/"/g, '&quot;')}" placeholder="No. Rekening / HP..."
+                        style="width:100%; padding:7px 9px; border:1px solid #93c5fd; border-radius:8px; font-size:12px; font-weight:800; color:#0f172a; background:#ffffff; box-sizing:border-box;">
+                </div>
+                <input type="text" id="acc-klaim-bank-lain" class="${isCustomBank ? '' : 'hidden'}" value="${isCustomBank ? String(initBank).replace(/"/g, '&quot;') : ''}" placeholder="Ketik nama Bank / E-Wallet..."
+                    style="width:100%; padding:7px 9px; border:1px solid #93c5fd; border-radius:8px; font-size:11.5px; background:#ffffff; box-sizing:border-box;">
+                <input type="text" id="acc-klaim-an" value="${String(initAn).replace(/"/g, '&quot;')}" placeholder="Atas nama rekening (opsional)"
+                    style="width:100%; padding:6px 9px; border:1px solid #bfdbfe; border-radius:8px; font-size:11px; background:#ffffff; box-sizing:border-box;">
             </div>
 
             <div style="margin-bottom:12px;">
@@ -779,14 +806,28 @@ async function eksekusiAccKlaimAdmin(klaimId) {
             buktiUrl = await uploadGambarKeSupabase(base64, mime, 'cashflow', rawFilename);
         }
 
+        let accBankSel = String(document.getElementById('acc-klaim-bank')?.value || '').trim();
+        let accBankTujuan = accBankSel === 'LAINNYA'
+            ? String(document.getElementById('acc-klaim-bank-lain')?.value || '').trim()
+            : accBankSel;
+        let accNoRek = String(document.getElementById('acc-klaim-norek')?.value || '').trim();
+        let accAtasNama = String(document.getElementById('acc-klaim-an')?.value || '').trim();
+        let tfDetailAcc = (metode === 'Transfer' && (accBankTujuan || accNoRek))
+            ? `Transfer ${accBankTujuan || ''} ${accNoRek || ''}${accAtasNama ? ` a.n. ${accAtasNama}` : ''}`.replace(/\s+/g, ' ').trim()
+            : '';
+        let catatanFinalAcc = klaim.catatan || '';
+        if (tfDetailAcc && !catatanFinalAcc.toLowerCase().includes(accNoRek.toLowerCase())) {
+            catatanFinalAcc = catatanFinalAcc ? `${catatanFinalAcc} | ${tfDetailAcc}` : tfDetailAcc;
+        }
+
         if (catatCF) {
-            cashflowId = await catatPencairanKruKeCashflow(klaim.nama_kru, klaim.nominal, klaim.catatan, tglToday, buktiUrl || '-', metode);
+            cashflowId = await catatPencairanKruKeCashflow(klaim.nama_kru, klaim.nominal, catatanFinalAcc, tglToday, buktiUrl || '-', metode);
         }
 
         if (masukRembes) {
             try {
                 let nowTimeStr = new Date().toTimeString().slice(0, 5);
-                let ketRem = `Pencairan Insentif Kru - ${klaim.nama_kru}${klaim.catatan ? ` (${klaim.catatan})` : ''}`;
+                let ketRem = `Pencairan Insentif Kru - ${klaim.nama_kru}${catatanFinalAcc ? ` (${catatanFinalAcc})` : ''}`;
                 await fetch(`${SUPA_URL}/rest/v1/dompet_rembes`, {
                     method: 'POST',
                     headers: {
@@ -822,6 +863,11 @@ async function eksekusiAccKlaimAdmin(klaimId) {
             ...oldMeta,
             status: 'CAIR',
             tanggal_cair: nowIso,
+            metode_bayar: metode,
+            bank_tujuan: metode === 'Transfer' ? accBankTujuan : '',
+            no_rekening: metode === 'Transfer' ? accNoRek : '',
+            atas_nama_rekening: metode === 'Transfer' ? accAtasNama : '',
+            catatan: catatanFinalAcc || oldMeta.catatan || '',
             disetujui_oleh: activeUser || 'Admin',
             alasan_tolak: '',
             cashflow_id: cashflowId,

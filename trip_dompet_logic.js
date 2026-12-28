@@ -582,9 +582,92 @@ function tutupModalRincianMutasi() {
 // 6A-2. MODAL PENGAJUAN PENCAIRAN TABUNGAN MANDIRI (#modal-ajukan-cair-kru)
 // ====================================================================
 
+function ensureMetodeTransferFieldsModalCairKru() {
+    if (document.getElementById('wrap-metode-cair-kru')) return;
+    let elCat = document.getElementById('input-catatan-cair-kru');
+    let catGroup = elCat ? elCat.parentElement : null;
+    if (!catGroup || !catGroup.parentElement) return;
+
+    let wrap = document.createElement('div');
+    wrap.id = 'wrap-metode-cair-kru';
+    wrap.style.cssText = 'margin-bottom:12px;';
+    wrap.innerHTML = `
+        <label style="font-size:11.5px; font-weight:800; color:#334155; display:block; margin-bottom:5px;">Metode Penerimaan Dana:</label>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:8px;">
+            <button type="button" id="btn-metode-cair-cash" onclick="pilihMetodeCairKru('Cash')"
+                style="padding:8px 10px; border-radius:9px; border:1.5px solid #15803d; background:#f0fdf4; color:#15803d; font-size:11.5px; font-weight:800; cursor:pointer;">Tunai / Cash</button>
+            <button type="button" id="btn-metode-cair-tf" onclick="pilihMetodeCairKru('Transfer')"
+                style="padding:8px 10px; border-radius:9px; border:1.5px solid #cbd5e1; background:#ffffff; color:#475569; font-size:11.5px; font-weight:700; cursor:pointer;">Transfer Bank / E-Wallet</button>
+        </div>
+        <div id="box-tujuan-transfer-kru" class="hidden" style="background:#eff6ff; border:1.5px solid #bfdbfe; border-radius:10px; padding:10px; display:flex; flex-direction:column; gap:7px;">
+            <div>
+                <label style="font-size:10.5px; font-weight:800; color:#1e3a8a; display:block; margin-bottom:3px;">Bank / E-Wallet Tujuan</label>
+                <select id="input-bank-cair-kru" onchange="onChangeBankCairKru(this.value)"
+                    style="width:100%; padding:8px 10px; border-radius:8px; border:1px solid #93c5fd; font-size:12px; font-weight:700; background:#ffffff; color:#0f172a; box-sizing:border-box;">
+                    <option value="">-- Pilih Bank / E-Wallet --</option>
+                    <option value="BCA">BCA</option>
+                    <option value="BRI">BRI</option>
+                    <option value="BNI">BNI</option>
+                    <option value="Mandiri">Mandiri</option>
+                    <option value="BSI">BSI</option>
+                    <option value="BJB">Bank BJB</option>
+                    <option value="SeaBank">SeaBank</option>
+                    <option value="DANA">DANA (E-Wallet)</option>
+                    <option value="OVO">OVO (E-Wallet)</option>
+                    <option value="GoPay">GoPay (E-Wallet)</option>
+                    <option value="ShopeePay">ShopeePay (E-Wallet)</option>
+                    <option value="LAINNYA">Lainnya (ketik manual)</option>
+                </select>
+                <input type="text" id="input-bank-lain-cair-kru" class="hidden" placeholder="Nama Bank / E-Wallet lainnya..."
+                    style="width:100%; margin-top:5px; padding:8px 10px; border-radius:8px; border:1px solid #93c5fd; font-size:12px; background:#ffffff; box-sizing:border-box;">
+            </div>
+            <div>
+                <label style="font-size:10.5px; font-weight:800; color:#1e3a8a; display:block; margin-bottom:3px;">Nomor Rekening / No. HP E-Wallet</label>
+                <input type="text" id="input-norek-cair-kru" inputmode="numeric" placeholder="Contoh: 1234567890 / 0812xxxx"
+                    style="width:100%; padding:8px 10px; border-radius:8px; border:1px solid #93c5fd; font-size:13px; font-weight:800; color:#0f172a; background:#ffffff; box-sizing:border-box;">
+            </div>
+            <div>
+                <label style="font-size:10.5px; font-weight:800; color:#1e3a8a; display:block; margin-bottom:3px;">Atas Nama Rekening (Opsional)</label>
+                <input type="text" id="input-an-cair-kru" placeholder="Nama pemilik rekening..."
+                    style="width:100%; padding:7px 10px; border-radius:8px; border:1px solid #bfdbfe; font-size:11.5px; background:#ffffff; box-sizing:border-box;">
+            </div>
+        </div>
+    `;
+    catGroup.parentElement.insertBefore(wrap, catGroup);
+}
+
+function pilihMetodeCairKru(metode) {
+    let m = (metode === 'Transfer') ? 'Transfer' : 'Cash';
+    window._dompetKruState.metodeCairDipilih = m;
+    let btnCash = document.getElementById('btn-metode-cair-cash');
+    let btnTf = document.getElementById('btn-metode-cair-tf');
+    let boxTf = document.getElementById('box-tujuan-transfer-kru');
+    if (btnCash) {
+        btnCash.style.borderColor = m === 'Cash' ? '#15803d' : '#cbd5e1';
+        btnCash.style.background = m === 'Cash' ? '#f0fdf4' : '#ffffff';
+        btnCash.style.color = m === 'Cash' ? '#15803d' : '#475569';
+        btnCash.style.fontWeight = m === 'Cash' ? '800' : '700';
+    }
+    if (btnTf) {
+        btnTf.style.borderColor = m === 'Transfer' ? '#2563eb' : '#cbd5e1';
+        btnTf.style.background = m === 'Transfer' ? '#eff6ff' : '#ffffff';
+        btnTf.style.color = m === 'Transfer' ? '#1d4ed8' : '#475569';
+        btnTf.style.fontWeight = m === 'Transfer' ? '800' : '700';
+    }
+    if (boxTf) boxTf.classList.toggle('hidden', m !== 'Transfer');
+}
+window.pilihMetodeCairKru = pilihMetodeCairKru;
+
+function onChangeBankCairKru(val) {
+    let inpLain = document.getElementById('input-bank-lain-cair-kru');
+    if (inpLain) inpLain.classList.toggle('hidden', val !== 'LAINNYA');
+}
+window.onChangeBankCairKru = onChangeBankCairKru;
+
 function bukaModalAjukanPencairanKru(targetAdminObj = null) {
     let modal = document.getElementById('modal-ajukan-cair-kru');
     if (!modal) return;
+    ensureMetodeTransferFieldsModalCairKru();
     let nf = new Intl.NumberFormat('id-ID');
 
     let target = null;
@@ -633,6 +716,30 @@ function bukaModalAjukanPencairanKru(targetAdminObj = null) {
     if (elCat) elCat.value = '';
     if (btnSub) btnSub.innerText = target.isAdminDirect ? 'Cairkan Sekarang' : 'Ajukan Pencairan';
 
+    // Muat preferensi rekening tersimpan kru (agar tidak perlu ketik ulang tiap pencairan)
+    let savedRek = null;
+    try { savedRek = JSON.parse(localStorage.getItem(`cbl_kru_rek_prefs_${target.userId}`) || 'null'); } catch (e) {}
+    let selBank = document.getElementById('input-bank-cair-kru');
+    let inpBankLain = document.getElementById('input-bank-lain-cair-kru');
+    let inpNorek = document.getElementById('input-norek-cair-kru');
+    let inpAn = document.getElementById('input-an-cair-kru');
+    if (selBank) {
+        let knownOpts = Array.from(selBank.options).map(o => o.value);
+        if (savedRek?.bank && knownOpts.includes(savedRek.bank)) {
+            selBank.value = savedRek.bank;
+            if (inpBankLain) { inpBankLain.value = ''; inpBankLain.classList.add('hidden'); }
+        } else if (savedRek?.bank) {
+            selBank.value = 'LAINNYA';
+            if (inpBankLain) { inpBankLain.value = savedRek.bank; inpBankLain.classList.remove('hidden'); }
+        } else {
+            selBank.value = '';
+            if (inpBankLain) { inpBankLain.value = ''; inpBankLain.classList.add('hidden'); }
+        }
+    }
+    if (inpNorek) inpNorek.value = savedRek?.norek || '';
+    if (inpAn) inpAn.value = savedRek?.an || target.nama || '';
+    pilihMetodeCairKru('Cash');
+
     modal.classList.remove('hidden');
 }
 
@@ -655,7 +762,32 @@ async function simpanPengajuanPencairanKru() {
 
     let rawStr = String(document.getElementById('input-nominal-cair-kru')?.value || '').replace(/[^0-9]/g, '');
     let nominal = parseInt(rawStr, 10) || 0;
-    let catatan = String(document.getElementById('input-catatan-cair-kru')?.value || '').trim();
+    let catatanManual = String(document.getElementById('input-catatan-cair-kru')?.value || '').trim();
+    let metodeDipilih = window._dompetKruState?.metodeCairDipilih === 'Transfer' ? 'Transfer' : 'Cash';
+    let bankTujuan = '';
+    let noRekening = '';
+    let atasNamaRek = '';
+
+    if (metodeDipilih === 'Transfer') {
+        let bankSel = String(document.getElementById('input-bank-cair-kru')?.value || '').trim();
+        bankTujuan = bankSel === 'LAINNYA'
+            ? String(document.getElementById('input-bank-lain-cair-kru')?.value || '').trim()
+            : bankSel;
+        noRekening = String(document.getElementById('input-norek-cair-kru')?.value || '').trim();
+        atasNamaRek = String(document.getElementById('input-an-cair-kru')?.value || '').trim();
+        if (!bankTujuan) return alert("Pilih atau isi Bank / E-Wallet tujuan transfer terlebih dahulu.");
+        if (!noRekening || noRekening.replace(/[^0-9]/g, '').length < 6) return alert("Masukkan Nomor Rekening / No. HP E-Wallet tujuan yang valid.");
+        try {
+            localStorage.setItem(`cbl_kru_rek_prefs_${target.userId}`, JSON.stringify({ bank: bankTujuan, norek: noRekening, an: atasNamaRek }));
+        } catch (e) {}
+    }
+
+    let transferInfoStr = metodeDipilih === 'Transfer'
+        ? `Transfer ${bankTujuan} ${noRekening}${atasNamaRek ? ` a.n. ${atasNamaRek}` : ''}`
+        : '';
+    let catatan = transferInfoStr
+        ? (catatanManual ? `${transferInfoStr} · ${catatanManual}` : transferInfoStr)
+        : catatanManual;
 
     if (nominal <= 0) return alert("Masukkan nominal pencairan lebih dari Rp 0.");
     if (nominal > target.maxNominal) {
@@ -713,7 +845,7 @@ async function simpanPengajuanPencairanKru() {
         if (isDirect && !isUpahPanggul) {
             let chkCf = document.getElementById('chk-klaim-auto-cashflow');
             if (!chkCf || chkCf.checked) {
-                cashflowId = await catatPencairanKruKeCashflow(target.nama, nominal, catatan, tglToday);
+                cashflowId = await catatPencairanKruKeCashflow(target.nama, nominal, catatan, tglToday, '-', metodeDipilih);
             }
         }
 
@@ -781,6 +913,10 @@ async function simpanPengajuanPencairanKru() {
             status: isDirect ? 'CAIR' : 'MENUNGGU',
             tanggal_pengajuan: nowIso,
             tanggal_cair: isDirect ? nowIso : null,
+            metode_bayar: metodeDipilih,
+            bank_tujuan: bankTujuan,
+            no_rekening: noRekening,
+            atas_nama_rekening: atasNamaRek,
             catatan: catatan,
             disetujui_oleh: isDirect ? (activeUser || 'Admin') : '',
             cashflow_id: cashflowId,
@@ -1670,6 +1806,10 @@ function parseKlaimKruRecord(r) {
         created_at: m.tanggal_pengajuan || r.created_at || '',
         disetujui_pada: m.tanggal_cair || m.tanggal_pengajuan || r.created_at || '',
         catatan: m.catatan || r.catatan || '',
+        metode_bayar: m.metode_bayar || '',
+        bank_tujuan: m.bank_tujuan || '',
+        no_rekening: m.no_rekening || '',
+        atas_nama_rekening: m.atas_nama_rekening || '',
         disetujui_oleh: m.disetujui_oleh || '',
         alasan_tolak: m.alasan_tolak || '',
         bukti_url: m.bukti_url || '',
