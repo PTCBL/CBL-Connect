@@ -1605,11 +1605,27 @@
                                         });
                                     }
 
+                                    let pakanAggNotif = {};
+                                    (Array.isArray(manifestItems) ? manifestItems : []).forEach(m => {
+                                        let pkName = String(m?.pakan || m?.nama || '').trim();
+                                        let pkQty = parseFloat(m?.qty) || 0;
+                                        if (!pkName || pkQty <= 0) return;
+                                        pakanAggNotif[pkName] = (pakanAggNotif[pkName] || 0) + pkQty;
+                                    });
+                                    let ongkirNotifVal = parseFloat(String(pl.ongkir || '0').replace(/[^0-9]/g, '')) || 0;
+                                    let ongkirNotifStr = ongkirNotifVal > 0 ? `Ongkir: Rp ${nfPush.format(ongkirNotifVal)}` : 'Ongkir: Rp 0';
+                                    let rincianPakanNotif = Object.entries(pakanAggNotif)
+                                        .map(([nm, q]) => `${nm}: ${nfPush.format(Math.round(q))} Kg`)
+                                        .join(', ');
+                                    let bodyAdminNotif = rincianPakanNotif
+                                        ? `${rincianPakanNotif}\nTotal: ${nfPush.format(totalKgMuatan)} Kg · ${ongkirNotifStr} · ${armPushLabel}`
+                                        : `Total: ${nfPush.format(totalKgMuatan)} Kg · ${ongkirNotifStr} · ${armPushLabel}`;
+
                                     window.kirimPushNotifCBL({
                                         targetRoles: ['admin'],
                                         excludeUserId: window.activeUserId || null,
                                         title: `Order Keluar (${cabangStr}): ${pl.relasi || 'Konsumen'}`,
-                                        body: `${nfPush.format(totalKgMuatan)} Kg · ${armPushLabel}${namaKruAntarStr ? ` · Kru: ${namaKruAntarStr}` : ''} · Oleh ${pl.petugas || activeUser || 'Petugas'}`,
+                                        body: bodyAdminNotif,
                                         tag: `admin-order-${createdTripId}`,
                                         url: './'
                                     });
