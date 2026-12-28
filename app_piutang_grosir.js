@@ -4479,6 +4479,7 @@
                         document.querySelectorAll('.target-keluar-badge').forEach(el => el.classList.add('hidden'));
                         if (labelElement) labelElement.innerHTML = '<span class="material-symbols-outlined" style="font-size:16px;">description</span> Slot 1: Lampiran Surat Jalan';
                         if (typeof updateStatusWajibSJ === 'function') updateStatusWajibSJ();
+                        if (typeof updateEstimasiOprEkspedisi === 'function') updateEstimasiOprEkspedisi();
                         if (typeof prefetchTransaksiHarian === 'function') {
                             let tglVal = document.getElementById('tanggal') ? document.getElementById('tanggal').value : '';
                             prefetchTransaksiHarian(tglVal || new Date().toISOString().split('T')[0]);
@@ -4539,6 +4540,7 @@
                 function isiNopolTrukCbl() {
                     let inp = document.getElementById('input_nopol_masuk');
                     if (inp) inp.value = 'D 8749 UA';
+                    if (typeof updateEstimasiOprEkspedisi === 'function') updateEstimasiOprEkspedisi();
                 }
                 window.isiNopolTrukCbl = isiNopolTrukCbl;
 

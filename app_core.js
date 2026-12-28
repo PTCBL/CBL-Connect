@@ -2156,12 +2156,14 @@
                         }
                     }
 
-                    // TAHAP 6: Auto-sync Bongkar Muat & OPR Ekspedisi Pakan ke Dompet Rembes
+                    // TAHAP 6: Auto-sync Bongkar Muat, OPR Ekspedisi Truk Kantor & OPR Ekspedisi Pakan ke Dompet Rembes
                     if (pendingDompetItems.length > 0 && !pl.dompetSynced) {
                         for (let item of pendingDompetItems) {
                             let syncFn = (item.kategori === 'OPR Ekspedisi Pakan')
                                 ? (typeof syncEkspedisiLuarKeDompet === 'function' ? syncEkspedisiLuarKeDompet : null)
-                                : (typeof syncBongkarMuatKeDompet === 'function' ? syncBongkarMuatKeDompet : null);
+                                : (item.kategori === 'OPR Ekspedisi'
+                                    ? (typeof syncTransaksiKeDompet === 'function' ? syncTransaksiKeDompet : null)
+                                    : (typeof syncBongkarMuatKeDompet === 'function' ? syncBongkarMuatKeDompet : null));
                             if (!syncFn) continue;
 
                             let matchedCfId = (pl.createdCashflowIdsByKat && pl.createdCashflowIdsByKat[item.kategori])
@@ -3283,7 +3285,7 @@
                 function hapusKeyboard() { if (activeKeyboardIndex !== null) { let el = document.getElementById('qty-' + activeKeyboardIndex); el.value = el.value.slice(0, -1); hitungCalc(activeKeyboardIndex); setTimeout(() => { el.scrollLeft = el.scrollWidth; }, 10); } }
 
                 function hitungOprEkspedisiTrukAktif() {
-                    let statusVal = document.querySelector('input[name="status"]:checked')?.value || '';
+                    let statusVal = document.getElementById('status')?.value || document.querySelector('input[name="status_radio"]:checked')?.value || '';
                     let nopolVal = String(document.getElementById('input_nopol_masuk')?.value || '').toUpperCase();
                     let isTrukKantor = nopolVal.includes('8749');
                     if (statusVal !== 'Masuk' || !isTrukKantor) {
@@ -3296,7 +3298,7 @@
                     if (typeof currentItems !== 'undefined' && Array.isArray(currentItems)) {
                         currentItems.forEach((item, index) => {
                             let el = document.getElementById('qty-' + index);
-                            let qty = el ? (parseFloat(el.getAttribute('data-total')) || 0) : 0;
+                            let qty = el ? (parseFloat(el.getAttribute('data-total')) || parseFloat(el.value) || 0) : 0;
                             if (qty <= 0) return;
                             let nm = String(item.nama || item || '').toLowerCase();
                             if (nm.includes('sjm') || nm.includes('silase jagung manis')) {
