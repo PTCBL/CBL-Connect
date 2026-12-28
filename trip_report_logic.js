@@ -3120,36 +3120,28 @@ async function renderRiwayatPengajuanGiling() {
     }
 }
 
-function bukaModalCairGilingAdmin(klaimId) {
-    let klaim = (cachedAdminAllClaims || []).find(k => Number(k.id) === Number(klaimId));
-    if (!klaim) return alert("Data pengajuan giling tidak ditemukan.");
-    window._cairGilingState = { klaim, base64: '', mime: '' };
-
-    let nf = new Intl.NumberFormat('id-ID');
-    let infoBox = document.getElementById('cair-giling-info-box');
-    if (infoBox) {
-        let perStr = (klaim.periode_start && klaim.periode_end)
-            ? `${klaim.periode_start.split('-').reverse().join('/')} s/d ${klaim.periode_end.split('-').reverse().join('/')}`
-            : (klaim.tanggal || '-');
-        infoBox.innerHTML = `
-            <div><b>${klaim.nama_kru}</b> (${klaim.role_kru})</div>
-            <div style="margin-top:3px;">Periode: <b>${perStr}</b>${klaim.total_kg > 0 ? ` • ${nf.format(klaim.total_kg)} Kg` : ''}</div>
-            <div style="margin-top:3px; font-size:14px;">Nominal: <b style="color:#15803d;">Rp ${nf.format(klaim.nominal)}</b></div>
-        `;
-    }
-    hapusBuktiGilingAdmin();
-    let catEl = document.getElementById('input-catatan-giling-admin');
-    if (catEl) catEl.value = '';
-    document.getElementById('modal-cair-giling-admin')?.classList.remove('hidden');
+function ensurePasteUiModalCairGilingAdmin() {
+    if (document.getElementById('btn-row-bukti-giling-admin')) return;
+    let inp = document.getElementById('input-bukti-giling-admin');
+    if (!inp || !inp.parentElement) return;
+    inp.classList.add('hidden');
+    let row = document.createElement('div');
+    row.id = 'btn-row-bukti-giling-admin';
+    row.style.cssText = 'display:flex; gap:6px;';
+    row.innerHTML = `
+        <button type="button" onclick="document.getElementById('input-bukti-giling-admin')?.click()"
+            style="flex:1; padding:9px 10px; border:1.5px solid #2563eb; border-radius:9px; background:#eff6ff; color:#1d4ed8; font-size:11.5px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px;">
+            <span class="material-symbols-outlined" style="font-size:16px;">photo_camera</span> Foto / File
+        </button>
+        <button type="button" id="btn-paste-bukti-giling-admin" onclick="pasteBuktiGilingDariClipboard()"
+            style="flex:1; padding:9px 10px; border:1.5px dashed #16a34a; border-radius:9px; background:#f0fdf4; color:#15803d; font-size:11.5px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px;">
+            <span class="material-symbols-outlined" style="font-size:16px;">content_paste</span> Paste Gambar
+        </button>
+    `;
+    inp.parentElement.insertBefore(row, inp.nextSibling);
 }
 
-function tutupModalCairGilingAdmin() {
-    document.getElementById('modal-cair-giling-admin')?.classList.add('hidden');
-    window._cairGilingState = { klaim: null, base64: '', mime: '' };
-}
-
-function previewBuktiGilingAdmin(input) {
-    let file = input && input.files ? input.files[0] : null;
+function prosesFileBuktiGilingAdmin(file) {
     if (!file) { hapusBuktiGilingAdmin(); return; }
     let reader = new FileReader();
     reader.onload = async function (e) {
@@ -3179,6 +3171,86 @@ function previewBuktiGilingAdmin(input) {
         img.src = e.target.result;
     };
     reader.readAsDataURL(file);
+}
+
+async function pasteBuktiGilingDariClipboard() {
+    try {
+        if (navigator.clipboard && navigator.clipboard.read) {
+            let items = await navigator.clipboard.read();
+            for (let item of items) {
+                let imgType = item.types.find(t => t.startsWith('image/'));
+                if (imgType) {
+                    let blob = await item.getType(imgType);
+                    prosesFileBuktiGilingAdmin(blob);
+                    return;
+                }
+            }
+            alert("Clipboard tidak berisi gambar. Copy screenshot bukti TF dulu, lalu klik Paste Gambar atau tekan Cmd+V / Ctrl+V.");
+        } else {
+            alert("Browser belum mendukung tombol Paste langsung — cukup tekan Cmd+V / Ctrl+V di keyboard saat modal ini terbuka.");
+        }
+    } catch (err) {
+        alert("Tidak bisa membaca clipboard otomatis. Langsung tekan Cmd+V / Ctrl+V di keyboard saja ya!");
+    }
+}
+window.pasteBuktiGilingDariClipboard = pasteBuktiGilingDariClipboard;
+
+// Dukung Cmd+V / Ctrl+V langsung saat modal Proses Pencairan Upah Giling terbuka
+document.addEventListener('paste', function (e) {
+    let modal = document.getElementById('modal-cair-giling-admin');
+    if (!modal || modal.classList.contains('hidden') || modal.style.display === 'none') return;
+    let items = e.clipboardData && e.clipboardData.items ? Array.from(e.clipboardData.items) : [];
+    let imgItem = items.find(it => it.type && it.type.startsWith('image/'));
+    if (!imgItem) return;
+    let file = imgItem.getAsFile();
+    if (file) {
+        e.preventDefault();
+        prosesFileBuktiGilingAdmin(file);
+    }
+});
+
+function bukaModalCairGilingAdmin(klaimId) {
+    let klaim = (cachedAdminAllClaims || []).find(k => Number(k.id) === Number(klaimId));
+    if (!klaim) return alert("Data pengajuan giling tidak ditemukan.");
+    window._cairGilingState = { klaim, base64: '', mime: '' };
+
+    let nf = new Intl.NumberFormat('id-ID');
+    let infoBox = document.getElementById('cair-giling-info-box');
+    if (infoBox) {
+        let perStr = (klaim.periode_start && klaim.periode_end)
+            ? `${klaim.periode_start.split('-').reverse().join('/')} s/d ${klaim.periode_end.split('-').reverse().join('/')}`
+            : (klaim.tanggal || '-');
+        infoBox.innerHTML = `
+            <div><b>${klaim.nama_kru}</b> (${klaim.role_kru})</div>
+            <div style="margin-top:3px;">Periode: <b>${perStr}</b>${klaim.total_kg > 0 ? ` • ${nf.format(klaim.total_kg)} Kg` : ''}</div>
+            <div style="margin-top:3px; font-size:14px;">Nominal: <b style="color:#15803d;">Rp ${nf.format(klaim.nominal)}</b></div>
+        `;
+    }
+    hapusBuktiGilingAdmin();
+    let catEl = document.getElementById('input-catatan-giling-admin');
+    if (catEl) catEl.value = '';
+    let modal = document.getElementById('modal-cair-giling-admin');
+    if (modal) {
+        // Pastikan modal berada langsung di document.body agar tidak ikut tersembunyi oleh #page-laporan saat dibuka dari #page-rekap
+        if (modal.parentElement !== document.body) document.body.appendChild(modal);
+        ensurePasteUiModalCairGilingAdmin();
+        modal.classList.remove('hidden');
+        modal.style.display = 'flex';
+    }
+}
+
+function tutupModalCairGilingAdmin() {
+    let modal = document.getElementById('modal-cair-giling-admin');
+    if (modal) {
+        modal.classList.add('hidden');
+        modal.style.display = 'none';
+    }
+    window._cairGilingState = { klaim: null, base64: '', mime: '' };
+}
+
+function previewBuktiGilingAdmin(input) {
+    let file = input && input.files ? input.files[0] : null;
+    prosesFileBuktiGilingAdmin(file);
 }
 
 function hapusBuktiGilingAdmin() {

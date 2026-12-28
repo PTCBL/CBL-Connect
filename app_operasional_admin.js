@@ -199,9 +199,6 @@
 
                     let totalVol = totalRD + totalRL;
                     let totalUpah = totalVol * 100;
-                    if (totalUpah > 0 && typeof ajukanKlaimUpahGilingOtomatis === 'function') {
-                        ajukanKlaimUpahGilingOtomatis({ start, end, totalVol, totalUpah });
-                    }
 
                     document.getElementById('giling_total_vol').innerText = nf.format(totalVol) + " Kg";
                     document.getElementById('giling_rincian_vol').innerText = `(RD ${nf.format(totalRD)} Kg + RL ${nf.format(totalRL)} Kg)`;
