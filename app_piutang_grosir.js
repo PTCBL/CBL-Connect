@@ -2851,7 +2851,13 @@
                     document.getElementById('inv_input_tgl').valueAsDate = new Date();
 
                     updatePreviewInvoice();
-                    document.getElementById('modal-invoice').classList.remove('hidden');
+                    let modalInvEl = document.getElementById('modal-invoice');
+                    if (modalInvEl) {
+                        // Pindahkan ke document.body agar selalu tampil di atas sidebar menu (#main-nav) & tidak terkunci stacking context
+                        if (modalInvEl.parentElement !== document.body) document.body.appendChild(modalInvEl);
+                        modalInvEl.classList.remove('hidden');
+                        modalInvEl.scrollTop = 0;
+                    }
                 }
 
                 function terbilangRupiah(angka) {
@@ -3018,6 +3024,7 @@
                     let uniqueTgls = [...new Set(itemInvoiceTerpilih.map(it => it.tgl))];
 
                     let allTrs = [];
+                    let vectorRows = [];
                     const formatNamaPakanInvoice = (namaPakan, hargaSatuanVal, tglIso) => {
                         const baseNama = String(namaPakan || '');
                         if (!tglIso || tglIso < '2026-12-05' || baseNama.toLowerCase().includes('ongkir')) {
@@ -3068,8 +3075,20 @@
                                 deskripsi += `<br><span style="color:#000; font-size:0.9em;"><b>Total: Rp ${nf.format(group.totalAsli)} - Rp ${nf.format(group.totalPotongan)} ${infoKeterangan}</b></span>`;
                             }
 
+                            let rowNo = barisIndex++;
+                            let plainDescTop = rincianArr.join(" + ");
+                            let plainDescBold = `Total: Rp ${nf.format(group.totalAsli)} - Rp ${nf.format(group.totalPotongan)} ${infoKeterangan}`;
+                            vectorRows.push({
+                                no: String(rowNo),
+                                tgl: String(tgl || ''),
+                                isMerged: true,
+                                descTop: plainDescTop,
+                                descBold: plainDescBold,
+                                total: nf.format(sisaBersih)
+                            });
+
                             allTrs.push(`<tr style="page-break-inside: avoid; break-inside: avoid; font-size:${fSize}; line-height:${lHeight}; color:#000000; font-weight:500;">
-                            <td style="padding:${pad}; border:0.5px solid #000; text-align:center;">${barisIndex++}</td>
+                            <td style="padding:${pad}; border:0.5px solid #000; text-align:center;">${rowNo}</td>
                             <td style="padding:${pad}; border:0.5px solid #000; text-align:center;">${tgl}</td>
                             <td colspan="4" style="padding:${pad}; border:0.5px solid #000; text-align:left;">${deskripsi}</td>
                             <td style="padding:${pad}; border:0.5px solid #000; text-align:right;">${nf.format(sisaBersih)}</td>
@@ -3079,8 +3098,19 @@
                                 let harga = it.hargaSatuan > 0 ? it.hargaSatuan : (it.nominal / (it.qty || 1));
                                 let safeSatuan = it.satuan || (it.pakan.toLowerCase().includes('ongkir') ? 'Rit' : 'Kg');
                                 let namaTampil = formatNamaPakanInvoice(it.pakan, harga, tglIso);
+                                let rowNo = barisIndex++;
+                                vectorRows.push({
+                                    no: String(rowNo),
+                                    tgl: String(tgl || ''),
+                                    isMerged: false,
+                                    deskripsi: namaTampil,
+                                    qty: nf.format(it.qty),
+                                    satuan: safeSatuan,
+                                    harga: nf.format(harga),
+                                    total: nf.format(it.nominal)
+                                });
                                 allTrs.push(`<tr style="page-break-inside: avoid; break-inside: avoid; font-size:${fSize}; line-height:${lHeight}; color:#000000; font-weight:500;">
-                                <td style="padding:${pad}; border:0.5px solid #000; text-align:center;">${barisIndex++}</td>
+                                <td style="padding:${pad}; border:0.5px solid #000; text-align:center;">${rowNo}</td>
                                 <td style="padding:${pad}; border:0.5px solid #000; text-align:center;">${tgl}</td>
                                 <td style="padding:${pad}; border:0.5px solid #000; text-align:left;">${namaTampil}</td>
                                 <td style="padding:${pad}; border:0.5px solid #000; text-align:right;">${nf.format(it.qty)}</td>
@@ -3113,12 +3143,11 @@
                     for (let i = 0; i < totalBaris; i++) {
                         finalHtmlItems += allTrs[i];
                         if (isSplit && i === splitIndex - 1) {
-                            // Tutup table pertama, tambahkan div page break dan nomor halaman, lalu buka table kedua
-                            let table2Height = isSplit ? "height: 340px;" : "";
+                            // Tutup table pertama, tambahkan div page break dan nomor halaman (tanpa paksa height:340px agar tidak luber ke halaman 3!)
                             finalHtmlItems += `</tbody></table>
-                    <div style="text-align:right; font-size:10px; font-style:italic; font-weight:600; color:#444; margin-top:20px; border-top: 1px solid #ccc; padding-top:5px;">Halaman 1 dari 2</div>
-                    <div class="html2pdf__page-break" style="height:0px; display:block; border:none; margin:0; padding:0;"></div>
-                    <table class="inv-table" style="width:100%; border-collapse:collapse; margin-bottom:10px; border:0.5px solid #000; ${table2Height}">
+                    <div style="text-align:right; font-size:10px; font-style:italic; font-weight:600; color:#444; margin-top:8px; border-top: 1px solid #ccc; padding-top:4px;">Halaman 1 dari 2</div>
+                    <div class="html2pdf__page-break" style="height:0px; display:block; border:none; margin:0; padding:0; page-break-before:always; break-before:page;"></div>
+                    <table class="inv-table" style="width:100%; border-collapse:collapse; margin-bottom:10px; border:0.5px solid #000;">
                         <thead>
                             <tr style="background:#444444;">
                                 <th style="background:#444444 !important; color:#ffffff !important; border: 0.5px solid #000; text-align:center; width:5%; padding:${pad}; font-size:${headSize};">No.</th>
@@ -3136,9 +3165,8 @@
 
                     let grandTotal = subtotal - diskon;
 
-                    let table1Height = isSplit ? "height: 340px;" : "";
                     document.getElementById('inv_table_wrapper').innerHTML = `
-                <table class="inv-table" style="width:100%; border-collapse:collapse; margin-bottom:10px; border:0.5px solid #000; ${table1Height}">
+                <table class="inv-table" style="width:100%; border-collapse:collapse; margin-bottom:10px; border:0.5px solid #000;">
                     <thead>
                         <tr style="background:#444444;">
                             <th style="background:#444444 !important; color:#ffffff !important; border: 0.5px solid #000; text-align:center; width:5%; padding:${pad}; font-size:${headSize};">No.</th>
@@ -3167,7 +3195,331 @@
                     }
 
 
+                    window._lastInvoicePdfData = {
+                        noInv: displayNoInv,
+                        tglText: tglText,
+                        nama: namaKonsumenAktif.split('-')[0].trim(),
+                        alamat: alamatStr || '-',
+                        ket: ket,
+                        rows: vectorRows,
+                        subtotalStr: nf.format(subtotal),
+                        diskonStr: diskon > 0 ? nf.format(diskon) : '0',
+                        grandTotalStr: nf.format(grandTotal),
+                        terbilang: `Terbilang: ${teksTerbilang}`
+                    };
+
                     document.getElementById('modal-invoice').setAttribute('data-no', displayNoInv); document.getElementById('modal-invoice').setAttribute('data-filename', safeFileNameNo); document.getElementById('modal-invoice').setAttribute('data-total', grandTotal);
+                }
+
+                // Generator PDF Vector A5 Landscape murni berbasis jsPDF (100% presisi, anti-kepotong di Desktop & HP, anti-font-boosting, auto multi-halaman rapi)
+                async function buildInvoiceVectorA5PdfBlobCBL(data) {
+                    let pdf = null;
+                    if (window.jspdf && typeof window.jspdf.jsPDF === 'function') {
+                        pdf = new window.jspdf.jsPDF({ unit: 'mm', format: 'a5', orientation: 'landscape' });
+                    } else if (typeof window.jsPDF === 'function') {
+                        pdf = new window.jsPDF({ unit: 'mm', format: 'a5', orientation: 'landscape' });
+                    } else {
+                        // Ambil instance jsPDF asli langsung dari html2pdf (jangan pakai seed.constructor karena di jsPDF factory ia merujuk ke Object!)
+                        let seed = await html2pdf()
+                            .set({ margin: 0, html2canvas: { scale: 1, width: 40, height: 20 }, jsPDF: { unit: 'mm', format: 'a5', orientation: 'landscape' } })
+                            .from('<div style="width:40px;height:20px;background:#ffffff;"></div>')
+                            .toPdf()
+                            .get('pdf');
+                        pdf = seed;
+                        // Hapus halaman pancingan agar tersisa 1 halaman A5 Landscape vektor kosong murni
+                        if (pdf && typeof pdf.addPage === 'function' && typeof pdf.deletePage === 'function') {
+                            pdf.addPage('a5', 'landscape');
+                            pdf.deletePage(1);
+                        } else if (pdf && typeof pdf.setFillColor === 'function') {
+                            pdf.setFillColor(255, 255, 255);
+                            pdf.rect(0, 0, 210, 148, 'F');
+                        }
+                    }
+                    if (!pdf || typeof pdf.setTextColor !== 'function') {
+                        throw new Error('Engine jsPDF tidak tersedia.');
+                    }
+
+                    const PAGE_W = 210;
+                    const PAGE_H = 148;
+                    const M_X = 10;
+                    const CONTENT_W = PAGE_W - (M_X * 2); // 190 mm
+                    const MAX_Y = PAGE_H - 9; // 139 mm
+
+                    // Lebar 7 kolom tepat = 190 mm
+                    const cols = [
+                        { key: 'no', label: 'No.', w: 10, align: 'center' },
+                        { key: 'tgl', label: 'Tanggal DO', w: 27, align: 'center' },
+                        { key: 'deskripsi', label: 'Deskripsi', w: 69, align: 'left' },
+                        { key: 'qty', label: 'Qty', w: 19, align: 'right' },
+                        { key: 'satuan', label: 'Satuan', w: 15, align: 'center' },
+                        { key: 'harga', label: 'Harga', w: 22, align: 'right' },
+                        { key: 'total', label: 'Total', w: 28, align: 'right' }
+                    ];
+                    const colX = [];
+                    let accX = M_X;
+                    cols.forEach(c => { colX.push(accX); accX += c.w; });
+
+                    const drawTableHeader = (yPos) => {
+                        const hh = 7;
+                        pdf.setFillColor(68, 68, 68);
+                        pdf.setDrawColor(0, 0, 0);
+                        pdf.setLineWidth(0.2);
+                        pdf.rect(M_X, yPos, CONTENT_W, hh, 'FD');
+                        pdf.setTextColor(255, 255, 255);
+                        pdf.setFont('helvetica', 'bold');
+                        pdf.setFontSize(8.5);
+                        cols.forEach((c, idx) => {
+                            if (idx > 0) pdf.line(colX[idx], yPos, colX[idx], yPos + hh);
+                            pdf.text(c.label, colX[idx] + c.w / 2, yPos + 4.7, { align: 'center' });
+                        });
+                        return yPos + hh;
+                    };
+
+                    // 1. HEADER INVOICE (Halaman 1)
+                    let y = 10;
+                    pdf.setTextColor(0, 0, 0);
+                    pdf.setFont('helvetica', 'bold');
+                    pdf.setFontSize(15.5);
+                    pdf.text('INVOICE', PAGE_W / 2, y + 3, { align: 'center' });
+                    y += 5.2;
+                    pdf.setDrawColor(0, 0, 0);
+                    pdf.setLineWidth(0.55);
+                    pdf.line(M_X, y, PAGE_W - M_X, y);
+                    y += 4;
+
+                    // Kiri: Badge PT CBL (lebar pas mengikuti panjang teks) + Alamat Perusahaan
+                    const hdrStartY = y;
+                    const brandTitle = 'PT Cita Benggala Lestari';
+                    pdf.setFont('helvetica', 'bold');
+                    pdf.setFontSize(12);
+                    const brandBoxW = pdf.getTextWidth(brandTitle) + 7;
+                    pdf.setFillColor(13, 71, 161);
+                    if (typeof pdf.roundedRect === 'function') {
+                        pdf.roundedRect(M_X, hdrStartY, brandBoxW, 8.2, 0.8, 0.8, 'F');
+                    } else {
+                        pdf.rect(M_X, hdrStartY, brandBoxW, 8.2, 'F');
+                    }
+                    pdf.setTextColor(255, 255, 255);
+                    pdf.text(brandTitle, M_X + 3.5, hdrStartY + 5.6);
+
+                    pdf.setTextColor(30, 30, 30);
+                    pdf.setFont('helvetica', 'normal');
+                    pdf.setFontSize(7.2);
+                    pdf.text('Cikahuripan RT.04/RW.10, Kec. Lembang, Kabupaten', M_X, hdrStartY + 12);
+                    pdf.text('Bandung Barat, Kabupaten Bandung, Jawa Barat 40391', M_X, hdrStartY + 15.2);
+                    let leftBottomY = hdrStartY + 17.5;
+
+                    // Kanan: Info Invoice & Pelanggan
+                    const infoX = 112;
+                    const valX = 138;
+                    const valMaxW = PAGE_W - M_X - valX;
+                    let ry = hdrStartY + 3;
+                    pdf.setTextColor(0, 0, 0);
+                    pdf.setFontSize(8.2);
+                    const drawInfoRow = (lbl, val, isBoldVal = false) => {
+                        pdf.setFont('helvetica', 'normal');
+                        pdf.text(lbl, infoX, ry);
+                        pdf.text(':', valX - 2.5, ry);
+                        pdf.setFont('helvetica', isBoldVal ? 'bold' : 'normal');
+                        let lines = pdf.splitTextToSize(String(val || '-'), valMaxW);
+                        pdf.text(lines, valX, ry);
+                        ry += Math.max(4.1, lines.length * 3.6 + 0.5);
+                    };
+                    drawInfoRow('No. Invoice', data.noInv, true);
+                    drawInfoRow('Tanggal Invoice', data.tglText, false);
+                    drawInfoRow('Kepada Yth', data.nama, true);
+                    drawInfoRow('Alamat', data.alamat || '-', false);
+
+                    y = Math.max(leftBottomY, ry) + 2;
+
+                    // 2. TABEL ITEM (Auto multi-page presisi tanpa potong baris!)
+                    y = drawTableHeader(y);
+
+                    let rows = Array.isArray(data.rows) ? data.rows : [];
+                    let bodyFontSize = rows.length > 12 ? 7.8 : 8.3;
+                    let lineStep = rows.length > 12 ? 3.2 : 3.5;
+
+                    rows.forEach((r) => {
+                        pdf.setFont('helvetica', 'normal');
+                        pdf.setFontSize(bodyFontSize);
+
+                        let rowH = 6.2;
+                        let descLines = [];
+                        let boldLines = [];
+
+                        if (r.isMerged) {
+                            let mergedW = cols[2].w + cols[3].w + cols[4].w + cols[5].w; // 125 mm
+                            if (r.descTop) descLines = pdf.splitTextToSize(String(r.descTop), mergedW - 3.5);
+                            pdf.setFont('helvetica', 'bold');
+                            if (r.descBold) boldLines = pdf.splitTextToSize(String(r.descBold), mergedW - 3.5);
+                            let totalLines = descLines.length + boldLines.length;
+                            rowH = Math.max(6.4, totalLines * lineStep + 2.8);
+                        } else {
+                            descLines = pdf.splitTextToSize(String(r.deskripsi || ''), cols[2].w - 3.5);
+                            rowH = Math.max(6.2, descLines.length * lineStep + 2.6);
+                        }
+
+                        if (y + rowH > MAX_Y) {
+                            pdf.addPage();
+                            y = drawTableHeader(10);
+                        }
+
+                        pdf.setDrawColor(0, 0, 0);
+                        pdf.setLineWidth(0.2);
+                        pdf.rect(M_X, y, CONTENT_W, rowH, 'S');
+                        pdf.setTextColor(0, 0, 0);
+                        pdf.setFontSize(bodyFontSize);
+
+                        let midY = y + rowH / 2 + 1.1;
+
+                        if (r.isMerged) {
+                            // Garis pemisah kolom: 0|1|2..5(merged)|6
+                            pdf.line(colX[1], y, colX[1], y + rowH);
+                            pdf.line(colX[2], y, colX[2], y + rowH);
+                            pdf.line(colX[6], y, colX[6], y + rowH);
+
+                            pdf.setFont('helvetica', 'normal');
+                            pdf.text(String(r.no), colX[0] + cols[0].w / 2, midY, { align: 'center' });
+                            pdf.text(String(r.tgl), colX[1] + cols[1].w / 2, midY, { align: 'center' });
+
+                            let ty = y + 3.8;
+                            if (descLines.length > 0) {
+                                pdf.setFont('helvetica', 'normal');
+                                pdf.text(descLines, colX[2] + 1.8, ty);
+                                ty += descLines.length * lineStep;
+                            }
+                            if (boldLines.length > 0) {
+                                pdf.setFont('helvetica', 'bold');
+                                pdf.text(boldLines, colX[2] + 1.8, ty);
+                            }
+
+                            pdf.setFont('helvetica', 'normal');
+                            pdf.text(String(r.total), colX[6] + cols[6].w - 1.8, midY, { align: 'right' });
+                        } else {
+                            for (let ci = 1; ci < cols.length; ci++) {
+                                pdf.line(colX[ci], y, colX[ci], y + rowH);
+                            }
+                            pdf.setFont('helvetica', 'normal');
+                            pdf.text(String(r.no), colX[0] + cols[0].w / 2, midY, { align: 'center' });
+                            pdf.text(String(r.tgl), colX[1] + cols[1].w / 2, midY, { align: 'center' });
+                            let tyDesc = descLines.length === 1 ? midY : (y + 3.8);
+                            pdf.text(descLines, colX[2] + 1.8, tyDesc);
+                            pdf.text(String(r.qty), colX[3] + cols[3].w - 1.8, midY, { align: 'right' });
+                            pdf.text(String(r.satuan), colX[4] + cols[4].w / 2, midY, { align: 'center' });
+                            pdf.text(String(r.harga), colX[5] + cols[5].w - 1.8, midY, { align: 'right' });
+                            pdf.text(String(r.total), colX[6] + cols[6].w - 1.8, midY, { align: 'right' });
+                        }
+
+                        y += rowH;
+                    });
+
+                    // 3. BLOK FOOTER: CATATAN (Kiri) + SUBTOTAL / DISKON / TOTAL / TERBILANG (Kanan)
+                    let liveKet = String(document.getElementById('inv_pdf_ket')?.innerText || data.ket || '-').trim() || '-';
+                    const noteBoxW = 97;
+                    pdf.setFont('helvetica', 'normal');
+                    pdf.setFontSize(7.4);
+                    let ketLines = pdf.splitTextToSize(`Keterangan: ${liveKet}`, noteBoxW - 5);
+                    let noteBoxH = 35.5 + Math.max(1, ketLines.length) * 3.3 + 1.5;
+                    let footerNeedH = Math.max(noteBoxH, 32) + 4;
+
+                    if (y + footerNeedH > MAX_Y) {
+                        pdf.addPage();
+                        y = 12;
+                    } else {
+                        y += 4;
+                    }
+
+                    // Kotak Catatan Kiri
+                    pdf.setFillColor(249, 249, 249);
+                    pdf.setDrawColor(0, 0, 0);
+                    pdf.setLineWidth(0.2);
+                    pdf.rect(M_X, y, noteBoxW, noteBoxH, 'FD');
+
+                    let ny = y + 4.2;
+                    const nx = M_X + 2.5;
+                    pdf.setTextColor(0, 0, 0);
+                    pdf.setFont('helvetica', 'bold');
+                    pdf.setFontSize(7.2);
+                    pdf.text('Catatan:', nx, ny);
+                    ny += 3.2;
+
+                    pdf.setFont('helvetica', 'normal');
+                    pdf.setFontSize(6.8);
+                    let noteRules = [
+                        'Diskon berlaku hanya pada tanggal penerbitan invoice dan tidak berlaku untuk transaksi',
+                        'pada tanggal berikutnya.',
+                        'Harga Grosir berlaku untuk pengambilan minimal 500 kg dalam 1 DO; di bawah 500 kg',
+                        'berlaku Harga Reguler.'
+                    ];
+                    noteRules.forEach(ln => { pdf.text(ln, nx, ny); ny += 2.8; });
+                    ny += 1.6;
+                    pdf.text('Pembayaran ditransfer ke:', nx, ny); ny += 2.9;
+                    pdf.setFont('helvetica', 'bold');
+                    pdf.text('- BCA: 1374444550', nx, ny); ny += 2.8;
+                    pdf.text('- BNI: 1328167257', nx, ny); ny += 2.8;
+                    pdf.setFont('helvetica', 'normal');
+                    pdf.text('a/n. Cita Benggala Lestari PT', nx, ny); ny += 2.6;
+
+                    pdf.setDrawColor(150, 150, 150);
+                    pdf.setLineWidth(0.18);
+                    if (typeof pdf.setLineDashPattern === 'function') pdf.setLineDashPattern([1.2, 1], 0);
+                    pdf.line(nx, ny, M_X + noteBoxW - 2.5, ny);
+                    if (typeof pdf.setLineDashPattern === 'function') pdf.setLineDashPattern([], 0);
+                    ny += 3.2;
+                    pdf.setFont('helvetica', 'bold');
+                    pdf.setFontSize(7.4);
+                    pdf.text(ketLines, nx, ny);
+
+                    // Ringkasan Nominal Kanan
+                    const totX = 122;
+                    const totRightX = PAGE_W - M_X;
+                    let sy = y + 4.5;
+                    pdf.setTextColor(0, 0, 0);
+                    pdf.setFont('helvetica', 'normal');
+                    pdf.setFontSize(9);
+                    pdf.text('Subtotal:', totX, sy);
+                    pdf.text(String(data.subtotalStr || '0'), totRightX, sy, { align: 'right' });
+                    sy += 5;
+
+                    pdf.text('Diskon:', totX, sy);
+                    pdf.text(String(data.diskonStr || '0'), totRightX, sy, { align: 'right' });
+                    sy += 3.2;
+
+                    pdf.setDrawColor(0, 0, 0);
+                    pdf.setLineWidth(0.28);
+                    pdf.line(totX, sy, totRightX, sy);
+                    sy += 5.4;
+
+                    pdf.setFont('helvetica', 'bold');
+                    pdf.setFontSize(11.5);
+                    pdf.text('Total:', totX, sy);
+                    pdf.text(String(data.grandTotalStr || '0'), totRightX, sy, { align: 'right' });
+                    sy += 2.4;
+
+                    pdf.line(totX, sy, totRightX, sy);
+                    sy += 4.6;
+
+                    pdf.setFont('helvetica', 'bolditalic');
+                    pdf.setFontSize(7.5);
+                    let terbLines = pdf.splitTextToSize(String(data.terbilang || ''), totRightX - totX);
+                    pdf.text(terbLines, totRightX, sy, { align: 'right' });
+
+                    // 4. NOMOR HALAMAN (Hanya muncul jika > 1 halaman)
+                    let totalPages = pdf.internal.getNumberOfPages();
+                    if (totalPages > 1) {
+                        for (let p = 1; p <= totalPages; p++) {
+                            pdf.setPage(p);
+                            pdf.setDrawColor(200, 200, 200);
+                            pdf.setLineWidth(0.2);
+                            pdf.line(M_X, PAGE_H - 7.5, PAGE_W - M_X, PAGE_H - 7.5);
+                            pdf.setTextColor(90, 90, 90);
+                            pdf.setFont('helvetica', 'italic');
+                            pdf.setFontSize(7.5);
+                            pdf.text(`Halaman ${p} dari ${totalPages}`, PAGE_W - M_X, PAGE_H - 3.8, { align: 'right' });
+                        }
+                    }
+
+                    return pdf.output('blob');
                 }
 
                 async function prosesCetakDanShare() {
@@ -3210,44 +3562,11 @@
 
                     btn.innerHTML = `<span class="material-symbols-outlined" style="font-size:18px;">hourglass_empty</span> Memproses...`; btn.disabled = true; statusLabel.innerText = "Mengekstrak dokumen A5...";
 
-                    let cetakArea = document.getElementById('area-cetak-invoice'); let modal = document.getElementById('modal-invoice'); let wrapper = document.querySelector('.invoice-wrapper');
-                    let oriModalPos = modal.style.position; let oriWrapperOverflow = wrapper.style.overflowX; let oriWrapperScrolling = wrapper.style.WebkitOverflowScrolling;
-                    let oriWrapperDisplay = wrapper.style.display;
-
-                    // Simpan style original cetakArea
-                    let oriPadding = cetakArea.style.padding;
-                    let oriWidth = cetakArea.style.width;
-                    let oriMinWidth = cetakArea.style.minWidth;
-
-                    // Hilangkan padding CSS agar tidak double margin di html2pdf, dan sesuaikan lebar konten (794 - 40 - 40 = 714)
-                    cetakArea.style.padding = "0px";
-                    cetakArea.style.width = "714px";
-                    cetakArea.style.minWidth = "714px";
-
-                    // KUNCI: Ubah wrapper jadi block agar html2canvas tidak ngaco offset Y nya setelah page break!
-                    modal.style.position = 'absolute'; wrapper.style.overflowX = 'visible'; wrapper.style.WebkitOverflowScrolling = 'auto'; wrapper.style.display = 'block'; window.scrollTo(0, 0);
-
-                    let opt = {
-                        margin: [8, 10.5, 5, 10.5], // top, right, bottom, left dalam mm
-                        filename: `${fileNameInv}.pdf`,
-                        image: { type: 'jpeg', quality: 1 },
-                        html2canvas: { scale: 2, useCORS: true },
-                        jsPDF: { unit: 'mm', format: 'a5', orientation: 'landscape' },
-                        pagebreak: { mode: ['css', 'legacy'] }
-                    };
-
                     try {
-                        await new Promise(r => setTimeout(r, 500));
-                        const pdfBase64Data = await html2pdf().set(opt).from(cetakArea).outputPdf('datauristring');
-
-                        // Kembalikan style
-                        modal.style.position = oriModalPos; wrapper.style.overflowX = oriWrapperOverflow; wrapper.style.WebkitOverflowScrolling = oriWrapperScrolling; wrapper.style.display = oriWrapperDisplay;
-                        cetakArea.style.padding = oriPadding;
-                        cetakArea.style.width = oriWidth;
-                        cetakArea.style.minWidth = oriMinWidth;
-
-                        const base64Clean = pdfBase64Data.split(',')[1]; const byteCharacters = atob(base64Clean); const byteNumbers = new Array(byteCharacters.length); for (let i = 0; i < byteCharacters.length; i++) { byteNumbers[i] = byteCharacters.charCodeAt(i); }
-                        const byteArray = new Uint8Array(byteNumbers); const pdfBlob = new Blob([byteArray], { type: 'application/pdf' }); const filePdf = new File([pdfBlob], `${fileNameInv}.pdf`, { type: 'application/pdf' });
+                        let pdfData = window._lastInvoicePdfData;
+                        if (!pdfData) throw new Error("Data preview invoice belum siap.");
+                        const pdfBlob = await buildInvoiceVectorA5PdfBlobCBL(pdfData);
+                        const filePdf = new File([pdfBlob], `${fileNameInv}.pdf`, { type: 'application/pdf' });
 
                         statusLabel.innerText = "Menyimpan arsip Invoice ke Database...";
 
@@ -3304,7 +3623,6 @@
                             alert("Browser tidak mendukung share file langsung.");
                         }
                     } catch (e) {
-                        modal.style.position = oriModalPos; wrapper.style.overflowX = oriWrapperOverflow; wrapper.style.WebkitOverflowScrolling = oriWrapperScrolling;
                         statusLabel.innerText = "⚠️ Gagal mencetak dokumen."; console.log(e);
                     } finally {
                         // 👇 BLOK INI YANG DITAMBAHKAN UNTUK MERESET TOMBOL SETELAH SELESAI / ERROR
