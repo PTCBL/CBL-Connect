@@ -3369,81 +3369,120 @@
                     let tableHeaderH = 7;
                     let fitsInOnePage = (y + tableHeaderH + totalRowsH + footerNeedH) <= MAX_Y;
 
-                    // Jika butuh >1 halaman: buat tinggi baris lebih lega (7.6mm) agar Halaman 1 terisi penuh proporsional
-                    // (tidak menyisakan setengah halaman kosong), sekaligus jaga minimal 3 baris terakhir menemani blok Total di halaman akhir.
                     if (!fitsInOnePage) {
                         measuredRows.forEach(m => {
-                            m.rowH = Math.max(m.rowH + 1.4, m.r.isMerged ? 10.2 : 7.6);
+                            m.rowH = Math.max(m.rowH + 1.2, m.r.isMerged ? 10.0 : 7.4);
                         });
                     }
 
                     let reserveTailCount = (!fitsInOnePage && measuredRows.length >= 4) ? 3 : (!fitsInOnePage && measuredRows.length >= 2 ? 1 : 0);
 
-                    y = drawTableHeader(y);
-
+                    // Kelompokkan baris per halaman dulu agar tiap halaman bisa merenggangkan tinggi barisnya
+                    // secara proporsional memenuhi kanvas (tanpa ruang kosong melompong di Halaman 1!)
+                    let pagesRows = [];
+                    let curPageRows = [];
+                    let simY = y + tableHeaderH;
                     measuredRows.forEach((mr, idx) => {
-                        let { r, descLines, boldLines, rowH } = mr;
-
-                        let isOverflowBreak = (y + rowH > MAX_Y);
+                        let isOverflowBreak = (curPageRows.length > 0 && simY + mr.rowH > MAX_Y);
                         let remainingAfterThis = measuredRows.slice(idx).reduce((s, m) => s + m.rowH, 0);
                         let isAntiOrphanFooterBreak = (
+                            curPageRows.length > 0 &&
                             reserveTailCount > 0 &&
                             idx === measuredRows.length - reserveTailCount &&
-                            (y + remainingAfterThis <= MAX_Y) &&
-                            (y + remainingAfterThis + footerNeedH > MAX_Y)
+                            (simY + remainingAfterThis <= MAX_Y) &&
+                            (simY + remainingAfterThis + footerNeedH > MAX_Y)
                         );
-
                         if (isOverflowBreak || isAntiOrphanFooterBreak) {
+                            pagesRows.push(curPageRows);
+                            curPageRows = [];
+                            simY = 10 + tableHeaderH;
+                        }
+                        curPageRows.push(mr);
+                        simY += mr.rowH;
+                    });
+                    if (curPageRows.length > 0) pagesRows.push(curPageRows);
+
+                    // Jika > 1 halaman, lebarkan tinggi baris di halaman non-akhir agar penuh rapi sampai bawah kertas
+                    if (pagesRows.length > 1) {
+                        pagesRows.forEach((pRows, pIdx) => {
+                            if (pRows.length === 0) return;
+                            let startYPage = (pIdx === 0 ? y : 10) + tableHeaderH;
+                            let usedH = pRows.reduce((s, m) => s + m.rowH, 0);
+                            if (pIdx < pagesRows.length - 1) {
+                                let targetBottom = MAX_Y - 2.5;
+                                let availH = targetBottom - startYPage;
+                                let extra = Math.min(12, Math.max(0, (availH - usedH) / pRows.length));
+                                if (extra > 0.2) pRows.forEach(m => { m.rowH += extra; });
+                            } else {
+                                // Halaman terakhir: tambah ruang napas ringan agar proporsional dengan halaman sebelumnya
+                                let targetBottomFinal = (MAX_Y - 2.5) - footerNeedH;
+                                let availHFinal = targetBottomFinal - startYPage;
+                                let extraFinal = Math.min(4.5, Math.max(0, (availHFinal - usedH) / pRows.length));
+                                if (extraFinal > 0.2) pRows.forEach(m => { m.rowH += extraFinal; });
+                            }
+                        });
+                    }
+
+                    // Render tiap halaman beserta barisnya (teks center vertikal rapi di setiap sel)
+                    pagesRows.forEach((pRows, pIdx) => {
+                        if (pIdx > 0) {
                             pdf.addPage();
-                            y = drawTableHeader(10);
+                            y = 10;
                         }
+                        y = drawTableHeader(y);
 
-                        pdf.setDrawColor(0, 0, 0);
-                        pdf.setLineWidth(0.2);
-                        pdf.rect(M_X, y, CONTENT_W, rowH, 'S');
-                        pdf.setTextColor(0, 0, 0);
-                        pdf.setFontSize(bodyFontSize);
+                        pRows.forEach((mr) => {
+                            let { r, descLines, boldLines, rowH } = mr;
+                            pdf.setDrawColor(0, 0, 0);
+                            pdf.setLineWidth(0.2);
+                            pdf.rect(M_X, y, CONTENT_W, rowH, 'S');
+                            pdf.setTextColor(0, 0, 0);
+                            pdf.setFontSize(bodyFontSize);
 
-                        let midY = y + rowH / 2 + 1.1;
+                            let midY = y + rowH / 2 + 1.1;
 
-                        if (r.isMerged) {
-                            pdf.line(colX[1], y, colX[1], y + rowH);
-                            pdf.line(colX[2], y, colX[2], y + rowH);
-                            pdf.line(colX[6], y, colX[6], y + rowH);
+                            if (r.isMerged) {
+                                pdf.line(colX[1], y, colX[1], y + rowH);
+                                pdf.line(colX[2], y, colX[2], y + rowH);
+                                pdf.line(colX[6], y, colX[6], y + rowH);
 
-                            pdf.setFont('helvetica', 'normal');
-                            pdf.text(String(r.no), colX[0] + cols[0].w / 2, midY, { align: 'center' });
-                            pdf.text(String(r.tgl), colX[1] + cols[1].w / 2, midY, { align: 'center' });
-
-                            let ty = y + 3.8;
-                            if (descLines.length > 0) {
                                 pdf.setFont('helvetica', 'normal');
-                                pdf.text(descLines, colX[2] + 1.8, ty);
-                                ty += descLines.length * lineStep;
-                            }
-                            if (boldLines.length > 0) {
-                                pdf.setFont('helvetica', 'bold');
-                                pdf.text(boldLines, colX[2] + 1.8, ty);
+                                pdf.text(String(r.no), colX[0] + cols[0].w / 2, midY, { align: 'center' });
+                                pdf.text(String(r.tgl), colX[1] + cols[1].w / 2, midY, { align: 'center' });
+
+                                let totalLines = descLines.length + boldLines.length;
+                                let blockH = totalLines * lineStep;
+                                let ty = y + Math.max(3.6, (rowH - blockH) / 2 + 2.6);
+                                if (descLines.length > 0) {
+                                    pdf.setFont('helvetica', 'normal');
+                                    pdf.text(descLines, colX[2] + 1.8, ty);
+                                    ty += descLines.length * lineStep;
+                                }
+                                if (boldLines.length > 0) {
+                                    pdf.setFont('helvetica', 'bold');
+                                    pdf.text(boldLines, colX[2] + 1.8, ty);
+                                }
+
+                                pdf.setFont('helvetica', 'normal');
+                                pdf.text(String(r.total), colX[6] + cols[6].w - 1.8, midY, { align: 'right' });
+                            } else {
+                                for (let ci = 1; ci < cols.length; ci++) {
+                                    pdf.line(colX[ci], y, colX[ci], y + rowH);
+                                }
+                                pdf.setFont('helvetica', 'normal');
+                                pdf.text(String(r.no), colX[0] + cols[0].w / 2, midY, { align: 'center' });
+                                pdf.text(String(r.tgl), colX[1] + cols[1].w / 2, midY, { align: 'center' });
+                                let descBlockH = descLines.length * lineStep;
+                                let tyDesc = descLines.length === 1 ? midY : (y + Math.max(3.6, (rowH - descBlockH) / 2 + 2.6));
+                                pdf.text(descLines, colX[2] + 1.8, tyDesc);
+                                pdf.text(String(r.qty), colX[3] + cols[3].w - 1.8, midY, { align: 'right' });
+                                pdf.text(String(r.satuan), colX[4] + cols[4].w / 2, midY, { align: 'center' });
+                                pdf.text(String(r.harga), colX[5] + cols[5].w - 1.8, midY, { align: 'right' });
+                                pdf.text(String(r.total), colX[6] + cols[6].w - 1.8, midY, { align: 'right' });
                             }
 
-                            pdf.setFont('helvetica', 'normal');
-                            pdf.text(String(r.total), colX[6] + cols[6].w - 1.8, midY, { align: 'right' });
-                        } else {
-                            for (let ci = 1; ci < cols.length; ci++) {
-                                pdf.line(colX[ci], y, colX[ci], y + rowH);
-                            }
-                            pdf.setFont('helvetica', 'normal');
-                            pdf.text(String(r.no), colX[0] + cols[0].w / 2, midY, { align: 'center' });
-                            pdf.text(String(r.tgl), colX[1] + cols[1].w / 2, midY, { align: 'center' });
-                            let tyDesc = descLines.length === 1 ? midY : (y + 3.8);
-                            pdf.text(descLines, colX[2] + 1.8, tyDesc);
-                            pdf.text(String(r.qty), colX[3] + cols[3].w - 1.8, midY, { align: 'right' });
-                            pdf.text(String(r.satuan), colX[4] + cols[4].w / 2, midY, { align: 'center' });
-                            pdf.text(String(r.harga), colX[5] + cols[5].w - 1.8, midY, { align: 'right' });
-                            pdf.text(String(r.total), colX[6] + cols[6].w - 1.8, midY, { align: 'right' });
-                        }
-
-                        y += rowH;
+                            y += rowH;
+                        });
                     });
 
                     // 3. BLOK FOOTER: CATATAN (Kiri) + SUBTOTAL / DISKON / TOTAL / TERBILANG (Kanan)
