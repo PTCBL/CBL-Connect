@@ -3332,34 +3332,68 @@
 
                     y = Math.max(leftBottomY, ry) + 2;
 
-                    // 2. TABEL ITEM (Auto multi-page presisi tanpa potong baris!)
-                    y = drawTableHeader(y);
-
+                    // 2. TABEL ITEM (Auto multi-page presisi + pembagian seimbang agar Total tidak sendirian di halaman terakhir!)
                     let rows = Array.isArray(data.rows) ? data.rows : [];
                     let bodyFontSize = rows.length > 12 ? 7.8 : 8.3;
                     let lineStep = rows.length > 12 ? 3.2 : 3.5;
 
-                    rows.forEach((r) => {
+                    // Pre-hitung tinggi setiap baris & tinggi blok footer agar pembagian halaman 100% seimbang
+                    let liveKet = String(document.getElementById('inv_pdf_ket')?.innerText || data.ket || '-').trim() || '-';
+                    const noteBoxW = 97;
+                    pdf.setFont('helvetica', 'normal');
+                    pdf.setFontSize(7.4);
+                    let ketLines = pdf.splitTextToSize(`Keterangan: ${liveKet}`, noteBoxW - 5);
+                    let noteBoxH = 35.5 + Math.max(1, ketLines.length) * 3.3 + 1.5;
+                    let footerNeedH = Math.max(noteBoxH, 32) + 4;
+
+                    let measuredRows = rows.map(r => {
                         pdf.setFont('helvetica', 'normal');
                         pdf.setFontSize(bodyFontSize);
-
-                        let rowH = 6.2;
                         let descLines = [];
                         let boldLines = [];
-
+                        let rowH = 6.2;
                         if (r.isMerged) {
-                            let mergedW = cols[2].w + cols[3].w + cols[4].w + cols[5].w; // 125 mm
+                            let mergedW = cols[2].w + cols[3].w + cols[4].w + cols[5].w;
                             if (r.descTop) descLines = pdf.splitTextToSize(String(r.descTop), mergedW - 3.5);
                             pdf.setFont('helvetica', 'bold');
                             if (r.descBold) boldLines = pdf.splitTextToSize(String(r.descBold), mergedW - 3.5);
-                            let totalLines = descLines.length + boldLines.length;
-                            rowH = Math.max(6.4, totalLines * lineStep + 2.8);
+                            rowH = Math.max(6.4, (descLines.length + boldLines.length) * lineStep + 2.8);
                         } else {
                             descLines = pdf.splitTextToSize(String(r.deskripsi || ''), cols[2].w - 3.5);
                             rowH = Math.max(6.2, descLines.length * lineStep + 2.6);
                         }
+                        return { r, descLines, boldLines, rowH };
+                    });
 
-                        if (y + rowH > MAX_Y) {
+                    let totalRowsH = measuredRows.reduce((s, m) => s + m.rowH, 0);
+                    let tableHeaderH = 7;
+                    let fitsInOnePage = (y + tableHeaderH + totalRowsH + footerNeedH) <= MAX_Y;
+
+                    // Jika butuh >1 halaman: buat tinggi baris lebih lega (7.6mm) agar Halaman 1 terisi penuh proporsional
+                    // (tidak menyisakan setengah halaman kosong), sekaligus jaga minimal 3 baris terakhir menemani blok Total di halaman akhir.
+                    if (!fitsInOnePage) {
+                        measuredRows.forEach(m => {
+                            m.rowH = Math.max(m.rowH + 1.4, m.r.isMerged ? 10.2 : 7.6);
+                        });
+                    }
+
+                    let reserveTailCount = (!fitsInOnePage && measuredRows.length >= 4) ? 3 : (!fitsInOnePage && measuredRows.length >= 2 ? 1 : 0);
+
+                    y = drawTableHeader(y);
+
+                    measuredRows.forEach((mr, idx) => {
+                        let { r, descLines, boldLines, rowH } = mr;
+
+                        let isOverflowBreak = (y + rowH > MAX_Y);
+                        let remainingAfterThis = measuredRows.slice(idx).reduce((s, m) => s + m.rowH, 0);
+                        let isAntiOrphanFooterBreak = (
+                            reserveTailCount > 0 &&
+                            idx === measuredRows.length - reserveTailCount &&
+                            (y + remainingAfterThis <= MAX_Y) &&
+                            (y + remainingAfterThis + footerNeedH > MAX_Y)
+                        );
+
+                        if (isOverflowBreak || isAntiOrphanFooterBreak) {
                             pdf.addPage();
                             y = drawTableHeader(10);
                         }
@@ -3373,7 +3407,6 @@
                         let midY = y + rowH / 2 + 1.1;
 
                         if (r.isMerged) {
-                            // Garis pemisah kolom: 0|1|2..5(merged)|6
                             pdf.line(colX[1], y, colX[1], y + rowH);
                             pdf.line(colX[2], y, colX[2], y + rowH);
                             pdf.line(colX[6], y, colX[6], y + rowH);
@@ -3414,14 +3447,6 @@
                     });
 
                     // 3. BLOK FOOTER: CATATAN (Kiri) + SUBTOTAL / DISKON / TOTAL / TERBILANG (Kanan)
-                    let liveKet = String(document.getElementById('inv_pdf_ket')?.innerText || data.ket || '-').trim() || '-';
-                    const noteBoxW = 97;
-                    pdf.setFont('helvetica', 'normal');
-                    pdf.setFontSize(7.4);
-                    let ketLines = pdf.splitTextToSize(`Keterangan: ${liveKet}`, noteBoxW - 5);
-                    let noteBoxH = 35.5 + Math.max(1, ketLines.length) * 3.3 + 1.5;
-                    let footerNeedH = Math.max(noteBoxH, 32) + 4;
-
                     if (y + footerNeedH > MAX_Y) {
                         pdf.addPage();
                         y = 12;
