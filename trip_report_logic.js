@@ -3303,6 +3303,17 @@ async function eksekusiCairGilingAdmin() {
         });
         if (!res.ok) throw new Error("Gagal menyimpan pencairan Upah Giling.");
 
+        if (typeof window.catatInboxLogCBL === 'function') {
+            let nfGL = new Intl.NumberFormat('id-ID');
+            window.catatInboxLogCBL({
+                kategori: 'BAYAR_KRU',
+                judul: `Upah Giling SPN Dicairkan: ${klaim.nama_kru}`,
+                pesan: `Rp ${nfGL.format(klaim.nominal)} (CAIR)${catatanBayar ? ` · ${catatanBayar}` : ''}`,
+                pengirim: activeUser || 'Admin',
+                relasi: klaim.nama_kru,
+                meta: { nominal: klaim.nominal, status: 'CAIR', jenis: 'UPAH_GILING' }
+            });
+        }
         tutupModalCairGilingAdmin();
         alert(`Pencairan Upah Giling SPN sebesar Rp ${new Intl.NumberFormat('id-ID').format(klaim.nominal)} berhasil diproses!`);
         await renderRekapPayrollAdmin();

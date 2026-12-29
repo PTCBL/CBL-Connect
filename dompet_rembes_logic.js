@@ -1218,6 +1218,17 @@ async function simpanTransaksiDompet() {
             let isArmadaExpense = relUp.includes('8707') || relUp.includes('8142') || relUp.includes('8749') || relUp.includes('TRUK');
             let isBbmOrServis = katLow.includes('bbm') || katLow.includes('solar') || katLow.includes('bensin') || katLow.includes('servis') || katLow.includes('kendaraan');
             let needsDriverFoto = (!buktiUrl || buktiUrl === '-') || !/spido:\s*\d+/i.test(keterangan || '');
+            if (isArmadaExpense && typeof window.catatInboxLogCBL === 'function') {
+                let nfRemLog = new Intl.NumberFormat('id-ID');
+                window.catatInboxLogCBL({
+                    kategori: 'ARMADA',
+                    judul: `Biaya Armada (${relasi}): ${kategori}`,
+                    pesan: `Rp ${nfRemLog.format(nominal)} (${tanggal})${keterangan ? ` · ${keterangan}` : ''}`,
+                    pengirim: activeUser || 'Admin',
+                    relasi: relasi,
+                    meta: { nominal, kategori_biaya: kategori, tanggal }
+                });
+            }
             if (masukCF && isArmadaExpense && isBbmOrServis && needsDriverFoto && typeof window.kirimPushNotifCBL === 'function') {
                 let defArm = (typeof window.getDefaultCrewByArmada === 'function') ? window.getDefaultCrewByArmada(relasi) : null;
                 let nfRem = new Intl.NumberFormat('id-ID');

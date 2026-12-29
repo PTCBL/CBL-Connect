@@ -885,6 +885,16 @@ async function eksekusiAccKlaimAdmin(klaimId) {
         if (!res.ok) throw new Error("Gagal memperbarui status pengajuan.");
 
         document.getElementById('modal-acc-klaim-kru-admin')?.remove();
+        if (typeof window.catatInboxLogCBL === 'function') {
+            window.catatInboxLogCBL({
+                kategori: 'BAYAR_KRU',
+                judul: `Pencairan Disetujui (CAIR): ${klaim.nama_kru}`,
+                pesan: `Rp ${nf.format(klaim.nominal)} via ${metode}${catatanFinalAcc ? ` · ${catatanFinalAcc}` : ''}`,
+                pengirim: activeUser || 'Admin',
+                relasi: klaim.nama_kru,
+                meta: { nominal: klaim.nominal, metode, status: 'CAIR' }
+            });
+        }
         alert(`✅ Pencairan Rp ${nf.format(klaim.nominal)} untuk ${klaim.nama_kru} telah disetujui${masukRembes ? ' & tersinkron ke Dompet Rembes' : ''}.`);
         await renderRekapPayrollAdmin();
     } catch (err) {

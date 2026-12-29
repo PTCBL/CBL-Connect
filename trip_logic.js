@@ -2770,7 +2770,34 @@ async function kirimNotifKonfirmasiBerangkatKeKruDanAdmin({ tripIds, relasiText,
         });
     }
 
+    if (typeof window.catatInboxLogCBL === 'function') {
+        window.catatInboxLogCBL({
+            kategori: 'ARMADA',
+            judul: `Armada Berangkat: ${armadaText || 'Armada'}`,
+            pesan: `Tujuan: ${relasiText || 'Pengantaran'} (${nfP.format(totalKg || 0)} Kg) · Jam ${jamWib} WIB${alasanSuffix}`,
+            pengirim: penentu || 'Kru',
+            relasi: relasiText || '',
+            meta: { status: 'BERANGKAT', armada: armadaText, total_kg: totalKg || 0 }
+        });
+    }
+
     if (typeof window.kirimPushNotifCBL === 'function') {
+        // 0. Kirim Notif "Pakan Sedang Dikirim (OTW)" tertarget ke HP Peternak yang mengaktifkan notif Portal Member
+        if (typeof window.kirimPushNotifKePeternakCBL === 'function' && relasiText) {
+            let relasiListOtw = String(relasiText)
+                .split(/,|&|\+|\/|\n/)
+                .map(s => s.replace(/\(.*?\)/g, '').trim())
+                .filter(s => s.length >= 2);
+            let uniqueRelasiOtw = [...new Set(relasiListOtw)];
+            uniqueRelasiOtw.forEach(namaCust => {
+                window.kirimPushNotifKePeternakCBL(namaCust, {
+                    title: '🚚 Pakan CBL Sedang Dikirim!',
+                    body: `Pesanan pakan (${nfP.format(totalKg || 0)} Kg) telah berangkat menuju kandang Anda pukul ${jamWib} WIB via ${armadaText || 'Armada CBL'}.`,
+                    tag: `otw-${(tripIds && tripIds[0]) || Date.now()}-${namaCust.toLowerCase()}`
+                });
+            });
+        }
+
         // 1. Monitoring ke Admin
         window.kirimPushNotifCBL({
             targetRoles: ['admin'],
@@ -3896,6 +3923,19 @@ async function eksekusiSelesaiDanClaimDO(groupKey, encodedDropRelasi = '') {
                 poinTonase: mutPoinObj ? mutPoinObj.poinTonase : 0,
                 nKru
             });
+            if (typeof window.catatInboxLogCBL === 'function') {
+                let nfS = new Intl.NumberFormat('id-ID');
+                let valNoteS = catatanValidasiSelesai.length > 0 ? ` · Catatan: ${catatanValidasiSelesai.join('; ')}` : '';
+                let jamSampai = formatJamWibSafe(nowIso);
+                window.catatInboxLogCBL({
+                    kategori: 'ARMADA',
+                    judul: `Pengantaran Selesai: ${g.armadaText || 'Armada'}`,
+                    pesan: `Tujuan: ${g.relasiText || '-'} (${nfS.format(g.totalKg || 0)} Kg) · Sampai ${jamSampai} WIB · Jarak ~${totalJarakKm} Km${valNoteS}`,
+                    pengirim: activeUser || 'Kru',
+                    relasi: g.relasiText || '',
+                    meta: { status: 'SELESAI', armada: g.armadaText, total_kg: g.totalKg || 0, jarak_km: totalJarakKm }
+                });
+            }
             if (typeof window.kirimPushNotifCBL === 'function') {
                 let nfPs = new Intl.NumberFormat('id-ID');
                 let valNote = catatanValidasiSelesai.length > 0 ? ` · ⚠️ ${catatanValidasiSelesai.join('; ')}` : '';

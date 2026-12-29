@@ -806,6 +806,9 @@
                     }
                     if (!res) return;
 
+                    // 0. ISOLASI TOTAL PORTAL KONSUMEN: Jangan pernah bocorkan notif/suara internal ke layar peternak!
+                    if (window.isCustomerPortal) return;
+
                     // 1. Abaikan jika ini adalah HP/device kita sendiri yang baru saja mengirim
                     if (res.device_id && res.device_id === window.myDeviceId) return;
 

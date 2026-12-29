@@ -1631,6 +1631,27 @@
                                     });
                                 }
 
+                                // Catat otomatis ke Pusat Pesan & Log (app_inbox_logs) agar bisa dipantau semua cabang & jadi arsip permanen
+                                if (typeof window.catatInboxLogCBL === 'function') {
+                                    let pakanAggLog = {};
+                                    (Array.isArray(manifestItems) ? manifestItems : []).forEach(m => {
+                                        let pkName = String(m?.pakan || m?.nama || '').trim();
+                                        let pkQty = parseFloat(m?.qty) || 0;
+                                        if (!pkName || pkQty <= 0) return;
+                                        pakanAggLog[pkName] = (pakanAggLog[pkName] || 0) + pkQty;
+                                    });
+                                    let ongkirLogVal = parseFloat(String(pl.ongkir || '0').replace(/[^0-9]/g, '')) || 0;
+                                    let rincianLog = Object.entries(pakanAggLog).map(([nm, q]) => `${nm}: ${nfPush.format(Math.round(q))} Kg`).join(', ');
+                                    window.catatInboxLogCBL({
+                                        kategori: 'ORDER',
+                                        judul: `Order Keluar (${cabangStr}): ${pl.relasi || 'Konsumen'}`,
+                                        pesan: `${rincianLog ? rincianLog + '\n' : ''}Total: ${nfPush.format(totalKgMuatan)} Kg · Ongkir: Rp ${nfPush.format(ongkirLogVal)} · ${armPushLabel}`,
+                                        pengirim: pl.petugas || activeUser || 'Petugas',
+                                        relasi: pl.relasi || '',
+                                        meta: { cabang: cabangStr, total_kg: totalKgMuatan, ongkir: ongkirLogVal, armada: armPushLabel }
+                                    });
+                                }
+
                                 // Broadcast realtime untuk pop-up Order Masuk ala Gojek HANYA di HP kru pengantar (kruAntarPushIds)
                                 if (typeof broadcastRealtimeUpdate === 'function' && kruAntarPushIds.length > 0) {
                                     broadcastRealtimeUpdate({

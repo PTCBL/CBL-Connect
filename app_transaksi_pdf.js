@@ -88,6 +88,61 @@
                 }
                 window.bukaModalCropCF = bukaModalCropCF;
 
+                // Helper: cek draft invoice terakhir milik peternak saat input Cashflow -> Uang Masuk -> Bayar Pakan
+                function cekDraftInvoiceUntukCashflowCBL() {
+                    let btn = document.getElementById('btn-kirim-cf');
+                    if (!btn || !btn.parentElement) return;
+                    let box = document.getElementById('cf-draft-invoice-bundle-box');
+                    if (!box) {
+                        box = document.createElement('div');
+                        box.id = 'cf-draft-invoice-bundle-box';
+                        box.className = 'hidden';
+                        box.style.cssText = 'margin:8px 0 10px 0; background:#eff6ff; border:1.5px solid #93c5fd; border-radius:10px; padding:9px 11px; font-size:11.5px; color:#1e3a8a;';
+                        btn.parentElement.insertBefore(box, btn);
+                    }
+                    let jenis = document.querySelector('input[name="cf_jenis"]:checked')?.value || '';
+                    let kat = document.getElementById('cf_perkiraan')?.value || '';
+                    let relasi = String(document.getElementById('cf_relasi')?.value || '').trim();
+                    if (jenis !== 'Masuk' || kat !== 'Bayar Pakan' || !relasi || typeof window.ambilDraftInvoiceLokalCBL !== 'function') {
+                        box.classList.add('hidden');
+                        box.innerHTML = '';
+                        window._activeCfDraftInvoice = null;
+                        return;
+                    }
+                    let draft = window.ambilDraftInvoiceLokalCBL(relasi);
+                    if (!draft || !draft.noInv) {
+                        box.classList.add('hidden');
+                        box.innerHTML = '';
+                        window._activeCfDraftInvoice = null;
+                        return;
+                    }
+                    window._activeCfDraftInvoice = draft;
+                    let nf = new Intl.NumberFormat('id-ID');
+                    let tglDraft = draft.tglText || '-';
+                    box.innerHTML = `
+                        <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; margin:0;">
+                            <input type="checkbox" id="chk-cf-lampirkan-invoice" checked style="width:17px; height:17px; margin-top:2px; accent-color:#1d4ed8;">
+                            <div>
+                                <div style="font-weight:800; color:#1e3a8a;">Lampirkan Paket Invoice: ${draft.noInv}</div>
+                                <div style="font-size:10.5px; color:#475569; margin-top:2px;">Tagihan Rp ${draft.grandTotalStr || nf.format(draft.grandTotalNum || 0)} (${tglDraft}) • Otomatis disatukan 1 folder dengan Bukti Bayar.</div>
+                            </div>
+                        </label>
+                    `;
+                    box.classList.remove('hidden');
+                }
+                window.cekDraftInvoiceUntukCashflowCBL = cekDraftInvoiceUntukCashflowCBL;
+
+                document.addEventListener('DOMContentLoaded', () => {
+                    ['cf_relasi', 'cf_perkiraan'].forEach(id => {
+                        let el = document.getElementById(id);
+                        if (el) {
+                            el.addEventListener('input', cekDraftInvoiceUntukCashflowCBL);
+                            el.addEventListener('change', cekDraftInvoiceUntukCashflowCBL);
+                        }
+                    });
+                    document.querySelectorAll('input[name="cf_jenis"]').forEach(r => r.addEventListener('change', cekDraftInvoiceUntukCashflowCBL));
+                });
+
                 async function kirimCashflow() {
                     tutupKeyboard();
                     let jenis = document.querySelector('input[name="cf_jenis"]:checked').value;
@@ -126,16 +181,52 @@
 
                     try {
                         let buktiUrl = "-";
+                        let tglFinalIso = tgl || new Date().toISOString().split('T')[0];
+                        let isBayarPakanMasuk = (jenis === 'Masuk' && perkiraan === 'Bayar Pakan');
+                        let draftInv = (isBayarPakanMasuk && document.getElementById('chk-cf-lampirkan-invoice')?.checked)
+                            ? window._activeCfDraftInvoice
+                            : null;
 
-                        // 1. PROSES UPLOAD GAMBAR DULU (JIKA ADA)
-                        if (fileBase64_Global) {
+                        if (isBayarPakanMasuk && (fileBase64_Global || draftInv)) {
+                            // 1 FOLDER PAKET PEMBAYARAN: pembayaran_pakan/YYYY-MM/YYYY-MM-DD_Nama_Timestamp/
+                            let ymPath = tglFinalIso.slice(0, 7);
+                            let safeRel = relasi.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 28) || 'Konsumen';
+                            let paketFolder = `pembayaran_pakan/${ymPath}/${tglFinalIso}_${safeRel}_${Date.now()}`;
+
+                            if (fileBase64_Global) {
+                                status.innerText = "Mengupload foto bukti bayar...";
+                                status.style.color = "#FEA405";
+                                buktiUrl = await uploadGambarKeSupabase(fileBase64_Global, fileMime_Global, paketFolder, 'bukti_bayar.jpg');
+                            }
+
+                            if (draftInv && typeof window.buildInvoiceVectorA5PdfBlobCBL === 'function') {
+                                status.innerText = "Menyimpan paket PDF Invoice...";
+                                status.style.color = "#1d4ed8";
+                                let pdfBlob = await window.buildInvoiceVectorA5PdfBlobCBL(draftInv);
+                                let safeInvTag = String(draftInv.noInv || draftInv.fileNameInv || 'INV').replace(/[^a-zA-Z0-9-_]/g, '_');
+                                let invPath = `${paketFolder}/invoice_${safeInvTag}.pdf`;
+                                let resInvUp = await fetch(`${SUPA_URL}/storage/v1/object/berkas_cbl/${invPath}`, {
+                                    method: 'POST',
+                                    headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}`, 'Content-Type': 'application/pdf', 'x-upsert': 'true' },
+                                    body: pdfBlob
+                                });
+                                if (resInvUp.ok) {
+                                    let invPublicUrl = `${SUPA_URL}/storage/v1/object/public/berkas_cbl/${invPath}`;
+                                    if (buktiUrl === "-") buktiUrl = invPublicUrl;
+                                    if (!deskripsi.includes(`[INV:${safeInvTag}]`)) {
+                                        deskripsi = deskripsi ? `${deskripsi} [INV:${safeInvTag}]` : `Pembayaran Pakan [INV:${safeInvTag}]`;
+                                    }
+                                    if (typeof window.hapusDraftInvoiceLokalCBL === 'function') window.hapusDraftInvoiceLokalCBL(relasi);
+                                }
+                            }
+                        } else if (fileBase64_Global) {
+                            // 1. PROSES UPLOAD GAMBAR REGULER (NON-BAYAR PAKAN)
                             status.innerText = "Mengupload foto bukti...";
                             status.style.color = "#FEA405";
                             let dCF = tgl ? new Date(tgl) : new Date();
                             let tglCF = ("0" + dCF.getDate()).slice(-2) + "-" + ("0" + (dCF.getMonth() + 1)).slice(-2) + "-" + dCF.getFullYear();
 
                             let rawNamaCF = `${tglCF}-${relasi}-${nominal}-${Date.now()}`;
-                            // Bersihkan karakter ilegal (seperti spasi ekstra, titik di nama PT, dll) agar aman
                             let namaFile = rawNamaCF.replace(/[^a-zA-Z0-9 \-]/g, '_') + '.jpg';
                             buktiUrl = await uploadGambarKeSupabase(fileBase64_Global, fileMime_Global, 'cashflow', namaFile);
                         }
@@ -176,6 +267,41 @@
                             if (typeof broadcastRealtimeUpdate === 'function') {
                                 broadcastRealtimeUpdate(payloadSupa);
                             }
+
+                            // 🔔 Kirim Push Notifikasi "Pembayaran Diterima" ke HP Peternak terkait (jika aktifkan notif di Portal Member)
+                            if (jenis === 'Masuk' && perkiraan === 'Bayar Pakan' && nominal > 0 && typeof window.kirimPushNotifKePeternakCBL === 'function') {
+                                let nfBayar = new Intl.NumberFormat('id-ID');
+                                window.kirimPushNotifKePeternakCBL(relasi, {
+                                    title: '✅ Pembayaran Diterima — PT CBL',
+                                    body: `Terima kasih! Pembayaran ${metode} Rp ${nfBayar.format(nominal)} telah kami terima & tercatat di Kartu Piutang Anda.`,
+                                    tag: `bayar-${Date.now()}`
+                                });
+                            }
+
+                            // 📥 Catat otomatis ke Pusat Pesan & Log (app_inbox_logs)
+                            if (typeof window.catatInboxLogCBL === 'function') {
+                                let nfLog = new Intl.NumberFormat('id-ID');
+                                if (jenis === 'Masuk' && perkiraan === 'Bayar Pakan') {
+                                    window.catatInboxLogCBL({
+                                        kategori: 'BAYAR_PAKAN',
+                                        judul: `Pembayaran Masuk: ${relasi}`,
+                                        pesan: `${metode} Rp ${nfLog.format(nominal)}${diskon > 0 ? ` (Diskon Rp ${nfLog.format(diskon)})` : ''}${deskripsi ? ` · ${deskripsi}` : ''}`,
+                                        pengirim: activeUser || 'Admin',
+                                        relasi: relasi,
+                                        meta: { nominal, diskon, metode, bukti_url: buktiUrl, keterangan: deskripsi }
+                                    });
+                                } else if (isArmada) {
+                                    window.catatInboxLogCBL({
+                                        kategori: 'ARMADA',
+                                        judul: `Biaya Armada (${relasi}): ${perkiraan}`,
+                                        pesan: `Rp ${nfLog.format(nominal)} (${metode})${deskripsi ? ` · ${deskripsi}` : ''}`,
+                                        pengirim: activeUser || 'Admin',
+                                        relasi: relasi,
+                                        meta: { nominal, metode, kategori_biaya: perkiraan }
+                                    });
+                                }
+                            }
+                            if (typeof cekDraftInvoiceUntukCashflowCBL === 'function') setTimeout(cekDraftInvoiceUntukCashflowCBL, 60);
 
                             // --- MAINKAN SUARA NOTIFIKASI DI SINI ---
                             try {
@@ -2600,6 +2726,9 @@
                                     } else {
                                         document.getElementById('page-registration').classList.remove('hidden');
                                         document.getElementById('reg_nama_sistem').value = namaPencarian;
+                                        // Tandai label peta koordinat sebagai Opsional secara dinamis
+                                        let lblMapReg = Array.from(document.querySelectorAll('#page-registration label')).find(l => /Titik Koordinat/i.test(l.textContent || ''));
+                                        if (lblMapReg) lblMapReg.innerHTML = 'Titik Koordinat Kandang <span style="font-weight:600; color:#64748b; font-size:10.5px;">(Opsional — bisa dilewati jika sedang tidak di kandang)</span>';
                                         setTimeout(() => { initMapLeaflet(); }, 800);
                                     }
                                 })
@@ -2706,8 +2835,764 @@
                     }
 
                     document.getElementById('analytics_relasi').value = namaPencarian;
+                    injectPortalMemberActionBarCBL(namaPencarian);
                     setTimeout(() => { tarikDataAnalytics(); }, 500);
                 }
+
+                // =========================================================================
+                // PUSAT PESAN & LOG (app_inbox_logs) + TOMBOL NGAMBANG POJOK KANAN BAWAH
+                // + PORTAL MEMBER: NOTIFIKASI PETERNAK & KRITIK SARAN (MODE ANONIM)
+                // =========================================================================
+                async function catatInboxLogCBL(opts = {}) {
+                    if (!navigator.onLine || !opts || !opts.judul) return false;
+                    try {
+                        let res = await fetch(`${SUPA_URL}/rest/v1/app_inbox_logs`, {
+                            method: 'POST',
+                            headers: {
+                                'apikey': SUPA_ANON_KEY,
+                                'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                                'Content-Type': 'application/json',
+                                'Prefer': 'return=minimal'
+                            },
+                            body: JSON.stringify({
+                                kategori: String(opts.kategori || 'ORDER').toUpperCase(),
+                                judul: String(opts.judul || '').slice(0, 180),
+                                pesan: String(opts.pesan || '').slice(0, 1200),
+                                pengirim: String(opts.pengirim || (typeof activeUser !== 'undefined' && activeUser ? activeUser : 'Sistem')).slice(0, 80),
+                                relasi: String(opts.relasi || '').slice(0, 120),
+                                is_anonim: !!opts.is_anonim,
+                                rating: opts.rating ? Number(opts.rating) : null,
+                                meta: (opts.meta && typeof opts.meta === 'object') ? opts.meta : {},
+                                dibaca: false
+                            })
+                        });
+                        return res.ok;
+                    } catch (e) {
+                        console.warn('Gagal catat app_inbox_logs (non-fatal):', e);
+                        return false;
+                    }
+                }
+                window.catatInboxLogCBL = catatInboxLogCBL;
+
+                function ensureInboxFabStylesCBL() {
+                    if (document.getElementById('cbl-inbox-fab-styles')) return;
+                    let st = document.createElement('style');
+                    st.id = 'cbl-inbox-fab-styles';
+                    st.textContent = `
+                        .cbl-fab-floating {
+                            position: fixed;
+                            right: 18px;
+                            bottom: 84px;
+                            z-index: 9800;
+                            height: 48px;
+                            padding: 0 16px;
+                            border-radius: 999px;
+                            border: none;
+                            background: linear-gradient(135deg, #15803d, #166534);
+                            color: #ffffff;
+                            font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+                            font-size: 12.5px;
+                            font-weight: 800;
+                            display: inline-flex;
+                            align-items: center;
+                            gap: 7px;
+                            cursor: pointer;
+                            box-shadow: 0 10px 26px rgba(21, 128, 61, 0.36), 0 2px 6px rgba(15, 23, 42, 0.16);
+                            transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease;
+                        }
+                        .cbl-fab-floating:hover { transform: translateY(-2px) scale(1.03); box-shadow: 0 14px 30px rgba(21, 128, 61, 0.44); }
+                        .cbl-fab-floating:active { transform: scale(0.94); }
+                        @media (min-width: 768px) {
+                            .cbl-fab-floating { bottom: 24px; right: 24px; }
+                        }
+                        .cbl-fab-badge {
+                            position: absolute;
+                            top: -5px;
+                            right: -4px;
+                            min-width: 20px;
+                            height: 20px;
+                            padding: 0 5px;
+                            border-radius: 99px;
+                            background: #dc2626;
+                            color: #ffffff;
+                            font-size: 10px;
+                            font-weight: 900;
+                            display: inline-flex;
+                            align-items: center;
+                            justify-content: center;
+                            border: 2px solid #ffffff;
+                            box-shadow: 0 2px 6px rgba(220, 38, 38, 0.45);
+                        }
+                        .cbl-inbox-panel-backdrop {
+                            position: fixed;
+                            inset: 0;
+                            z-index: 10090;
+                            background: rgba(15, 23, 42, 0.42);
+                            backdrop-filter: blur(2px);
+                            -webkit-backdrop-filter: blur(2px);
+                            display: flex;
+                            align-items: flex-end;
+                            justify-content: flex-end;
+                            padding: 14px;
+                            box-sizing: border-box;
+                            opacity: 0;
+                            transition: opacity 0.22s ease;
+                        }
+                        .cbl-inbox-panel-backdrop.open { opacity: 1; }
+                        .cbl-inbox-panel-card {
+                            width: 100%;
+                            max-width: 460px;
+                            height: min(82vh, 660px);
+                            background: #ffffff;
+                            border-radius: 20px;
+                            overflow: hidden;
+                            display: flex;
+                            flex-direction: column;
+                            box-shadow: 0 24px 60px rgba(15, 23, 42, 0.34);
+                            border: 1px solid #e2e8f0;
+                            transform-origin: bottom right;
+                            transform: translateY(28px) scale(0.92);
+                            opacity: 0;
+                            transition: transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.22s ease;
+                        }
+                        .cbl-inbox-panel-backdrop.open .cbl-inbox-panel-card {
+                            transform: translateY(0) scale(1);
+                            opacity: 1;
+                        }
+                        @media (max-width: 767px) {
+                            .cbl-inbox-panel-backdrop { padding: 10px 10px 76px 10px; }
+                            .cbl-inbox-panel-card { max-width: 100%; height: min(78vh, 600px); }
+                        }
+                    `;
+                    document.head.appendChild(st);
+                }
+
+                function injectPortalMemberActionBarCBL(namaPencarian) {
+                    if (!window.isCustomerPortal) return;
+                    ensureInboxFabStylesCBL();
+                    let subHdr = document.querySelector('#page-analytics .sub-header');
+                    if (subHdr && subHdr.parentElement) {
+                        let bar = document.getElementById('portal-member-action-bar');
+                        if (!bar) {
+                            bar = document.createElement('div');
+                            bar.id = 'portal-member-action-bar';
+                            bar.style.cssText = 'display:flex; gap:8px; flex-wrap:wrap; margin:10px 0 14px 0;';
+                            subHdr.parentElement.insertBefore(bar, subHdr.nextSibling);
+                        }
+                        let safeNama = String(namaPencarian || '').replace(/'/g, "\\'");
+                        bar.innerHTML = `
+                            <button type="button" id="btn-portal-notif-peternak" onclick="if(typeof aktifkanNotifikasiPeternakCBL==='function') aktifkanNotifikasiPeternakCBL('${safeNama}')"
+                                style="flex:1; min-width:145px; padding:9px 12px; border-radius:10px; border:1.5px solid #fcd34d; background:#fffbeb; color:#92400e; font-size:11.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:5px;">
+                                <span class="material-symbols-outlined" style="font-size:16px;">notifications_active</span> Aktifkan Notif OTW &amp; Bayar
+                            </button>
+                        `;
+                        updatePortalNotifBtnUI();
+                    }
+
+                    // Tombol Ngambang Kritik & Saran di pojok kanan bawah Portal Member
+                    if (!document.getElementById('cbl-fab-portal-saran')) {
+                        let fabP = document.createElement('button');
+                        fabP.type = 'button';
+                        fabP.id = 'cbl-fab-portal-saran';
+                        fabP.className = 'cbl-fab-floating';
+                        fabP.style.bottom = '22px';
+                        fabP.onclick = bukaModalKritikSaranPortalCBL;
+                        fabP.innerHTML = `<span class="material-symbols-outlined" style="font-size:19px;">rate_review</span><span>Kritik &amp; Saran</span>`;
+                        document.body.appendChild(fabP);
+                    }
+
+                    // Kartu ajakan halus ulasan Google Maps (bukan pop-up, hilang permanen jika diklik Sudah Ulas / Tutup)
+                    const CBL_GMAPS_REVIEW_URL = 'https://g.page/r/Ce-sUtE2CFIBEBM/review';
+                    const CBL_GMAPS_PLACE_URL = 'https://maps.app.goo.gl/p4qgtmgxyWqvhSgr9';
+                    if (localStorage.getItem('cbl_gmaps_reviewed_done') !== '1' && !document.getElementById('portal-gmaps-review-card')) {
+                        let ringkasanEl = document.getElementById('view-ringkasan-relasi');
+                        if (ringkasanEl) {
+                            let cardG = document.createElement('div');
+                            cardG.id = 'portal-gmaps-review-card';
+                            cardG.style.cssText = 'margin:16px 0 80px 0; background:linear-gradient(135deg, #fffbeb, #fef3c7); border:1.5px solid #fcd34d; border-radius:14px; padding:13px 14px; box-shadow:0 4px 12px rgba(245,158,11,0.12);';
+                            cardG.innerHTML = `
+                                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                                    <div style="font-size:12.5px; font-weight:800; color:#78350f; display:flex; align-items:center; gap:5px;">
+                                        <span style="font-size:16px;">⭐</span> Puas dengan Pakan &amp; Layanan PT CBL?
+                                    </div>
+                                    <button type="button" onclick="tutupKartuUlasanGmapsPortalCBL()" title="Tutup"
+                                        style="background:rgba(120,53,15,0.08); border:none; color:#78350f; width:24px; height:24px; border-radius:7px; cursor:pointer; font-size:11px; font-weight:800;">✕</button>
+                                </div>
+                                <div style="font-size:11px; color:#92400e; margin-top:4px; line-height:1.45;">
+                                    Dukungan ulasan singkat Anda di Google Maps sangat membantu kami melayani peternak lebih baik lagi.
+                                </div>
+                                <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:10px;">
+                                    <a href="${CBL_GMAPS_REVIEW_URL}" target="_blank" onclick="tutupKartuUlasanGmapsPortalCBL()"
+                                        style="flex:2; min-width:165px; text-align:center; background:#15803d; color:#ffffff; text-decoration:none; padding:8px 12px; border-radius:9px; font-size:11.5px; font-weight:800;">⭐ Tulis Ulasan di Google Maps</a>
+                                    <a href="${CBL_GMAPS_PLACE_URL}" target="_blank"
+                                        style="background:#ffffff; color:#78350f; border:1px solid #f59e0b; text-decoration:none; padding:8px 10px; border-radius:9px; font-size:11px; font-weight:800;">Lokasi</a>
+                                    <button type="button" onclick="tutupKartuUlasanGmapsPortalCBL()"
+                                        style="background:transparent; color:#92400e; border:1px solid rgba(146,64,14,0.28); padding:8px 10px; border-radius:9px; font-size:10.5px; font-weight:700; cursor:pointer;">Sudah Ulas</button>
+                                </div>
+                            `;
+                            ringkasanEl.appendChild(cardG);
+                        }
+                    }
+                }
+
+                function tutupKartuUlasanGmapsPortalCBL() {
+                    try { localStorage.setItem('cbl_gmaps_reviewed_done', '1'); } catch (e) {}
+                    document.getElementById('portal-gmaps-review-card')?.remove();
+                }
+                window.tutupKartuUlasanGmapsPortalCBL = tutupKartuUlasanGmapsPortalCBL;
+
+                async function updatePortalNotifBtnUI() {
+                    let btn = document.getElementById('btn-portal-notif-peternak');
+                    if (!btn) return;
+                    let perm = ('Notification' in window) ? Notification.permission : 'unsupported';
+                    let isSub = false;
+                    if (perm === 'granted' && 'serviceWorker' in navigator) {
+                        try {
+                            let reg = await navigator.serviceWorker.ready;
+                            let sub = await reg.pushManager.getSubscription();
+                            isSub = !!sub;
+                        } catch (e) {}
+                    }
+                    if (perm === 'granted' && isSub) {
+                        btn.style.background = '#dcfce7';
+                        btn.style.borderColor = '#86efac';
+                        btn.style.color = '#15803d';
+                        btn.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px;">notifications_active</span> Notifikasi Aktif ✓`;
+                    } else if (perm === 'denied') {
+                        btn.style.background = '#fef2f2';
+                        btn.style.borderColor = '#fecaca';
+                        btn.style.color = '#b91c1c';
+                        btn.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px;">notifications_off</span> Notif Diblokir`;
+                    }
+                }
+                window.updatePortalNotifBtnUI = updatePortalNotifBtnUI;
+
+                function bukaModalKritikSaranPortalCBL() {
+                    ensureInboxFabStylesCBL();
+                    document.getElementById('modal-kritik-saran-portal')?.remove();
+                    window._portalFeedbackRating = 5;
+                    let wrap = document.createElement('div');
+                    wrap.id = 'modal-kritik-saran-portal';
+                    wrap.className = 'cbl-inbox-panel-backdrop';
+                    wrap.onclick = (e) => { if (e.target === wrap) tutupModalKritikSaranPortalCBL(); };
+                    wrap.innerHTML = `
+                        <div class="cbl-inbox-panel-card" style="height:auto; max-height:88vh; max-width:420px; padding:18px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                                <div style="font-size:15px; font-weight:900; color:#0f172a; display:flex; align-items:center; gap:6px;">
+                                    <span class="material-symbols-outlined" style="font-size:20px; color:#15803d;">rate_review</span>
+                                    Kritik &amp; Saran Pelanggan
+                                </div>
+                                <button type="button" onclick="tutupModalKritikSaranPortalCBL()"
+                                    style="background:#f1f5f9; border:none; width:28px; height:28px; border-radius:8px; cursor:pointer; font-weight:800; color:#475569;">✕</button>
+                            </div>
+                            <div style="font-size:11.5px; color:#475569; margin-bottom:12px; line-height:1.45;">
+                                Masukan Anda sangat berharga untuk meningkatkan kualitas pakan &amp; pelayanan PT Cita Benggala Lestari.
+                            </div>
+                            <div style="margin-bottom:10px;">
+                                <label style="font-size:11px; font-weight:800; color:#334155; display:block; margin-bottom:4px;">Kategori Masukan</label>
+                                <select id="fb-portal-kategori" style="width:100%; padding:8px 10px; border-radius:9px; border:1px solid #cbd5e1; font-size:12px; font-weight:700; background:#f8fafc;">
+                                    <option value="Kualitas Pakan">Kualitas Pakan</option>
+                                    <option value="Pengiriman / Armada">Pengiriman / Armada</option>
+                                    <option value="Pelayanan / Admin">Pelayanan / Admin</option>
+                                    <option value="Lainnya">Lainnya</option>
+                                </select>
+                            </div>
+                            <div style="margin-bottom:10px;">
+                                <label style="font-size:11px; font-weight:800; color:#334155; display:block; margin-bottom:4px;">Penilaian Layanan</label>
+                                <div id="fb-portal-stars" style="display:flex; gap:6px; font-size:26px; cursor:pointer; user-select:none;">
+                                    ${[1, 2, 3, 4, 5].map(n => `<span data-star="${n}" onclick="setRatingFeedbackPortalCBL(${n})" style="color:#f59e0b;">★</span>`).join('')}
+                                </div>
+                            </div>
+                            <div style="margin-bottom:10px;">
+                                <label style="font-size:11px; font-weight:800; color:#334155; display:block; margin-bottom:4px;">Pesan / Kritik / Saran</label>
+                                <textarea id="fb-portal-pesan" rows="4" placeholder="Tuliskan masukan, keluhan, atau saran Anda di sini..."
+                                    style="width:100%; padding:9px 11px; border-radius:10px; border:1.5px solid #cbd5e1; font-size:12px; box-sizing:border-box; resize:vertical;"></textarea>
+                            </div>
+                            <label style="display:flex; align-items:flex-start; gap:8px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:9px 10px; margin-bottom:14px; cursor:pointer;">
+                                <input type="checkbox" id="fb-portal-anonim" style="width:17px; height:17px; margin-top:1px; accent-color:#0f172a;">
+                                <div style="font-size:11.5px; color:#0f172a; font-weight:700; line-height:1.35;">
+                                    Sembunyikan nama saya (Kirim Anonim)
+                                    <div style="font-size:10px; color:#64748b; font-weight:600; margin-top:2px;">Jika dicentang, nama akun Anda tidak akan disimpan sehingga 100% rahasia.</div>
+                                </div>
+                            </label>
+                            <div style="display:flex; gap:8px;">
+                                <button type="button" onclick="tutupModalKritikSaranPortalCBL()"
+                                    style="flex:1; padding:10px; border-radius:9px; border:1px solid #cbd5e1; background:#f8fafc; color:#475569; font-size:12px; font-weight:800; cursor:pointer;">Batal</button>
+                                <button type="button" id="btn-kirim-fb-portal" onclick="simpanKritikSaranPeternakCBL()"
+                                    style="flex:2; padding:10px; border-radius:9px; border:none; background:#15803d; color:#ffffff; font-size:12px; font-weight:800; cursor:pointer;">Kirim Masukan</button>
+                            </div>
+                        </div>
+                    `;
+                    document.body.appendChild(wrap);
+                    requestAnimationFrame(() => wrap.classList.add('open'));
+                }
+                window.bukaModalKritikSaranPortalCBL = bukaModalKritikSaranPortalCBL;
+
+                function tutupModalKritikSaranPortalCBL() {
+                    let el = document.getElementById('modal-kritik-saran-portal');
+                    if (!el) return;
+                    el.classList.remove('open');
+                    setTimeout(() => el.remove(), 240);
+                }
+                window.tutupModalKritikSaranPortalCBL = tutupModalKritikSaranPortalCBL;
+
+                function setRatingFeedbackPortalCBL(n) {
+                    window._portalFeedbackRating = Number(n) || 5;
+                    document.querySelectorAll('#fb-portal-stars [data-star]').forEach(el => {
+                        let v = Number(el.getAttribute('data-star'));
+                        el.style.color = v <= window._portalFeedbackRating ? '#f59e0b' : '#cbd5e1';
+                    });
+                }
+                window.setRatingFeedbackPortalCBL = setRatingFeedbackPortalCBL;
+
+                async function simpanKritikSaranPeternakCBL() {
+                    let pesan = String(document.getElementById('fb-portal-pesan')?.value || '').trim();
+                    let subKat = document.getElementById('fb-portal-kategori')?.value || 'Lainnya';
+                    let isAnonim = !!document.getElementById('fb-portal-anonim')?.checked;
+                    let rating = Number(window._portalFeedbackRating) || 5;
+                    if (pesan.length < 4) return alert("Tuliskan pesan kritik atau saran terlebih dahulu.");
+
+                    let btn = document.getElementById('btn-kirim-fb-portal');
+                    if (btn) { btn.disabled = true; btn.innerText = 'Mengirim...'; }
+
+                    try {
+                        let namaPengirim = isAnonim ? 'Peternak Anonim' : (String(window.namaCustomerPortal || 'Peternak').split('-')[0].trim() || 'Peternak');
+                        let ok = await catatInboxLogCBL({
+                            kategori: 'SARAN',
+                            judul: `[${subKat}] ${namaPengirim}`,
+                            pesan: pesan,
+                            pengirim: namaPengirim,
+                            relasi: isAnonim ? '' : namaPengirim,
+                            is_anonim: isAnonim,
+                            rating: rating,
+                            meta: { sub_kategori: subKat }
+                        });
+                        if (!ok) throw new Error('Gagal mengirim masukan ke server.');
+
+                        if (typeof window.kirimPushNotifCBL === 'function') {
+                            window.kirimPushNotifCBL({
+                                targetRoles: ['admin'],
+                                title: `💬 Kritik & Saran Baru (${namaPengirim})`,
+                                body: `[${subKat} · ${'★'.repeat(rating)}] ${pesan.slice(0, 110)}`,
+                                tag: `feedback-${Date.now()}`,
+                                url: './'
+                            });
+                        }
+
+                        if (rating >= 4) {
+                            // Smart Happy-Path: Rating 4-5 bintang diarahkan halus ke Google Maps Review PT CBL
+                            let cardModal = document.querySelector('#modal-kritik-saran-portal .cbl-inbox-panel-card');
+                            if (cardModal) {
+                                cardModal.innerHTML = `
+                                    <div style="text-align:center; padding:8px 4px;">
+                                        <div style="font-size:36px; margin-bottom:6px;">🙏⭐</div>
+                                        <div style="font-size:15.5px; font-weight:900; color:#0f172a; margin-bottom:6px;">Hatur Nuhun atas Bintang ${rating}-nya!</div>
+                                        <div style="font-size:12px; color:#475569; line-height:1.55; margin-bottom:16px;">
+                                            Masukan Anda sudah kami terima${isAnonim ? ' secara <b>Anonim</b>' : ''}.<br>
+                                            Jika berkenan, bantu PT Cita Benggala Lestari berkembang dengan membagikan ulasan singkat di Google Maps ya!
+                                        </div>
+                                        <div style="display:flex; flex-direction:column; gap:8px;">
+                                            <a href="https://g.page/r/Ce-sUtE2CFIBEBM/review" target="_blank" onclick="tutupKartuUlasanGmapsPortalCBL(); tutupModalKritikSaranPortalCBL();"
+                                                style="width:100%; box-sizing:border-box; padding:11px 14px; border-radius:10px; background:#15803d; color:#ffffff; text-decoration:none; font-size:12.5px; font-weight:800; display:inline-flex; align-items:center; justify-content:center; gap:6px;">
+                                                ⭐ Tulis Ulasan di Google Maps
+                                            </a>
+                                            <button type="button" onclick="tutupModalKritikSaranPortalCBL()"
+                                                style="width:100%; padding:9px 14px; border-radius:10px; border:1px solid #cbd5e1; background:#f8fafc; color:#64748b; font-size:12px; font-weight:700; cursor:pointer;">
+                                                Nanti Saja
+                                            </button>
+                                        </div>
+                                    </div>
+                                `;
+                                return;
+                            }
+                        }
+
+                        tutupModalKritikSaranPortalCBL();
+                        alert(`✅ Terima kasih! Masukan Anda telah terkirim ${isAnonim ? 'secara Anonim (nama disembunyikan)' : `atas nama ${namaPengirim}`}. Kami akan segera menindaklanjutinya.`);
+                    } catch (err) {
+                        alert("Gagal mengirim: " + err.message);
+                        if (btn) { btn.disabled = false; btn.innerText = 'Kirim Masukan'; }
+                    }
+                }
+                window.simpanKritikSaranPeternakCBL = simpanKritikSaranPeternakCBL;
+
+                // ---- PUSAT PESAN & LOG TERINTEGRASI (FLOATING BUTTON POJOK KANAN BAWAH) ----
+                window._cblInboxState = {
+                    tab: 'ALL',
+                    search: '',
+                    limit: 30,
+                    rows: [],
+                    hasMore: false
+                };
+
+                function isInboxAdminPusatCBL() {
+                    if (typeof window.isCurrentUserAdminPusatCBL === 'function') return window.isCurrentUserAdminPusatCBL();
+                    let roleLow = String((typeof currentRole !== 'undefined' ? currentRole : '') || '').toLowerCase();
+                    return roleLow === 'admin';
+                }
+
+                function ensureFloatingInboxButtonCBL() {
+                    if (window.isCustomerPortal) return;
+                    let appScreen = document.getElementById('app-screen');
+                    if (!appScreen || appScreen.classList.contains('hidden')) return;
+                    let roleNow = String((typeof currentRole !== 'undefined' ? currentRole : '') || '').trim();
+                    if (!roleNow) return;
+
+                    ensureInboxFabStylesCBL();
+                    if (!document.getElementById('cbl-fab-inbox-btn')) {
+                        let btn = document.createElement('button');
+                        btn.type = 'button';
+                        btn.id = 'cbl-fab-inbox-btn';
+                        btn.className = 'cbl-fab-floating';
+                        btn.onclick = bukaPanelPesanLogCBL;
+                        btn.innerHTML = `
+                            <span class="material-symbols-outlined" style="font-size:19px;">forum</span>
+                            <span>Pesan &amp; Log</span>
+                            <span id="cbl-fab-inbox-badge" class="cbl-fab-badge hidden">0</span>
+                        `;
+                        document.body.appendChild(btn);
+                        refreshUnreadBadgeInboxCBL();
+                    }
+                }
+
+                async function refreshUnreadBadgeInboxCBL() {
+                    if (window.isCustomerPortal || !navigator.onLine) return;
+                    let bEl = document.getElementById('cbl-fab-inbox-badge');
+                    if (!bEl) return;
+                    let isAdm = isInboxAdminPusatCBL();
+                    let katFilter = isAdm ? '' : '&kategori=in.(ORDER,ARMADA,BAYAR_KRU)';
+                    let lastSeenKey = `cbl_inbox_seen_at_${String(typeof activeUser !== 'undefined' ? activeUser : 'u').toLowerCase()}`;
+                    let lastSeenIso = localStorage.getItem(lastSeenKey) || '';
+                    try {
+                        let url = `${SUPA_URL}/rest/v1/app_inbox_logs?select=id,created_at,dibaca${katFilter}&order=created_at.desc&limit=50`;
+                        let res = await fetch(url, {
+                            headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+                        });
+                        if (!res.ok) return;
+                        let rows = await res.json();
+                        let unreadCnt = (Array.isArray(rows) ? rows : []).filter(r => {
+                            if (isAdm) return !r.dibaca;
+                            return !lastSeenIso || String(r.created_at || '') > lastSeenIso;
+                        }).length;
+                        bEl.innerText = unreadCnt > 99 ? '99+' : String(unreadCnt);
+                        bEl.classList.toggle('hidden', unreadCnt === 0);
+                    } catch (e) {}
+                }
+                window.refreshUnreadBadgeInboxCBL = refreshUnreadBadgeInboxCBL;
+
+                setInterval(() => {
+                    if (window.isCustomerPortal) {
+                        document.getElementById('cbl-fab-inbox-btn')?.remove();
+                        return;
+                    }
+                    let appScr = document.getElementById('app-screen');
+                    if (appScr && !appScr.classList.contains('hidden')) {
+                        ensureFloatingInboxButtonCBL();
+                    } else {
+                        document.getElementById('cbl-fab-inbox-btn')?.remove();
+                    }
+                }, 2200);
+
+                async function bukaPanelPesanLogCBL() {
+                    ensureInboxFabStylesCBL();
+                    document.getElementById('cbl-inbox-drawer-wrap')?.remove();
+                    let isAdm = isInboxAdminPusatCBL();
+                    window._cblInboxState.limit = 30;
+                    if (!isAdm && (window._cblInboxState.tab === 'SARAN' || window._cblInboxState.tab === 'BAYAR')) {
+                        window._cblInboxState.tab = 'ALL';
+                    }
+
+                    let tabsDef = isAdm
+                        ? [
+                            { id: 'ALL', lbl: 'Semua' },
+                            { id: 'ORDER', lbl: 'Order' },
+                            { id: 'ARMADA', lbl: 'Armada' },
+                            { id: 'BAYAR', lbl: 'Bayar' },
+                            { id: 'SARAN', lbl: 'Saran' }
+                        ]
+                        : [
+                            { id: 'ALL', lbl: 'Semua' },
+                            { id: 'ORDER', lbl: 'Order' },
+                            { id: 'ARMADA', lbl: 'Armada' },
+                            { id: 'BAYAR_KRU', lbl: 'Pencairan' }
+                        ];
+
+                    let wrap = document.createElement('div');
+                    wrap.id = 'cbl-inbox-drawer-wrap';
+                    wrap.className = 'cbl-inbox-panel-backdrop';
+                    wrap.onclick = (e) => { if (e.target === wrap) tutupPanelPesanLogCBL(); };
+                    wrap.innerHTML = `
+                        <div class="cbl-inbox-panel-card">
+                            <div style="padding:14px 16px 12px 16px; background:linear-gradient(135deg, #0f172a, #1e293b); color:#ffffff;">
+                                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                                    <div>
+                                        <div style="font-size:14.5px; font-weight:800; display:flex; align-items:center; gap:6px;">
+                                            <span class="material-symbols-outlined" style="font-size:20px; color:#4ade80;">forum</span>
+                                            Pusat Pesan &amp; Log Operasional
+                                        </div>
+                                        <div style="font-size:10.5px; color:#94a3b8; margin-top:2px;">
+                                            ${isAdm ? 'Monitoring terpadu Order, Armada, Pembayaran Peternak &amp; Saran' : 'Pantauan Order semua cabang, Kinerja Armada &amp; Status Pencairan'}
+                                        </div>
+                                    </div>
+                                    <button type="button" onclick="tutupPanelPesanLogCBL()"
+                                        style="background:rgba(255,255,255,0.12); border:none; color:#ffffff; width:30px; height:30px; border-radius:9px; cursor:pointer; font-weight:800;">✕</button>
+                                </div>
+                                <div style="display:flex; gap:6px; margin-top:10px;">
+                                    <input type="text" id="cbl-inbox-search-inp" value="${String(window._cblInboxState.search || '').replace(/"/g, '&quot;')}"
+                                        placeholder="${isAdm ? 'Cari nama peternak (cek order/bayar), armada...' : 'Cari nama tujuan, pakan, armada...'}"
+                                        oninput="onSearchInboxLogCBL(this.value)"
+                                        style="flex:1; padding:7px 10px; border-radius:9px; border:1px solid rgba(255,255,255,0.18); background:rgba(255,255,255,0.10); color:#ffffff; font-size:11.5px; outline:none;">
+                                    <button type="button" onclick="muatDataInboxLogCBL(true)" title="Segarkan"
+                                        style="background:rgba(255,255,255,0.14); border:none; color:#ffffff; padding:0 10px; border-radius:9px; cursor:pointer; display:inline-flex; align-items:center;">
+                                        <span class="material-symbols-outlined" style="font-size:17px;">refresh</span>
+                                    </button>
+                                </div>
+                                <div id="cbl-inbox-tabs-bar" style="display:flex; gap:5px; margin-top:9px; overflow-x:auto; padding-bottom:2px;">
+                                    ${tabsDef.map(t => `
+                                        <button type="button" data-inbox-tab="${t.id}" onclick="setTabInboxLogCBL('${t.id}')"
+                                            style="padding:5px 10px; border-radius:99px; font-size:11px; font-weight:800; cursor:pointer; white-space:nowrap; border:none; background:${window._cblInboxState.tab === t.id ? '#22c55e' : 'rgba(255,255,255,0.12)'}; color:${window._cblInboxState.tab === t.id ? '#052e16' : '#e2e8f0'};">
+                                            ${t.lbl}
+                                        </button>
+                                    `).join('')}
+                                </div>
+                            </div>
+                            <div id="cbl-inbox-list-body" style="flex:1; overflow-y:auto; padding:12px; background:#f8fafc;">
+                                <div style="text-align:center; padding:28px; color:#64748b; font-size:12px;">Memuat pesan &amp; log...</div>
+                            </div>
+                            <div style="padding:9px 12px; background:#ffffff; border-top:1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+                                <button type="button" onclick="tandaiSemuaInboxDibacaCBL()"
+                                    style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; padding:6px 10px; border-radius:8px; font-size:10.5px; font-weight:800; cursor:pointer;">✓ Tandai Semua Dibaca</button>
+                                ${isAdm ? `
+                                    <div style="display:flex; gap:5px;">
+                                        <button type="button" onclick="exportInboxLogsCsvCBL()"
+                                            style="background:#f8fafc; color:#334155; border:1px solid #cbd5e1; padding:6px 9px; border-radius:8px; font-size:10.5px; font-weight:800; cursor:pointer;">Export CSV</button>
+                                        <button type="button" onclick="bersihkanLogLamaInboxCBL()"
+                                            style="background:#fef2f2; color:#dc2626; border:1px solid #fecaca; padding:6px 9px; border-radius:8px; font-size:10.5px; font-weight:800; cursor:pointer;">Bersihkan &gt;6 Bln</button>
+                                    </div>
+                                ` : `<span style="font-size:10px; color:#94a3b8; font-weight:600;">Log real-time CBL Connect</span>`}
+                            </div>
+                        </div>
+                    `;
+                    document.body.appendChild(wrap);
+                    requestAnimationFrame(() => wrap.classList.add('open'));
+                    await muatDataInboxLogCBL(true);
+                }
+                window.bukaPanelPesanLogCBL = bukaPanelPesanLogCBL;
+
+                function tutupPanelPesanLogCBL() {
+                    let el = document.getElementById('cbl-inbox-drawer-wrap');
+                    if (!el) return;
+                    el.classList.remove('open');
+                    setTimeout(() => el.remove(), 240);
+                }
+                window.tutupPanelPesanLogCBL = tutupPanelPesanLogCBL;
+
+                function setTabInboxLogCBL(tabId) {
+                    window._cblInboxState.tab = tabId || 'ALL';
+                    window._cblInboxState.limit = 30;
+                    document.querySelectorAll('[data-inbox-tab]').forEach(btn => {
+                        let act = btn.getAttribute('data-inbox-tab') === window._cblInboxState.tab;
+                        btn.style.background = act ? '#22c55e' : 'rgba(255,255,255,0.12)';
+                        btn.style.color = act ? '#052e16' : '#e2e8f0';
+                    });
+                    muatDataInboxLogCBL(true);
+                }
+                window.setTabInboxLogCBL = setTabInboxLogCBL;
+
+                let _inboxSearchTimer = null;
+                function onSearchInboxLogCBL(val) {
+                    window._cblInboxState.search = String(val || '').trim();
+                    clearTimeout(_inboxSearchTimer);
+                    _inboxSearchTimer = setTimeout(() => renderInboxListCardsCBL(), 150);
+                }
+                window.onSearchInboxLogCBL = onSearchInboxLogCBL;
+
+                async function muatDataInboxLogCBL(resetLimit = false) {
+                    let body = document.getElementById('cbl-inbox-list-body');
+                    if (!body) return;
+                    if (resetLimit) window._cblInboxState.limit = 30;
+                    let st = window._cblInboxState;
+                    let isAdm = isInboxAdminPusatCBL();
+
+                    let katQuery = '';
+                    if (st.tab === 'ORDER') katQuery = '&kategori=eq.ORDER';
+                    else if (st.tab === 'ARMADA') katQuery = '&kategori=eq.ARMADA';
+                    else if (st.tab === 'SARAN' && isAdm) katQuery = '&kategori=eq.SARAN';
+                    else if (st.tab === 'BAYAR' && isAdm) katQuery = '&kategori=in.(BAYAR_PAKAN,BAYAR_KRU)';
+                    else if (st.tab === 'BAYAR_KRU') katQuery = '&kategori=eq.BAYAR_KRU';
+                    else if (!isAdm) katQuery = '&kategori=in.(ORDER,ARMADA,BAYAR_KRU)';
+
+                    try {
+                        let fetchLimit = st.limit + 1;
+                        let url = `${SUPA_URL}/rest/v1/app_inbox_logs?select=*${katQuery}&order=created_at.desc&limit=${fetchLimit}`;
+                        let res = await fetch(url, {
+                            headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+                        });
+                        if (!res.ok) throw new Error('Gagal memuat tabel app_inbox_logs.');
+                        let rows = await res.json();
+                        rows = Array.isArray(rows) ? rows : [];
+                        st.hasMore = rows.length > st.limit;
+                        st.rows = st.hasMore ? rows.slice(0, st.limit) : rows;
+                        renderInboxListCardsCBL();
+                    } catch (err) {
+                        body.innerHTML = `<div style="text-align:center; padding:24px; color:#dc2626; font-size:12px;">Gagal memuat log: ${err.message}</div>`;
+                    }
+                }
+                window.muatDataInboxLogCBL = muatDataInboxLogCBL;
+
+                function renderInboxListCardsCBL() {
+                    let body = document.getElementById('cbl-inbox-list-body');
+                    if (!body) return;
+                    let st = window._cblInboxState;
+                    let isAdm = isInboxAdminPusatCBL();
+                    let q = String(st.search || '').toLowerCase();
+                    let list = (st.rows || []).filter(r => {
+                        if (!q) return true;
+                        let hay = `${r.judul || ''} ${r.pesan || ''} ${r.pengirim || ''} ${r.relasi || ''} ${r.kategori || ''}`.toLowerCase();
+                        return hay.includes(q);
+                    });
+
+                    if (list.length === 0) {
+                        body.innerHTML = `<div style="text-align:center; padding:34px 16px; color:#94a3b8; font-size:12px;">Belum ada pesan atau log yang cocok.</div>`;
+                        return;
+                    }
+
+                    const katStyle = {
+                        ORDER: { lbl: 'ORDER', bg: '#eff6ff', col: '#1d4ed8', icon: 'inventory_2' },
+                        ARMADA: { lbl: 'ARMADA', bg: '#fef3c7', col: '#b45309', icon: 'local_shipping' },
+                        BAYAR_PAKAN: { lbl: 'BAYAR PAKAN', bg: '#dcfce7', col: '#15803d', icon: 'payments' },
+                        BAYAR_KRU: { lbl: 'PENCAIRAN', bg: '#f3e8ff', col: '#7e22ce', icon: 'account_balance_wallet' },
+                        SARAN: { lbl: 'SARAN', bg: '#fce7f3', col: '#be185d', icon: 'rate_review' }
+                    };
+
+                    let html = list.map(r => {
+                        let ks = katStyle[r.kategori] || { lbl: r.kategori, bg: '#f1f5f9', col: '#334155', icon: 'notifications' };
+                        let dtObj = r.created_at ? new Date(r.created_at) : null;
+                        let waktuStr = dtObj && !isNaN(dtObj.getTime())
+                            ? dtObj.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }) + ' ' + dtObj.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+                            : '-';
+                        let starsHtml = (r.kategori === 'SARAN' && r.rating)
+                            ? `<span style="color:#f59e0b; font-size:12px; margin-left:6px;">${'★'.repeat(Math.min(5, r.rating))}</span>`
+                            : '';
+                        let anonBadge = r.is_anonim
+                            ? `<span style="background:#f1f5f9; color:#475569; font-size:9px; font-weight:800; padding:1px 5px; border-radius:99px; margin-left:4px;">ANONIM</span>`
+                            : '';
+                        let unreadBorder = (isAdm && !r.dibaca) ? '1.5px solid #86efac' : '1px solid #e2e8f0';
+                        let copyPayload = encodeURIComponent(`${r.judul}\n${r.pesan}`);
+                        let buktiHtml = (r.kategori === 'BAYAR_PAKAN' && r.meta && r.meta.bukti_url && typeof window.buildBuktiDanInvoiceLinksCBL === 'function')
+                            ? window.buildBuktiDanInvoiceLinksCBL(r.meta.bukti_url, r.meta.keterangan || r.pesan || '', 'pill')
+                            : '';
+
+                        return `
+                            <div style="background:#ffffff; border:${unreadBorder}; border-radius:12px; padding:10px 12px; margin-bottom:8px; box-shadow:0 1px 4px rgba(15,23,42,0.03);">
+                                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+                                    <span style="display:inline-flex; align-items:center; gap:4px; background:${ks.bg}; color:${ks.col}; font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:99px;">
+                                        <span class="material-symbols-outlined" style="font-size:12px;">${ks.icon}</span>${ks.lbl}
+                                    </span>
+                                    <span style="font-size:10px; color:#64748b; font-weight:600;">${waktuStr}</span>
+                                </div>
+                                <div style="font-size:12.5px; font-weight:800; color:#0f172a; margin-bottom:3px;">
+                                    ${String(r.judul || '').replace(/</g, '&lt;')}${anonBadge}${starsHtml}
+                                </div>
+                                <div style="font-size:11.5px; color:#334155; line-height:1.48; white-space:pre-wrap;">${String(r.pesan || '').replace(/</g, '&lt;')}</div>
+                                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-top:7px; padding-top:6px; border-top:1px dashed #f1f5f9;">
+                                    <div style="font-size:10px; color:#64748b; display:flex; align-items:center; flex-wrap:wrap; gap:4px;">
+                                        <span>Oleh: <b>${String(r.pengirim || 'Sistem').replace(/</g, '&lt;')}</b></span>
+                                        ${buktiHtml}
+                                    </div>
+                                    <div style="display:flex; gap:5px;">
+                                        ${r.kategori === 'ORDER' ? `<button type="button" onclick="navigator.clipboard?.writeText(decodeURIComponent('${copyPayload}')).then(()=>alert('Rincian order disalin!'))" style="background:#f8fafc; color:#334155; border:1px solid #cbd5e1; padding:3px 7px; border-radius:6px; font-size:10px; font-weight:800; cursor:pointer;">Salin</button>` : ''}
+                                        ${(isAdm && !r.dibaca) ? `<button type="button" onclick="tandaiSatuInboxDibacaCBL(${r.id})" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; padding:3px 7px; border-radius:6px; font-size:10px; font-weight:800; cursor:pointer;">✓ Dibaca</button>` : ''}
+                                        ${isAdm ? `<button type="button" onclick="hapusSatuInboxLogCBL(${r.id})" style="background:#ffffff; color:#dc2626; border:1px solid #fecaca; padding:3px 7px; border-radius:6px; font-size:10px; font-weight:700; cursor:pointer;">Hapus</button>` : ''}
+                                    </div>
+                                </div>
+                            </div>
+                        `;
+                    }).join('');
+
+                    if (st.hasMore) {
+                        html += `<button type="button" onclick="window._cblInboxState.limit += 30; muatDataInboxLogCBL(false);" style="width:100%; padding:9px; border-radius:10px; border:1px dashed #94a3b8; background:#ffffff; color:#334155; font-size:11.5px; font-weight:800; cursor:pointer; margin-top:4px;">Muat Lebih Banyak...</button>`;
+                    }
+                    body.innerHTML = html;
+                }
+
+                async function tandaiSatuInboxDibacaCBL(id) {
+                    try {
+                        await fetch(`${SUPA_URL}/rest/v1/app_inbox_logs?id=eq.${id}`, {
+                            method: 'PATCH',
+                            headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}`, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+                            body: JSON.stringify({ dibaca: true })
+                        });
+                        await muatDataInboxLogCBL(false);
+                        await refreshUnreadBadgeInboxCBL();
+                    } catch (e) {}
+                }
+                window.tandaiSatuInboxDibacaCBL = tandaiSatuInboxDibacaCBL;
+
+                async function tandaiSemuaInboxDibacaCBL() {
+                    let isAdm = isInboxAdminPusatCBL();
+                    let lastSeenKey = `cbl_inbox_seen_at_${String(typeof activeUser !== 'undefined' ? activeUser : 'u').toLowerCase()}`;
+                    localStorage.setItem(lastSeenKey, new Date().toISOString());
+                    if (isAdm) {
+                        try {
+                            await fetch(`${SUPA_URL}/rest/v1/app_inbox_logs?dibaca=eq.false`, {
+                                method: 'PATCH',
+                                headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}`, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+                                body: JSON.stringify({ dibaca: true })
+                            });
+                            await muatDataInboxLogCBL(false);
+                        } catch (e) {}
+                    }
+                    await refreshUnreadBadgeInboxCBL();
+                }
+                window.tandaiSemuaInboxDibacaCBL = tandaiSemuaInboxDibacaCBL;
+
+                async function hapusSatuInboxLogCBL(id) {
+                    if (!confirm('Hapus catatan log ini?')) return;
+                    try {
+                        await fetch(`${SUPA_URL}/rest/v1/app_inbox_logs?id=eq.${id}`, {
+                            method: 'DELETE',
+                            headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+                        });
+                        await muatDataInboxLogCBL(false);
+                        await refreshUnreadBadgeInboxCBL();
+                    } catch (e) {}
+                }
+                window.hapusSatuInboxLogCBL = hapusSatuInboxLogCBL;
+
+                function exportInboxLogsCsvCBL() {
+                    let rows = window._cblInboxState?.rows || [];
+                    if (rows.length === 0) return alert('Belum ada data log untuk diekspor.');
+                    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+                    let lines = ['Waktu,Kategori,Judul,Pesan,Pengirim,Relasi,Rating,Anonim'];
+                    rows.forEach(r => {
+                        lines.push([r.created_at, r.kategori, r.judul, r.pesan, r.pengirim, r.relasi, r.rating || '', r.is_anonim ? 'Ya' : 'Tidak'].map(esc).join(','));
+                    });
+                    let blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+                    let a = document.createElement('a');
+                    a.href = URL.createObjectURL(blob);
+                    a.download = `Arsip_Pesan_Log_CBL_${new Date().toISOString().slice(0, 10)}.csv`;
+                    a.click();
+                }
+                window.exportInboxLogsCsvCBL = exportInboxLogsCsvCBL;
+
+                async function bersihkanLogLamaInboxCBL() {
+                    let dCutoff = new Date(Date.now() - 180 * 86400000).toISOString();
+                    if (!confirm(`Hapus log operasional rutin (Order, Armada, Bayar) yang lebih tua dari 6 bulan (sebelum ${dCutoff.slice(0, 10)})?\n\n• Kritik & Saran Peternak TIDAK ikut dihapus.\n• Data transaksi asli di transaksi_pakan & cashflow tetap 100% aman.`)) return;
+                    try {
+                        let res = await fetch(`${SUPA_URL}/rest/v1/app_inbox_logs?kategori=neq.SARAN&created_at=lt.${encodeURIComponent(dCutoff)}`, {
+                            method: 'DELETE',
+                            headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+                        });
+                        if (!res.ok) throw new Error('Gagal membersihkan log lama.');
+                        alert('✅ Log operasional > 6 bulan berhasil dibersihkan.');
+                        await muatDataInboxLogCBL(true);
+                        await refreshUnreadBadgeInboxCBL();
+                    } catch (err) {
+                        alert('Gagal: ' + err.message);
+                    }
+                }
+                window.bersihkanLogLamaInboxCBL = bersihkanLogLamaInboxCBL;
 
                 // ==========================================
                 // FUNGSI PETA INTERAKTIF (LEAFLET)
@@ -2812,10 +3697,11 @@
                     let namaSistem = document.getElementById('reg_nama_sistem').value;
                     let namaLengkap = document.getElementById('reg_nama_lengkap').value.trim();
                     let wa = document.getElementById('reg_wa').value.trim();
-                    let lat = document.getElementById('reg_lat').value;
+                    let latRaw = String(document.getElementById('reg_lat')?.value || '').trim();
+                    let lngRaw = String(document.getElementById('reg_lng')?.value || '').trim();
 
-                    if (!namaLengkap || !wa || !lat) {
-                        alert("Mohon lengkapi Nama Lengkap, No WA, dan Kunci Lokasi Kandang (Geser pin Peta)!"); return;
+                    if (!namaLengkap || !wa) {
+                        alert("Mohon lengkapi Nama Lengkap dan No WhatsApp Aktif!"); return;
                     }
 
                     let btn = document.getElementById('btn_submit_reg');
@@ -2823,7 +3709,7 @@
                     btn.innerHTML = `<span class="material-symbols-outlined icon-spin">sync</span> Mengamankan Data...`;
                     btn.disabled = true;
 
-                    // 🚀 PAYLOAD UNTUK SUPABASE
+                    // 🚀 PAYLOAD UNTUK SUPABASE (Titik koordinat opsional: JANGAN kirim null agar tidak menimpa GPS sopir!)
                     let supaPayload = {
                         nama: namaSistem, // Kolom Kunci (Primary/Unique)
                         nama_lengkap: namaLengkap,
@@ -2833,10 +3719,14 @@
                         sapi_non_perah: parseInt(document.getElementById('reg_nonperah').value) || 0,
                         kapasitas_kandang: parseInt(document.getElementById('reg_kandang_cap').value) || 0,
                         kapasitas_gudang: parseFloat(document.getElementById('reg_gudang_cap').value) || 0,
-                        akses_jalan: document.getElementById('reg_akses').value,
-                        lat: parseFloat(lat) || null,
-                        lng: parseFloat(document.getElementById('reg_lng').value) || null
+                        akses_jalan: document.getElementById('reg_akses').value
                     };
+                    let parsedLat = parseFloat(latRaw);
+                    let parsedLng = parseFloat(lngRaw);
+                    if (Number.isFinite(parsedLat) && Number.isFinite(parsedLng) && parsedLat !== 0 && parsedLng !== 0) {
+                        supaPayload.lat = parsedLat;
+                        supaPayload.lng = parsedLng;
+                    }
 
                     // 🚀 TEMBAK KE SUPABASE DENGAN FITUR UPSERT (Update/Insert)
                     fetch(`${SUPA_URL}/rest/v1/master_relasi?on_conflict=nama`, {

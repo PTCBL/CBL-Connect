@@ -20,7 +20,13 @@ function isWebPushSupportedCBL() {
 }
 window.isWebPushSupportedCBL = isWebPushSupportedCBL;
 
-async function simpanPushSubscriptionKeSupabase(subscription) {
+function getKonsumenPushRoleTagCBL(namaRelasi) {
+    let clean = String(namaRelasi || '').split('-')[0].trim().toLowerCase().replace(/\s+/g, ' ');
+    return clean ? `konsumen:${clean}` : '';
+}
+window.getKonsumenPushRoleTagCBL = getKonsumenPushRoleTagCBL;
+
+async function simpanPushSubscriptionKeSupabase(subscription, overrideOpts = null) {
     if (!subscription || !navigator.onLine) return false;
     let jsonSub = subscription.toJSON ? subscription.toJSON() : null;
     if (!jsonSub || !jsonSub.endpoint || !jsonSub.keys?.p256dh || !jsonSub.keys?.auth) return false;
@@ -28,6 +34,17 @@ async function simpanPushSubscriptionKeSupabase(subscription) {
     let uid = window.activeUserId || null;
     let uname = (typeof activeUser !== 'undefined' && activeUser) ? activeUser : 'User';
     let urole = (typeof currentRole !== 'undefined' && currentRole) ? currentRole : 'kru';
+
+    if (overrideOpts && overrideOpts.role) {
+        uid = null;
+        uname = overrideOpts.nama || uname;
+        urole = overrideOpts.role;
+    } else if (window.isCustomerPortal && window.namaCustomerPortal) {
+        let namaClean = String(window.namaCustomerPortal).split('-')[0].trim();
+        uid = null;
+        uname = `${namaClean} (Peternak)`;
+        urole = getKonsumenPushRoleTagCBL(namaClean) || 'konsumen';
+    }
 
     let payload = {
         user_id: uid ? Number(uid) : null,
@@ -257,3 +274,56 @@ async function kirimPushNotifCBL(opts) {
     }
 }
 window.kirimPushNotifCBL = kirimPushNotifCBL;
+
+async function aktifkanNotifikasiPeternakCBL(namaPeternak) {
+    let namaClean = String(namaPeternak || window.namaCustomerPortal || '').split('-')[0].trim();
+    if (!namaClean) return;
+    if (!isWebPushSupportedCBL()) {
+        return alert("Browser ini belum mendukung notifikasi HP. Gunakan Chrome (Android) atau tambahkan Portal ini ke Layar Utama (iPhone iOS 16.4+).");
+    }
+    if (!window.isSecureContext && location.hostname !== 'localhost') {
+        return alert("Notifikasi hanya bisa diaktifkan melalui link HTTPS resmi.");
+    }
+    if (Notification.permission === 'denied') {
+        return alert("Izin notifikasi sedang diblokir di browser HP Anda. Buka pengaturan situs Chrome lalu izinkan Notifikasi.");
+    }
+    try {
+        let perm = await Notification.requestPermission();
+        if (perm !== 'granted') return alert("Izin notifikasi belum diaktifkan.");
+        let reg = await navigator.serviceWorker.ready;
+        let sub = await reg.pushManager.getSubscription();
+        if (!sub) {
+            sub = await reg.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: urlBase64ToUint8ArrayCBL(CBL_VAPID_PUBLIC_KEY)
+            });
+        }
+        let roleTag = getKonsumenPushRoleTagCBL(namaClean);
+        let ok = await simpanPushSubscriptionKeSupabase(sub, { nama: `${namaClean} (Peternak)`, role: roleTag });
+        if (typeof window.updatePortalNotifBtnUI === 'function') window.updatePortalNotifBtnUI();
+        if (ok) {
+            alert("✅ Notifikasi Portal Member aktif!\n\nAnda akan langsung mendapat info saat pakan sedang dikirim (OTW) dan saat pembayaran Anda sudah tercatat.");
+        } else {
+            alert("Izin aktif di HP, namun gagal mendaftarkan ke server. Coba lagi saat koneksi stabil.");
+        }
+    } catch (err) {
+        alert("Gagal mengaktifkan notifikasi: " + err.message);
+    }
+}
+window.aktifkanNotifikasiPeternakCBL = aktifkanNotifikasiPeternakCBL;
+
+async function kirimPushNotifKePeternakCBL(namaPeternak, opts = {}) {
+    let namaClean = String(namaPeternak || '').split('-')[0].trim();
+    if (!namaClean || !navigator.onLine) return;
+    let roleTag = getKonsumenPushRoleTagCBL(namaClean);
+    if (!roleTag) return;
+    let portalUrl = `./?token=${btoa(encodeURIComponent(namaClean))}`;
+    await kirimPushNotifCBL({
+        targetRoles: [roleTag],
+        title: opts.title || 'Info PT Cita Benggala Lestari',
+        body: opts.body || '',
+        tag: opts.tag || `konsumen-${Date.now()}`,
+        url: opts.url || portalUrl
+    });
+}
+window.kirimPushNotifKePeternakCBL = kirimPushNotifKePeternakCBL;

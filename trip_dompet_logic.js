@@ -826,7 +826,19 @@ async function simpanPengajuanPencairanKru() {
                 });
                 if (adaAktifBulanIni) {
                     alert("Pengajuan pencairan mandiri maksimal 1x dalam 1 bulan.\n\nPengajuan bulan ini sudah tercatat. Pengajuan berikutnya tersedia bulan depan atau melalui Admin.");
-                    if (!isDirect && typeof window.kirimPushNotifCBL === 'function') {
+                    if (typeof window.catatInboxLogCBL === 'function') {
+            let nfKLog = new Intl.NumberFormat('id-ID');
+            window.catatInboxLogCBL({
+                kategori: 'BAYAR_KRU',
+                judul: isDirect ? `Pencairan ${labelJenis}: ${target.nama}` : `Pengajuan Cair ${labelJenis}: ${target.nama}`,
+                pesan: `Rp ${nfKLog.format(nominal)} (${isDirect ? 'CAIR' : 'MENUNGGU ACC'})${catatan ? ` · ${catatan}` : ''}`,
+                pengirim: isDirect ? (activeUser || 'Admin') : target.nama,
+                relasi: target.nama,
+                meta: { nominal, status: isDirect ? 'CAIR' : 'MENUNGGU', jenis: labelJenis }
+            });
+        }
+
+        if (!isDirect && typeof window.kirimPushNotifCBL === 'function') {
             let nfKlaim = new Intl.NumberFormat('id-ID');
             window.kirimPushNotifCBL({
                 targetRoles: ['admin'],
@@ -946,6 +958,18 @@ async function simpanPengajuanPencairanKru() {
         if (!res.ok) {
             let errTxt = await res.text().catch(() => '');
             throw new Error(errTxt || 'Gagal menyimpan pencairan.');
+        }
+
+        if (typeof window.catatInboxLogCBL === 'function') {
+            let nfKLog = new Intl.NumberFormat('id-ID');
+            window.catatInboxLogCBL({
+                kategori: 'BAYAR_KRU',
+                judul: isDirect ? `Pencairan ${labelJenis}: ${target.nama}` : `Pengajuan Cair ${labelJenis}: ${target.nama}`,
+                pesan: `Rp ${nfKLog.format(nominal)} (${isDirect ? 'CAIR' : 'MENUNGGU ACC'})${catatan ? ` · ${catatan}` : ''}`,
+                pengirim: isDirect ? (activeUser || 'Admin') : target.nama,
+                relasi: target.nama,
+                meta: { nominal, status: isDirect ? 'CAIR' : 'MENUNGGU', jenis: labelJenis }
+            });
         }
 
         if (!isDirect && typeof window.kirimPushNotifCBL === 'function') {
