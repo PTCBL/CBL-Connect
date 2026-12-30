@@ -1339,6 +1339,19 @@ async function overrideSelesaiTripAdmin(tripId) {
             })
         });
         if (!res.ok) throw new Error("Gagal menyelesaikan trip.");
+        if (typeof window.catatInboxLogCBL === 'function') {
+            let nfOv = new Intl.NumberFormat('id-ID');
+            let mOv = parseManifestSafe(tr);
+            let relOv = [...new Set(mOv.map(m => m?.relasi).filter(Boolean))].join(', ') || tr.catatan || '-';
+            window.catatInboxLogCBL({
+                kategori: 'ARMADA',
+                judul: `Pengantaran Selesai (Override Admin): ${tr.armada || 'Armada'}`,
+                pesan: `Tujuan: ${relOv} (${nfOv.format(Math.round(parseFloat(tr.total_kg) || 0))} Kg) · Diselesaikan paksa oleh ${activeUser || 'Admin'}`,
+                pengirim: activeUser || 'Admin',
+                relasi: relOv,
+                meta: { status: 'SELESAI', mode: 'OVERRIDE', armada: tr.armada, total_kg: tr.total_kg || 0 }
+            });
+        }
         await renderRekapPayrollAdmin();
     } catch (err) {
         alert("Gagal override selesai: " + err.message);

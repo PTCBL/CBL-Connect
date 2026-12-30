@@ -2904,6 +2904,17 @@ async function mulaiAntarLangsungDenganKruDO(groupKey, isMandiri = false) {
         }
 
         if (isMandiri) {
+            if (typeof window.catatInboxLogCBL === 'function') {
+                let nfM = new Intl.NumberFormat('id-ID');
+                window.catatInboxLogCBL({
+                    kategori: 'ARMADA',
+                    judul: `Selesai (Ambil Sendiri / Mandiri): ${g.relasiText || 'Pengantaran'}`,
+                    pesan: `Total: ${nfM.format(g.totalKg || 0)} Kg · Jam ${formatJamWibSafe(nowIso)} WIB · Oleh ${penentu}`,
+                    pengirim: penentu || 'Kru',
+                    relasi: g.relasiText || '',
+                    meta: { status: 'SELESAI', mode: 'MANDIRI', total_kg: g.totalKg || 0 }
+                });
+            }
             if (typeof broadcastRealtimeUpdate === 'function') {
                 broadcastRealtimeUpdate({
                     tipe: 'TRIP_UPDATE',
@@ -4128,6 +4139,18 @@ async function eksekusiSelesaiDaruratTanpaGps() {
         tutupModalSelesaiDaruratGps();
 
         if (allFinished) {
+            if (typeof window.catatInboxLogCBL === 'function') {
+                let nfD = new Intl.NumberFormat('id-ID');
+                let jamDar = formatJamWibSafe(nowIso);
+                window.catatInboxLogCBL({
+                    kategori: 'ARMADA',
+                    judul: `Pengantaran Selesai (Tanpa GPS): ${g.armadaText || 'Armada'}`,
+                    pesan: `Tujuan: ${g.relasiText || '-'} (${nfD.format(g.totalKg || 0)} Kg) · Sampai ${jamDar} WIB · Alasan: ${alasan}`,
+                    pengirim: activeUser || 'Kru',
+                    relasi: g.relasiText || '',
+                    meta: { status: 'SELESAI', mode: 'DARURAT', armada: g.armadaText, total_kg: g.totalKg || 0, alasan }
+                });
+            }
             let nKru = Math.max(1, g.kruIds.length);
             let perOrang = Math.floor(g.poolRp / nKru);
             let mutPoinDar = g.isMutasi ? hitungEstimasiPoinMutasiCBL(g.totalKg, nKru, true) : null;
