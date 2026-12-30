@@ -416,7 +416,7 @@
                                         pesan: `Rp ${nfLog.format(nominal)} (${metode})${deskripsi ? ` · ${deskripsi}` : ''}`,
                                         pengirim: activeUser || 'Admin',
                                         relasi: relasi,
-                                        meta: { nominal, metode, kategori_biaya: perkiraan }
+                                        meta: { nominal, metode, kategori_biaya: perkiraan, bukti_url: buktiUrl }
                                     });
                                 }
                             }
@@ -3428,6 +3428,11 @@
                     return roleLow === 'admin';
                 }
 
+                function isInboxPetugasRoleCBL() {
+                    let roleLow = String((typeof currentRole !== 'undefined' ? currentRole : '') || '').toLowerCase();
+                    return roleLow.includes('petugas');
+                }
+
                 function ensureFloatingInboxButtonCBL() {
                     if (window.isCustomerPortal) return;
                     let appScreen = document.getElementById('app-screen');
@@ -3458,7 +3463,10 @@
                     let bEl = document.getElementById('cbl-fab-inbox-badge');
                     if (!bEl) return;
                     let isAdm = isInboxAdminPusatCBL();
-                    let katFilter = isAdm ? '&kategori=neq.DRAFT_INV' : '&kategori=in.(ORDER,ARMADA,BAYAR_KRU)';
+                    let canSeePemakaian = isAdm || isInboxPetugasRoleCBL();
+                    let katFilter = isAdm
+                        ? '&kategori=neq.DRAFT_INV'
+                        : (canSeePemakaian ? '&kategori=in.(ORDER,PEMAKAIAN,ARMADA,BAYAR_KRU)' : '&kategori=in.(ORDER,ARMADA,BAYAR_KRU)');
                     let lastSeenKey = `cbl_inbox_seen_at_${String(typeof activeUser !== 'undefined' ? activeUser : 'u').toLowerCase()}`;
                     let lastSeenIso = localStorage.getItem(lastSeenKey) || '';
                     try {
@@ -3495,8 +3503,12 @@
                     ensureInboxFabStylesCBL();
                     document.getElementById('cbl-inbox-drawer-wrap')?.remove();
                     let isAdm = isInboxAdminPusatCBL();
+                    let canSeePemakaian = isAdm || isInboxPetugasRoleCBL();
                     window._cblInboxState.limit = 30;
                     if (!isAdm && (window._cblInboxState.tab === 'SARAN' || window._cblInboxState.tab === 'BAYAR')) {
+                        window._cblInboxState.tab = 'ALL';
+                    }
+                    if (!canSeePemakaian && window._cblInboxState.tab === 'PEMAKAIAN') {
                         window._cblInboxState.tab = 'ALL';
                     }
 
@@ -3504,16 +3516,25 @@
                         ? [
                             { id: 'ALL', lbl: 'Semua' },
                             { id: 'ORDER', lbl: 'Order' },
+                            { id: 'PEMAKAIAN', lbl: 'Pemakaian' },
                             { id: 'ARMADA', lbl: 'Armada' },
                             { id: 'BAYAR', lbl: 'Bayar' },
                             { id: 'SARAN', lbl: 'Saran' }
                         ]
-                        : [
-                            { id: 'ALL', lbl: 'Semua' },
-                            { id: 'ORDER', lbl: 'Order' },
-                            { id: 'ARMADA', lbl: 'Armada' },
-                            { id: 'BAYAR_KRU', lbl: 'Pencairan' }
-                        ];
+                        : (canSeePemakaian
+                            ? [
+                                { id: 'ALL', lbl: 'Semua' },
+                                { id: 'ORDER', lbl: 'Order' },
+                                { id: 'PEMAKAIAN', lbl: 'Pemakaian' },
+                                { id: 'ARMADA', lbl: 'Armada' },
+                                { id: 'BAYAR_KRU', lbl: 'Pencairan' }
+                            ]
+                            : [
+                                { id: 'ALL', lbl: 'Semua' },
+                                { id: 'ORDER', lbl: 'Order' },
+                                { id: 'ARMADA', lbl: 'Armada' },
+                                { id: 'BAYAR_KRU', lbl: 'Pencairan' }
+                            ]);
 
                     let wrap = document.createElement('div');
                     wrap.id = 'cbl-inbox-drawer-wrap';
@@ -3552,6 +3573,22 @@
                                             ${t.lbl}
                                         </button>
                                     `).join('')}
+                                </div>
+                                <div id="cbl-inbox-armada-nopol-bar" style="display:${window._cblInboxState.tab === 'ARMADA' ? 'flex' : 'none'}; gap:5px; margin-top:7px; overflow-x:auto; padding-bottom:2px;">
+                                    ${[
+                                        { id: 'ALL', lbl: 'Semua Armada' },
+                                        { id: '8707', lbl: 'D 8707 UE' },
+                                        { id: '8142', lbl: 'D 8142 UK' },
+                                        { id: '8749', lbl: 'D 8749 UA' },
+                                        { id: 'LUAR', lbl: 'Sewa Luar' }
+                                    ].map(a => {
+                                        let curArm = window._cblInboxState.armadaFilter || 'ALL';
+                                        let act = curArm === a.id;
+                                        return `<button type="button" data-inbox-armada="${a.id}" onclick="setArmadaFilterInboxCBL('${a.id}')"
+                                            style="padding:3px 9px; border-radius:99px; font-size:10px; font-weight:700; cursor:pointer; white-space:nowrap; border:1px solid ${act ? '#38bdf8' : 'rgba(255,255,255,0.18)'}; background:${act ? '#0ea5e9' : 'rgba(255,255,255,0.08)'}; color:${act ? '#ffffff' : '#cbd5e1'};">
+                                            ${a.lbl}
+                                        </button>`;
+                                    }).join('')}
                                 </div>
                             </div>
                             <div id="cbl-inbox-list-body" style="flex:1; overflow-y:auto; padding:12px; background:#f8fafc;">
@@ -3596,9 +3633,23 @@
                         btn.style.background = act ? '#22c55e' : 'rgba(255,255,255,0.12)';
                         btn.style.color = act ? '#052e16' : '#e2e8f0';
                     });
+                    let armBar = document.getElementById('cbl-inbox-armada-nopol-bar');
+                    if (armBar) armBar.style.display = (window._cblInboxState.tab === 'ARMADA') ? 'flex' : 'none';
                     muatDataInboxLogCBL(true);
                 }
                 window.setTabInboxLogCBL = setTabInboxLogCBL;
+
+                function setArmadaFilterInboxCBL(nopolKey) {
+                    window._cblInboxState.armadaFilter = nopolKey || 'ALL';
+                    document.querySelectorAll('[data-inbox-armada]').forEach(btn => {
+                        let act = btn.getAttribute('data-inbox-armada') === window._cblInboxState.armadaFilter;
+                        btn.style.background = act ? '#0ea5e9' : 'rgba(255,255,255,0.08)';
+                        btn.style.borderColor = act ? '#38bdf8' : 'rgba(255,255,255,0.18)';
+                        btn.style.color = act ? '#ffffff' : '#cbd5e1';
+                    });
+                    renderInboxListCardsCBL();
+                }
+                window.setArmadaFilterInboxCBL = setArmadaFilterInboxCBL;
 
                 let _inboxSearchTimer = null;
                 function onSearchInboxLogCBL(val) {
@@ -3614,14 +3665,16 @@
                     if (resetLimit) window._cblInboxState.limit = 30;
                     let st = window._cblInboxState;
                     let isAdm = isInboxAdminPusatCBL();
+                    let canSeePemakaian = isAdm || isInboxPetugasRoleCBL();
 
                     let katQuery = '&kategori=neq.DRAFT_INV';
                     if (st.tab === 'ORDER') katQuery = '&kategori=eq.ORDER';
+                    else if (st.tab === 'PEMAKAIAN' && canSeePemakaian) katQuery = '&kategori=eq.PEMAKAIAN';
                     else if (st.tab === 'ARMADA') katQuery = '&kategori=eq.ARMADA';
                     else if (st.tab === 'SARAN' && isAdm) katQuery = '&kategori=eq.SARAN';
                     else if (st.tab === 'BAYAR' && isAdm) katQuery = '&kategori=in.(BAYAR_PAKAN,BAYAR_KRU)';
                     else if (st.tab === 'BAYAR_KRU') katQuery = '&kategori=eq.BAYAR_KRU';
-                    else if (!isAdm) katQuery = '&kategori=in.(ORDER,ARMADA,BAYAR_KRU)';
+                    else if (!isAdm) katQuery = canSeePemakaian ? '&kategori=in.(ORDER,PEMAKAIAN,ARMADA,BAYAR_KRU)' : '&kategori=in.(ORDER,ARMADA,BAYAR_KRU)';
 
                     try {
                         let fetchLimit = st.limit + 1;
@@ -3658,9 +3711,21 @@
                     let st = window._cblInboxState;
                     let isAdm = isInboxAdminPusatCBL();
                     let q = String(st.search || '').toLowerCase();
+                    let armFilter = (st.tab === 'ARMADA') ? (st.armadaFilter || 'ALL') : 'ALL';
                     let list = (st.rows || []).filter(r => {
-                        if (!q) return true;
                         let hay = `${r.judul || ''} ${r.pesan || ''} ${r.pengirim || ''} ${r.relasi || ''} ${r.kategori || ''}`.toLowerCase();
+                        if (armFilter !== 'ALL') {
+                            let armTarget = `${r.judul || ''} ${(r.meta && r.meta.armada) || ''} ${r.relasi || ''}`.toLowerCase();
+                            let isInternalFleet = armTarget.includes('8707') || armTarget.includes('8070') || armTarget.includes('8142') || armTarget.includes('8749') || armTarget.includes('carry') || armTarget.includes('grand max') || armTarget.includes('truk');
+                            if (armFilter === '8707' && !(armTarget.includes('8707') || armTarget.includes('8070') || armTarget.includes('carry'))) return false;
+                            if (armFilter === '8142' && !(armTarget.includes('8142') || armTarget.includes('grand max'))) return false;
+                            if (armFilter === '8749' && !(armTarget.includes('8749') || armTarget.includes('truk'))) return false;
+                            if (armFilter === 'LUAR') {
+                                if (isInternalFleet) return false;
+                                if (!(armTarget.includes('sewa') || armTarget.includes('luar') || armTarget.includes('doyok') || armTarget.includes('uje'))) return false;
+                            }
+                        }
+                        if (!q) return true;
                         return hay.includes(q);
                     });
 
@@ -3682,11 +3747,27 @@
                             ks = isMasuk
                                 ? { lbl: 'MASUK', dot: '#0ea5e9', bg: '#e0f2fe', col: '#0369a1' }
                                 : { lbl: 'ORDER', dot: '#3b82f6', bg: '#eff6ff', col: '#1d4ed8' };
+                        } else if (kat === 'PEMAKAIAN') {
+                            ks = { lbl: 'PAKAI', dot: '#0d9488', bg: '#ccfbf1', col: '#0f766e' };
                         } else if (kat === 'ARMADA') {
-                            let isSelesai = String(meta.status || '').toUpperCase() === 'SELESAI' || /selesai/i.test(judulRaw);
-                            ks = isSelesai
-                                ? { lbl: 'SELESAI', dot: '#10b981', bg: '#d1fae5', col: '#047857' }
-                                : { lbl: 'OTW', dot: '#f59e0b', bg: '#fef3c7', col: '#b45309' };
+                            let isBiayaArm = Boolean(meta.kategori_biaya) || /biaya armada/i.test(judulRaw);
+                            if (isBiayaArm) {
+                                let bText = `${meta.kategori_biaya || ''} ${judulRaw} ${r.pesan || ''}`.toLowerCase();
+                                if (bText.includes('bbm') || bText.includes('solar') || bText.includes('bensin')) {
+                                    ks = { lbl: 'BBM', dot: '#ea580c', bg: '#ffedd5', col: '#c2410c' };
+                                } else if (bText.includes('ban') || bText.includes('tambal') || bText.includes('angin')) {
+                                    ks = { lbl: 'BAN', dot: '#dc2626', bg: '#fee2e2', col: '#b91c1c' };
+                                } else if (bText.includes('servis') || bText.includes('service') || bText.includes('perbaikan') || bText.includes('oli') || bText.includes('sparepart') || bText.includes('perawatan')) {
+                                    ks = { lbl: 'SERVIS', dot: '#4f46e5', bg: '#e0e7ff', col: '#3730a3' };
+                                } else {
+                                    ks = { lbl: 'OPR', dot: '#0284c7', bg: '#e0f2fe', col: '#0369a1' };
+                                }
+                            } else {
+                                let isSelesai = String(meta.status || '').toUpperCase() === 'SELESAI' || /selesai/i.test(judulRaw);
+                                ks = isSelesai
+                                    ? { lbl: 'SELESAI', dot: '#10b981', bg: '#d1fae5', col: '#047857' }
+                                    : { lbl: 'OTW', dot: '#f59e0b', bg: '#fef3c7', col: '#b45309' };
+                            }
                         } else if (kat === 'BAYAR_PAKAN') {
                             ks = { lbl: 'BAYAR', dot: '#16a34a', bg: '#dcfce7', col: '#15803d' };
                         } else if (kat === 'BAYAR_KRU') {
@@ -3728,7 +3809,7 @@
                             : '';
 
                         let copyPayload = encodeURIComponent(`${r.judul}\n${r.pesan}`);
-                        let buktiHtml = (kat === 'BAYAR_PAKAN' && meta.bukti_url && typeof window.buildBuktiDanInvoiceLinksCBL === 'function')
+                        let buktiHtml = ((kat === 'BAYAR_PAKAN' || kat === 'ARMADA') && meta.bukti_url && meta.bukti_url !== '-' && typeof window.buildBuktiDanInvoiceLinksCBL === 'function')
                             ? window.buildBuktiDanInvoiceLinksCBL(meta.bukti_url, meta.keterangan || r.pesan || '', 'pill')
                             : '';
 

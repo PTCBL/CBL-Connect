@@ -2211,22 +2211,28 @@
                                 }
                             }
                             if (rincianArr.length > 0) {
-                                let stLabel = (pl.status === 'Masuk') ? 'Barang Masuk' : 'Order Keluar';
+                                let isKandangLog = (pl.lokasi === '/kandang' || pl.lokasi === '/spn_kandang' || String(cabangStr || '').toLowerCase().includes('kandang'));
+                                let stLabel = (pl.status === 'Masuk')
+                                    ? 'Barang Masuk'
+                                    : (isKandangLog ? 'Pemakaian Pakan' : 'Order Keluar');
                                 let relLbl = pl.relasi || (pl.status === 'Masuk' ? (pl.ongkir || 'Supplier') : 'Konsumen');
-                                let armInfo = targetArmada
-                                    ? ((typeof formatArmadaShortLabel === 'function') ? formatArmadaShortLabel(targetArmada) : targetArmada)
-                                    : (pl.nopol_masuk ? `Nopol ${pl.nopol_masuk}` : (pl.status === 'Keluar' ? 'Ambil Sendiri / Non-Armada' : 'Gudang'));
-                                let ongkirIL = (pl.status === 'Keluar') ? (parseFloat(String(pl.ongkir || '0').replace(/[^0-9]/g, '')) || 0) : 0;
-                                let line2 = pl.status === 'Keluar'
-                                    ? `Total: ${nfIL.format(Math.round(totKgIL))} Kg · Ongkir: Rp ${nfIL.format(ongkirIL)} · ${armInfo}`
-                                    : `Total: ${nfIL.format(Math.round(totKgIL))} Kg · ${armInfo}${pl.ongkir ? ` · Dari: ${pl.ongkir}` : ''}`;
+                                let armTargetIL = (tripInfo && tripInfo.targetArmada) ? tripInfo.targetArmada : (pl.armada || '');
+                                let armInfo = armTargetIL
+                                    ? ((typeof formatArmadaShortLabel === 'function') ? formatArmadaShortLabel(armTargetIL) : armTargetIL)
+                                    : (pl.nopol_masuk ? `Nopol ${pl.nopol_masuk}` : (isKandangLog ? 'Pemakaian Kandang' : (pl.status === 'Keluar' ? 'Ambil Sendiri / Non-Armada' : 'Gudang')));
+                                let ongkirIL = (pl.status === 'Keluar' && !isKandangLog) ? (parseFloat(String(pl.ongkir || '0').replace(/[^0-9]/g, '')) || 0) : 0;
+                                let line2 = isKandangLog
+                                    ? `Total: ${nfIL.format(Math.round(totKgIL))} Kg · ${cabangStr}`
+                                    : (pl.status === 'Keluar'
+                                        ? `Total: ${nfIL.format(Math.round(totKgIL))} Kg · Ongkir: Rp ${nfIL.format(ongkirIL)} · ${armInfo}`
+                                        : `Total: ${nfIL.format(Math.round(totKgIL))} Kg · ${armInfo}${pl.ongkir ? ` · Dari: ${pl.ongkir}` : ''}`);
                                 window.catatInboxLogCBL({
-                                    kategori: 'ORDER',
+                                    kategori: isKandangLog ? 'PEMAKAIAN' : 'ORDER',
                                     judul: `${stLabel} (${cabangStr}): ${relLbl}`,
                                     pesan: `${rincianArr.join(', ')}\n${line2}`,
                                     pengirim: pl.petugas || activeUser || 'Petugas',
                                     relasi: relLbl,
-                                    meta: { status: pl.status || 'Keluar', cabang: cabangStr, total_kg: Math.round(totKgIL), ongkir: ongkirIL, armada: armInfo }
+                                    meta: { status: pl.status || 'Keluar', cabang: cabangStr, total_kg: Math.round(totKgIL), ongkir: ongkirIL, armada: armInfo, is_pemakaian: isKandangLog }
                                 });
                             }
                             pl.inboxLogged = true;
