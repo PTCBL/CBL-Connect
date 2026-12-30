@@ -2061,11 +2061,30 @@
                     try {
                         let key = String(namaRelasi || '').split('-')[0].trim().toLowerCase();
                         if (!key || !draftObj) return;
+                        let savedObj = { ...draftObj, savedAt: new Date().toISOString() };
                         let all = JSON.parse(localStorage.getItem('cbl_invoice_drafts_v1') || '{}');
-                        all[key] = { ...draftObj, savedAt: new Date().toISOString() };
-                        // Simpan maksimal 40 draft terakhir agar localStorage tetap super ramping
+                        all[key] = savedObj;
                         let entries = Object.entries(all).sort((a, b) => String(b[1].savedAt || '').localeCompare(String(a[1].savedAt || ''))).slice(0, 40);
                         localStorage.setItem('cbl_invoice_drafts_v1', JSON.stringify(Object.fromEntries(entries)));
+
+                        // Sinkronkan draft ke Cloud (app_inbox_logs kategori='DRAFT_INV') agar cetak di Laptop langsung kebaca di HP!
+                        if (navigator.onLine && typeof SUPA_URL !== 'undefined' && typeof SUPA_ANON_KEY !== 'undefined') {
+                            let h = { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}`, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' };
+                            fetch(`${SUPA_URL}/rest/v1/app_inbox_logs?kategori=eq.DRAFT_INV&relasi=eq.${encodeURIComponent(key)}`, { method: 'DELETE', headers: h })
+                                .then(() => fetch(`${SUPA_URL}/rest/v1/app_inbox_logs`, {
+                                    method: 'POST',
+                                    headers: h,
+                                    body: JSON.stringify({
+                                        kategori: 'DRAFT_INV',
+                                        judul: String(savedObj.noInv || 'DRAFT'),
+                                        pesan: `Draft Invoice ${savedObj.noInv || ''}`,
+                                        pengirim: (typeof activeUser !== 'undefined' && activeUser) ? activeUser : 'Admin',
+                                        relasi: key,
+                                        meta: savedObj,
+                                        dibaca: true
+                                    })
+                                })).catch(() => {});
+                        }
                     } catch (e) {}
                 }
                 window.simpanDraftInvoiceLokalCBL = simpanDraftInvoiceLokalCBL;
@@ -2080,6 +2099,31 @@
                 }
                 window.ambilDraftInvoiceLokalCBL = ambilDraftInvoiceLokalCBL;
 
+                async function ambilDraftInvoiceCloudAtauLokalCBL(namaRelasi) {
+                    let key = String(namaRelasi || '').split('-')[0].trim().toLowerCase();
+                    if (!key) return null;
+                    let localDraft = ambilDraftInvoiceLokalCBL(key);
+                    if (navigator.onLine && typeof SUPA_URL !== 'undefined' && typeof SUPA_ANON_KEY !== 'undefined') {
+                        try {
+                            let res = await fetch(`${SUPA_URL}/rest/v1/app_inbox_logs?kategori=eq.DRAFT_INV&relasi=eq.${encodeURIComponent(key)}&select=id,meta,created_at&order=created_at.desc&limit=1`, {
+                                headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+                            });
+                            if (res.ok) {
+                                let rows = await res.json();
+                                if (Array.isArray(rows) && rows.length > 0 && rows[0]?.meta?.noInv) {
+                                    let cloudDraft = rows[0].meta;
+                                    // Gunakan yang paling baru antara cloud dan lokal
+                                    if (!localDraft || String(cloudDraft.savedAt || rows[0].created_at || '') >= String(localDraft.savedAt || '')) {
+                                        return cloudDraft;
+                                    }
+                                }
+                            }
+                        } catch (e) {}
+                    }
+                    return localDraft;
+                }
+                window.ambilDraftInvoiceCloudAtauLokalCBL = ambilDraftInvoiceCloudAtauLokalCBL;
+
                 function hapusDraftInvoiceLokalCBL(namaRelasi) {
                     try {
                         let key = String(namaRelasi || '').split('-')[0].trim().toLowerCase();
@@ -2087,6 +2131,12 @@
                         let all = JSON.parse(localStorage.getItem('cbl_invoice_drafts_v1') || '{}');
                         delete all[key];
                         localStorage.setItem('cbl_invoice_drafts_v1', JSON.stringify(all));
+                        if (navigator.onLine && typeof SUPA_URL !== 'undefined' && typeof SUPA_ANON_KEY !== 'undefined') {
+                            fetch(`${SUPA_URL}/rest/v1/app_inbox_logs?kategori=eq.DRAFT_INV&relasi=eq.${encodeURIComponent(key)}`, {
+                                method: 'DELETE',
+                                headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+                            }).catch(() => {});
+                        }
                     } catch (e) {}
                 }
                 window.hapusDraftInvoiceLokalCBL = hapusDraftInvoiceLokalCBL;
@@ -3719,14 +3769,49 @@
                         let pdfData = window._lastInvoicePdfData;
                         if (!pdfData) throw new Error("Data preview invoice belum siap.");
                         let liveKetSnap = String(document.getElementById('inv_pdf_ket')?.innerText || pdfData.ket || '-').trim() || '-';
-                        let snapWithKet = { ...pdfData, ket: liveKetSnap, fileNameInv: fileNameInv, grandTotalNum: tagihanAsli };
+                        let tglInvIso = document.getElementById('inv_input_tgl')?.value || new Date().toISOString().split('T')[0];
+
+                        // Cek apakah peternak punya tanggungan piutang di tanggal SEBELUM tanggal invoice (syarat ketat diskon!)
+                        let adaTanggunganTglSebelumnya = false;
+                        try {
+                            let ptgRec = dataPiutangLokal?.[namaKonsumenAktif];
+                            if (ptgRec && Array.isArray(ptgRec.detail_do)) {
+                                let tglSetDiInvoice = new Set((itemInvoiceTerpilih || []).map(it => String(it.tgl || '')));
+                                adaTanggunganTglSebelumnya = ptgRec.detail_do.some(d => {
+                                    let sisaDo = Number(d.sisa || d.total || 0);
+                                    if (sisaDo <= 100) return false;
+                                    let p = String(d.tgl || '').split('/');
+                                    let doIso = p.length === 3 ? `${p[2]}-${p[1]}-${p[0]}` : String(d.tgl || '');
+                                    return doIso && doIso < tglInvIso && !tglSetDiInvoice.has(String(d.tgl || ''));
+                                });
+                            }
+                        } catch (ePtgCek) {}
+
+                        let snapWithKet = {
+                            ...pdfData,
+                            ket: liveKetSnap,
+                            fileNameInv: fileNameInv,
+                            grandTotalNum: tagihanAsli,
+                            diskonNum: diskonInv,
+                            tglIso: tglInvIso,
+                            adaPiutangLama: adaTanggunganTglSebelumnya
+                        };
 
                         const pdfBlob = await buildInvoiceVectorA5PdfBlobCBL(snapWithKet);
                         const filePdf = new File([pdfBlob], `${fileNameInv}.pdf`, { type: 'application/pdf' });
 
-                        // 1. Jika ada Cash-In / Diskon langsung -> simpan ke 1 Folder Paket Pembayaran + Cashflow + Notif Peternak
-                        //    Jika hanya cetak tagihan biasa (belum bayar) -> JANGAN nyampah Storage, cukup simpan draft lokal ringan (auto-timpa jika revisi)!
-                        if ((isCashIn && nominalCashIn > 0) || (isDiskonChecked && diskonInv > 0)) {
+                        // 1. HANYA catat ke Cashflow saat cetak invoice JIKA benar-benar Bayar Tunai Langsung (nominalCashIn > 0)!
+                        //    Diskon TIDAK BOLEH masuk cashflow sebelum uang pembayaran benar-benar diterima (anti-selisih tempo 15 hari).
+                        if (isCashIn && nominalCashIn > 0) {
+                            let diskonSahCashIn = diskonInv;
+                            if (diskonInv > 0 && (nominalCashIn < tagihanAsli || adaTanggunganTglSebelumnya)) {
+                                let alasanTolak = adaTanggunganTglSebelumnya
+                                    ? 'Peternak masih memiliki tanggungan piutang di tanggal sebelumnya'
+                                    : `Nominal bayar tunai (Rp ${nf.format(nominalCashIn)}) kurang dari total tagihan (Rp ${nf.format(tagihanAsli)})`;
+                                if (!confirm(`⚠️ Aturan Diskon Hari Sama:\n${alasanTolak}.\n\nKlik OK untuk tetap mencatat diskon Rp ${nf.format(diskonInv)}, atau Batal untuk mencatat tanpa diskon (Rp 0).`)) {
+                                    diskonSahCashIn = 0;
+                                }
+                            }
                             statusLabel.innerText = "Menyimpan paket Invoice & Cashflow...";
                             let tglNowIso = new Date().toISOString().split('T')[0];
                             let ymNow = tglNowIso.slice(0, 7);
@@ -3745,12 +3830,9 @@
                                 linkPdfSupa = `${SUPA_URL}/storage/v1/object/public/berkas_cbl/${pdfPath}`;
                             }
 
-                            let ketText = `Pembayaran tunai via Cetak Invoice [INV:${safeNoFile}]`;
-                            if (isCashIn && nominalCashIn > 0 && isDiskonChecked && diskonInv > 0) {
-                                ketText = `Pembayaran Tunai + Diskon via Cetak Invoice [INV:${safeNoFile}]`;
-                            } else if (isDiskonChecked && diskonInv > 0 && (!isCashIn || nominalCashIn === 0)) {
-                                ketText = `Pemberian Diskon Otomatis via Cetak Invoice [INV:${safeNoFile}]`;
-                            }
+                            let ketText = (diskonSahCashIn > 0)
+                                ? `Pembayaran Tunai + Diskon via Cetak Invoice [INV:${safeNoFile}]`
+                                : `Pembayaran tunai via Cetak Invoice [INV:${safeNoFile}]`;
 
                             let cfPayload = {
                                 tanggal: tglNowIso,
@@ -3759,13 +3841,13 @@
                                 kategori: "Bayar Pakan",
                                 relasi: namaP,
                                 nominal: nominalCashIn,
-                                diskon: diskonInv,
+                                diskon: diskonSahCashIn,
                                 keterangan: ketText,
                                 bukti_url: linkPdfSupa,
                                 petugas: activeUser || 'Admin'
                             };
                             if (typeof hapusDraftInvoiceLokalCBL === 'function') hapusDraftInvoiceLokalCBL(namaP);
-                            if (isCashIn && nominalCashIn > 0 && typeof window.kirimPushNotifKePeternakCBL === 'function') {
+                            if (typeof window.kirimPushNotifKePeternakCBL === 'function') {
                                 window.kirimPushNotifKePeternakCBL(namaP, {
                                     title: '✅ Pembayaran Diterima — PT CBL',
                                     body: `Terima kasih! Pembayaran tunai Rp ${nf.format(nominalCashIn)} telah kami terima & tercatat di Kartu Piutang Anda.`,
@@ -3776,10 +3858,10 @@
                                 window.catatInboxLogCBL({
                                     kategori: 'BAYAR_PAKAN',
                                     judul: `Pembayaran Tunai (Invoice): ${namaP}`,
-                                    pesan: `Cash Rp ${nf.format(nominalCashIn)}${diskonInv > 0 ? ` (Diskon Rp ${nf.format(diskonInv)})` : ''} · ${ketText}`,
+                                    pesan: `Cash Rp ${nf.format(nominalCashIn)}${diskonSahCashIn > 0 ? ` (Diskon Rp ${nf.format(diskonSahCashIn)})` : ''} · ${ketText}`,
                                     pengirim: activeUser || 'Admin',
                                     relasi: namaP,
-                                    meta: { nominal: nominalCashIn, diskon: diskonInv, metode: 'Cash', bukti_url: linkPdfSupa, keterangan: ketText }
+                                    meta: { nominal: nominalCashIn, diskon: diskonSahCashIn, metode: 'Cash', bukti_url: linkPdfSupa, keterangan: ketText }
                                 });
                             }
                             let resCFInv = await fetch(`${SUPA_URL}/rest/v1/cashflow`, {

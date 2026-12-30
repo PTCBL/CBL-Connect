@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pakan-cbl-v209';
+const CACHE_NAME = 'pakan-cbl-v211';
 const urlsToCache = [
   './',
   './index.html',

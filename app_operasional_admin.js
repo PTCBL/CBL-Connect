@@ -895,6 +895,16 @@
                         suntikCacheOptimistic(payloadData);
                     }
 
+                    // Perbarui badge & daftar Pusat Pesan & Log secara real-time saat ada laporan masuk
+                    if (typeof window.refreshUnreadBadgeInboxCBL === 'function') {
+                        setTimeout(() => {
+                            window.refreshUnreadBadgeInboxCBL();
+                            if (document.getElementById('cbl-inbox-drawer-wrap') && typeof window.muatDataInboxLogCBL === 'function') {
+                                window.muatDataInboxLogCBL(false);
+                            }
+                        }, 700);
+                    }
+
                     // Perbarui cache harian RAM agar proteksi double-input lintas perangkat langsung sinkron
                     if (payloadData.items && payloadData.tanggal && window.cblDailyTrxCache) {
                         let tglRt = payloadData.tanggal;

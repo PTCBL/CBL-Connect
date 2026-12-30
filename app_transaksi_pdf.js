@@ -88,8 +88,62 @@
                 }
                 window.bukaModalCropCF = bukaModalCropCF;
 
-                // Helper: cek draft invoice terakhir milik peternak saat input Cashflow -> Uang Masuk -> Bayar Pakan
-                function cekDraftInvoiceUntukCashflowCBL() {
+                // Helper: evaluasi 3 syarat ketat diskon hari sama saat input Cashflow -> Uang Masuk -> Bayar Pakan
+                function evaluasiSyaratDiskonDraftCfCBL() {
+                    let draft = window._activeCfDraftInvoice;
+                    let chk = document.getElementById('chk-cf-lampirkan-invoice');
+                    let badgeEl = document.getElementById('cf-draft-diskon-status');
+                    let inpDiskon = document.getElementById('cf_diskon');
+                    if (!draft || !badgeEl) return;
+
+                    let diskonDraft = Number(draft.diskonNum) || 0;
+                    if (diskonDraft <= 0) {
+                        badgeEl.innerHTML = '';
+                        return;
+                    }
+                    let nf = new Intl.NumberFormat('id-ID');
+                    if (chk && !chk.checked) {
+                        badgeEl.innerHTML = `<div style="margin-top:5px; font-size:10.5px; color:#64748b;">Lampiran invoice tidak dicentang — diskon otomatis tidak diterapkan.</div>`;
+                        if (inpDiskon && inpDiskon.dataset.autoFromDraft === '1') { inpDiskon.value = ''; inpDiskon.dataset.autoFromDraft = ''; }
+                        return;
+                    }
+
+                    let tglBayar = document.getElementById('cf_tanggal')?.value || new Date().toISOString().split('T')[0];
+                    let nomBayar = parseInt(String(document.getElementById('cf_nominal')?.value || '').replace(/[^0-9]/g, ''), 10) || 0;
+                    let targetLunas = Number(draft.grandTotalNum) || 0;
+                    let tglInvIso = String(draft.tglIso || '');
+
+                    let alasanGagal = [];
+                    if (tglInvIso && tglBayar !== tglInvIso) {
+                        alasanGagal.push(`Bayar beda hari (Invoice ${tglInvIso.split('-').reverse().join('/')} vs Bayar ${tglBayar.split('-').reverse().join('/')})`);
+                    }
+                    if (draft.adaPiutangLama) {
+                        alasanGagal.push('Masih ada tanggungan piutang di tanggal sebelumnya');
+                    }
+                    if (nomBayar <= 0) {
+                        alasanGagal.push('Isi nominal bayar dulu untuk cek syarat lunas');
+                    } else if (targetLunas > 0 && nomBayar < targetLunas) {
+                        alasanGagal.push(`Nominal bayar (Rp ${nf.format(nomBayar)}) belum lunas dari tagihan Rp ${nf.format(targetLunas)}`);
+                    }
+
+                    if (alasanGagal.length === 0) {
+                        badgeEl.innerHTML = `<div style="margin-top:5px; padding:5px 8px; border-radius:7px; background:#dcfce7; border:1px solid #86efac; color:#15803d; font-size:10.5px; font-weight:800;">✓ Lunas Hari Sama &amp; Bebas Tunggakan — Diskon Rp ${nf.format(diskonDraft)} otomatis diterapkan!</div>`;
+                        if (inpDiskon) {
+                            inpDiskon.value = nf.format(diskonDraft);
+                            inpDiskon.dataset.autoFromDraft = '1';
+                        }
+                    } else {
+                        badgeEl.innerHTML = `<div style="margin-top:5px; padding:5px 8px; border-radius:7px; background:#fffbeb; border:1px solid #fcd34d; color:#92400e; font-size:10.5px; font-weight:700;">⚠️ Diskon Rp ${nf.format(diskonDraft)} tidak otomatis berlaku: ${alasanGagal.join('; ')}.</div>`;
+                        if (inpDiskon && inpDiskon.dataset.autoFromDraft === '1') {
+                            inpDiskon.value = '';
+                            inpDiskon.dataset.autoFromDraft = '';
+                        }
+                    }
+                }
+                window.evaluasiSyaratDiskonDraftCfCBL = evaluasiSyaratDiskonDraftCfCBL;
+
+                let _draftCfFetchSeq = 0;
+                async function cekDraftInvoiceUntukCashflowCBL() {
                     let btn = document.getElementById('btn-kirim-cf');
                     if (!btn || !btn.parentElement) return;
                     let box = document.getElementById('cf-draft-invoice-bundle-box');
@@ -103,13 +157,22 @@
                     let jenis = document.querySelector('input[name="cf_jenis"]:checked')?.value || '';
                     let kat = document.getElementById('cf_perkiraan')?.value || '';
                     let relasi = String(document.getElementById('cf_relasi')?.value || '').trim();
-                    if (jenis !== 'Masuk' || kat !== 'Bayar Pakan' || !relasi || typeof window.ambilDraftInvoiceLokalCBL !== 'function') {
+                    if (jenis !== 'Masuk' || kat !== 'Bayar Pakan' || relasi.length < 2) {
                         box.classList.add('hidden');
                         box.innerHTML = '';
                         window._activeCfDraftInvoice = null;
                         return;
                     }
-                    let draft = window.ambilDraftInvoiceLokalCBL(relasi);
+
+                    let mySeq = ++_draftCfFetchSeq;
+                    let draft = null;
+                    if (typeof window.ambilDraftInvoiceCloudAtauLokalCBL === 'function') {
+                        draft = await window.ambilDraftInvoiceCloudAtauLokalCBL(relasi);
+                    } else if (typeof window.ambilDraftInvoiceLokalCBL === 'function') {
+                        draft = window.ambilDraftInvoiceLokalCBL(relasi);
+                    }
+                    if (mySeq !== _draftCfFetchSeq) return; // Abaikan response lama jika user masih mengetik
+
                     if (!draft || !draft.noInv) {
                         box.classList.add('hidden');
                         box.innerHTML = '';
@@ -121,25 +184,37 @@
                     let tglDraft = draft.tglText || '-';
                     box.innerHTML = `
                         <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; margin:0;">
-                            <input type="checkbox" id="chk-cf-lampirkan-invoice" checked style="width:17px; height:17px; margin-top:2px; accent-color:#1d4ed8;">
-                            <div>
+                            <input type="checkbox" id="chk-cf-lampirkan-invoice" checked onchange="evaluasiSyaratDiskonDraftCfCBL()" style="width:17px; height:17px; margin-top:2px; accent-color:#1d4ed8;">
+                            <div style="flex:1;">
                                 <div style="font-weight:800; color:#1e3a8a;">Lampirkan Paket Invoice: ${draft.noInv}</div>
-                                <div style="font-size:10.5px; color:#475569; margin-top:2px;">Tagihan Rp ${draft.grandTotalStr || nf.format(draft.grandTotalNum || 0)} (${tglDraft}) • Otomatis disatukan 1 folder dengan Bukti Bayar.</div>
+                                <div style="font-size:10.5px; color:#475569; margin-top:2px;">Tagihan Rp ${draft.grandTotalStr || nf.format(draft.grandTotalNum || 0)} (${tglDraft}) • Disatukan 1 folder dengan Bukti Bayar (Sinkron HP &amp; Laptop).</div>
+                                <div id="cf-draft-diskon-status"></div>
                             </div>
                         </label>
                     `;
                     box.classList.remove('hidden');
+                    evaluasiSyaratDiskonDraftCfCBL();
                 }
                 window.cekDraftInvoiceUntukCashflowCBL = cekDraftInvoiceUntukCashflowCBL;
 
+                let _cfRelasiDebounce = null;
                 document.addEventListener('DOMContentLoaded', () => {
-                    ['cf_relasi', 'cf_perkiraan'].forEach(id => {
-                        let el = document.getElementById(id);
-                        if (el) {
-                            el.addEventListener('input', cekDraftInvoiceUntukCashflowCBL);
-                            el.addEventListener('change', cekDraftInvoiceUntukCashflowCBL);
-                        }
-                    });
+                    let elRel = document.getElementById('cf_relasi');
+                    if (elRel) {
+                        elRel.addEventListener('input', () => {
+                            clearTimeout(_cfRelasiDebounce);
+                            _cfRelasiDebounce = setTimeout(cekDraftInvoiceUntukCashflowCBL, 280);
+                        });
+                        elRel.addEventListener('change', cekDraftInvoiceUntukCashflowCBL);
+                    }
+                    let elKat = document.getElementById('cf_perkiraan');
+                    if (elKat) elKat.addEventListener('change', cekDraftInvoiceUntukCashflowCBL);
+                    let elNom = document.getElementById('cf_nominal');
+                    if (elNom) elNom.addEventListener('input', evaluasiSyaratDiskonDraftCfCBL);
+                    let elTgl = document.getElementById('cf_tanggal');
+                    if (elTgl) elTgl.addEventListener('change', evaluasiSyaratDiskonDraftCfCBL);
+                    let elDisk = document.getElementById('cf_diskon');
+                    if (elDisk) elDisk.addEventListener('input', () => { elDisk.dataset.autoFromDraft = ''; });
                     document.querySelectorAll('input[name="cf_jenis"]').forEach(r => r.addEventListener('change', cekDraftInvoiceUntukCashflowCBL));
                 });
 
@@ -3260,7 +3335,7 @@
                     let bEl = document.getElementById('cbl-fab-inbox-badge');
                     if (!bEl) return;
                     let isAdm = isInboxAdminPusatCBL();
-                    let katFilter = isAdm ? '' : '&kategori=in.(ORDER,ARMADA,BAYAR_KRU)';
+                    let katFilter = isAdm ? '&kategori=neq.DRAFT_INV' : '&kategori=in.(ORDER,ARMADA,BAYAR_KRU)';
                     let lastSeenKey = `cbl_inbox_seen_at_${String(typeof activeUser !== 'undefined' ? activeUser : 'u').toLowerCase()}`;
                     let lastSeenIso = localStorage.getItem(lastSeenKey) || '';
                     try {
@@ -3414,7 +3489,7 @@
                     let st = window._cblInboxState;
                     let isAdm = isInboxAdminPusatCBL();
 
-                    let katQuery = '';
+                    let katQuery = '&kategori=neq.DRAFT_INV';
                     if (st.tab === 'ORDER') katQuery = '&kategori=eq.ORDER';
                     else if (st.tab === 'ARMADA') katQuery = '&kategori=eq.ARMADA';
                     else if (st.tab === 'SARAN' && isAdm) katQuery = '&kategori=eq.SARAN';
