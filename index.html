@@ -1534,6 +1534,30 @@
 
                 <!-- SUB-VIEW 1: FORM CASHFLOW STANDARD -->
                 <div id="sub-view-cf-input" style="width: 100%; min-width: 0; max-width: 100%; grid-column: 1 / -1;">
+                    <!-- PINTAS SCAN BUKTI TRANSFER AI (ATAS FORM) -->
+                    <div id="cf_ai_quick_bar" style="background:linear-gradient(135deg,#f0fdf4 0%,#ecfdf5 100%); border:1.5px solid #86efac; border-radius:12px; padding:10px 12px; margin-bottom:12px;">
+                        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
+                            <div style="font-size:12px; font-weight:800; color:#166534; display:flex; align-items:center; gap:5px;">
+                                <span class="material-symbols-outlined" style="font-size:18px; color:#15803d;">auto_awesome</span>
+                                Scan Bukti Transfer (AI)
+                            </div>
+                            <span style="font-size:10px; color:#15803d; background:#dcfce7; padding:2px 7px; border-radius:99px; font-weight:700;">Auto-Isi + Cek Duplikat</span>
+                        </div>
+                        <div style="display:flex; gap:8px;">
+                            <button type="button" onclick="window._cfTriggerFromAiBar = true; document.getElementById('cf_bukti').click()"
+                                style="flex:1; background:#15803d; color:#fff; border:none; border-radius:9px; padding:9px 10px; font-size:11.5px; font-weight:700; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px; font-family:'Poppins',sans-serif;">
+                                <span class="material-symbols-outlined" style="font-size:16px;">photo_library</span>
+                                Pilih Foto Struk
+                            </button>
+                            <button type="button" onclick="window._cfTriggerFromAiBar = true; pasteImageFromClipboard('CF')"
+                                style="flex:1; background:#ffffff; color:#166534; border:1.5px solid #86efac; border-radius:9px; padding:9px 10px; font-size:11.5px; font-weight:700; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px; font-family:'Poppins',sans-serif;">
+                                <span class="material-symbols-outlined" style="font-size:16px;">content_paste</span>
+                                Paste dari WA
+                            </button>
+                        </div>
+                    </div>
+                    <!-- PANEL HASIL AI & 3 LAMPU VALIDASI KEAMANAN -->
+                    <div id="cf_ai_panel" class="hidden"></div>
                     <div class="form-group">
                         <label>Jenis Transaksi</label>
                         <div class="radio-group" onchange="updateKategoriCashflow()">
@@ -1640,6 +1664,25 @@
                     </div>
                     <div class="form-group"><label>Keterangan</label><textarea id="cf_deskripsi" rows="2"
                             placeholder="Tuliskan keterangan rinci..." spellcheck="false" autocomplete="off"></textarea>
+                    </div>
+
+                    <!-- DETAIL TRANSFER (BANK TUJUAN & NO. REFERENSI UNTUK JURNAL & ANTI-DUPLIKAT) -->
+                    <div id="cf_transfer_detail_row" class="form-row hidden"
+                        style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; padding:10px; margin-bottom:12px;">
+                        <div>
+                            <label style="font-size:11px; color:#334155;">Bank Tujuan (Jurnal)</label>
+                            <select id="cf_bank_tujuan" style="font-size:12px;">
+                                <option value="">- Otomatis / Pilih Bank -</option>
+                                <option value="BCA 1374444550">BCA 1374444550 (PT CBL)</option>
+                                <option value="BNI 1328167257">BNI 1328167257 (PT CBL)</option>
+                                <option value="Lainnya">Lainnya</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label style="font-size:11px; color:#334155;">No. Referensi Bank</label>
+                            <input type="text" id="cf_no_referensi" placeholder="Otomatis dari struk / manual"
+                                autocomplete="off" style="font-size:12px;">
+                        </div>
                     </div>
 
                     <div class="form-group"
@@ -6749,44 +6792,6 @@
                                     Excel (.xlsx)
                                 </button>
                                 <button onclick="exportLabaRugi('csv')"
-                                    style="display:flex; align-items:center; gap:8px; width:100%; padding:10px 14px; border:none; background:white; text-align:left; font-size:13px; font-weight:600; color:#1e293b; cursor:pointer; border-top:1px solid #f1f5f9;"
-                                    onmouseover="this.style.background='#f1f5f9'"
-                                    onmouseout="this.style.background='white'">
-                                    <span
-                                        style="background:#0284c7; color:white; border-radius:4px; padding:2px 6px; font-size:10px; font-weight:bold;">CSV</span>
-                                    File CSV (.csv)
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div id="lr-loader" class="loader hidden"
-                    style="text-align:center; padding:15px; color:#8AA624; font-size:12px; font-weight:bold;">
-                    <span class="material-symbols-outlined"
-                        style="animation: spin 1s linear infinite;">sync</span><br>Menghitung Laporan Laba Rugi...
-                </div>
-
-                <!-- Kontainer Kertas Laporan Laba Rugi -->
-                <div id="lr-report-container"
-                    style="background:white; border-radius:8px; border:1px solid #cbd5e1; padding:25px; box-shadow:0 2px 8px rgba(0,0,0,0.06); max-width:850px; margin:0 auto 20px;">
-                    <div style="text-align:center; padding:40px 20px; color:#64748b;">
-                        <span class="material-symbols-outlined"
-                            style="font-size:42px; color:#94a3b8; display:block; margin-bottom:8px;">trending_up</span>
-                        <b>Laporan Laba Rugi Komprehensif</b><br>Silakan pilih periode Bulan & Tahun di atas lalu klik
-                        Tampilkan.
-                    </div>
-                </div>
-            </div>
-
-            <!-- ================= SUB-HALAMAN: LAPORAN NERACA KEUANGAN ================= -->
-            <div id="view-jurnal-neraca" class="hidden">
-                <div class="jurnal-filter-card">
-                    <div class="jurnal-filter-inputs">
-                        <div style="display:flex; gap:10px;">
-                            <div style="flex:1;">
-                                <label class="jurnal-filter-label">Posisi Per Akhir Bulan</label>
-                                <select id="neraca-bulan" class="jurnal-filter-control">
                                     <option value="ALL">Semua Bulan (Tutup Buku Tahun)</option>
                                     <option value="01">Januari</option>
                                     <option value="02">Februari</option>
@@ -8329,6 +8334,7 @@
             <script src="pakan_analytic_logic.js"></script>
             <script src="lap_kapling_logic.js"></script>
             <script src="doc_scanner_logic.js?v=152"></script>
+            <script src="ai_bukti_logic.js?v=1"></script>
             <script src="dompet_rembes_logic.js?v=160"></script>
             <script src="piutang_chart_logic.js?v=123"></script>
             <script src="analytics_growth_logic.js?v=124"></script>

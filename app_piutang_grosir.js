@@ -2869,7 +2869,7 @@
                         }
                     });
 
-                    let teksWA = `Assalamualaikum Bpk/Ibu ${namaPeternak},\n\nMengingatkan untuk tagihan pakan yang sudah jatuh tempo dengan rincian sebagai berikut:\n\n${rincianTelat}\n*Total Tagihan Jatuh Tempo: Rp ${nf.format(nominalTelat)}*\nTotal Semua Piutang: Rp ${nf.format(totalPiutang)}\n\nMohon dicek dan dikonfirmasi kembali. Terima kasih.`;
+                    let teksWA = `Assalamualaikum Bpk/Ibu ${namaPeternak},\n\nMengingatkan untuk tagihan pakan yang sudah jatuh tempo dengan rincian sebagai berikut:\n\n${rincianTelat}\n*Total Tagihan Jatuh Tempo: Rp ${nf.format(nominalTelat)}*\nTotal Semua Piutang: Rp ${nf.format(totalPiutang)}\n\nJika Bapak/Ibu sudah melakukan transfer, mohon bantuannya mengirimkan foto bukti transfer ke WA ini agar Kartu Piutang langsung kami perbarui. Terima kasih.`;
 
                     if (hpFormated) {
                         let waUrl = `https://wa.me/${hpFormated}?text=${encodeURIComponent(teksWA)}`;
@@ -5024,7 +5024,7 @@
                     }
                 }
 
-                function tampilkanSaran(inputElement, listId, isGudang) { let val = inputElement.value; let listContainer = document.getElementById(listId); listContainer.innerHTML = ""; listContainer.classList.add('hidden'); if (!val) return; let matches = globalRelasi.filter(r => r.nama.toLowerCase().includes(val.toLowerCase())); if (matches.length > 0) { listContainer.classList.remove('hidden'); matches.forEach(match => { let div = document.createElement("div"); div.className = "autocomplete-item"; let regex = new RegExp(`(${escapeRegExp(val)})`, "gi"); div.innerHTML = match.nama.replace(regex, "<strong>$1</strong>"); if (match.alamat) div.innerHTML += `<span class="alamat-hint">${match.alamat}</span>`; div.addEventListener("click", function () { inputElement.value = match.nama; listContainer.innerHTML = ""; listContainer.classList.add('hidden'); if (isGudang && match.alamat && getLokasiAktif() !== '/kandang') { document.getElementById('ekor').value = match.alamat; } if (isGudang) { if (typeof cekPanelReturKonsumen === 'function') cekPanelReturKonsumen(); if (typeof updateLivePricingDisplay === 'function') updateLivePricingDisplay(); } }); listContainer.appendChild(div); }); } }
+                function tampilkanSaran(inputElement, listId, isGudang) { let val = inputElement.value; let listContainer = document.getElementById(listId); listContainer.innerHTML = ""; listContainer.classList.add('hidden'); if (!val) return; let matches = globalRelasi.filter(r => r.nama.toLowerCase().includes(val.toLowerCase())); if (matches.length > 0) { listContainer.classList.remove('hidden'); matches.forEach(match => { let div = document.createElement("div"); div.className = "autocomplete-item"; let regex = new RegExp(`(${escapeRegExp(val)})`, "gi"); div.innerHTML = match.nama.replace(regex, "<strong>$1</strong>"); if (match.alamat) div.innerHTML += `<span class="alamat-hint">${match.alamat}</span>`; div.addEventListener("click", function () { inputElement.value = match.nama; listContainer.innerHTML = ""; listContainer.classList.add('hidden'); inputElement.dispatchEvent(new Event('change', { bubbles: true })); if (isGudang && match.alamat && getLokasiAktif() !== '/kandang') { document.getElementById('ekor').value = match.alamat; } if (isGudang) { if (typeof cekPanelReturKonsumen === 'function') cekPanelReturKonsumen(); if (typeof updateLivePricingDisplay === 'function') updateLivePricingDisplay(); } }); listContainer.appendChild(div); }); } }
                 document.addEventListener("click", function (e) { if (e.target.id !== "relasi") document.getElementById("saran-relasi-gudang")?.classList.add("hidden"); if (e.target.id !== "cf_relasi") document.getElementById("saran-relasi-cf")?.classList.add("hidden"); if (e.target.id !== "analytics_relasi") document.getElementById("saran-relasi-analytics")?.classList.add("hidden"); if (e.target.id !== "jurnal-relasi") document.getElementById("saran-relasi-jurnal")?.classList.add("hidden"); if (e.target.id !== "kp-filter-konsumen") document.getElementById("saran-relasi-kp")?.classList.add("hidden"); if (e.target.id !== "filter-pakan") document.getElementById("saran-pakan-stok")?.classList.add("hidden"); });
 
                 function cekStatusSJ() {
@@ -5788,6 +5788,14 @@
                 window.pilihArmadaCF = pilihArmadaCF;
 
                 function ekstrakNominalDariStruk(imageSrc) {
+                    if (typeof window.scanBuktiTransferAI === 'function') {
+                        window.scanBuktiTransferAI(imageSrc);
+                        return;
+                    }
+                    ekstrakNominalDariStrukLegacy(imageSrc);
+                }
+
+                function ekstrakNominalDariStrukLegacy(imageSrc) {
                     let inputNominal = document.getElementById('cf_nominal');
                     let labelNominal = inputNominal.previousElementSibling;
                     let labelAsli = labelNominal.innerHTML;
@@ -5837,6 +5845,7 @@
                         setTimeout(() => { labelNominal.innerHTML = labelAsli; }, 3000);
                     });
                 }
+                window.ekstrakNominalDariStrukLegacy = ekstrakNominalDariStrukLegacy;
 
                 function formatRupiah(input) {
                     let val = input.value.replace(/[^0-9]/g, '');
@@ -5955,6 +5964,7 @@
 
                 function hapusBukti() {
                     window._scanCacheCF = null;
+                    if (typeof window.resetAiPanelCF === 'function') window.resetAiPanelCF();
                     document.getElementById('cf_preview_container').style.display = 'none';
                     document.getElementById('cf_bukti').value = "";
                     document.getElementById('paste-zone').innerHTML = `<span class="material-symbols-outlined" style="font-size:18px;">content_paste</span> <b>Paste Gambar dari WA</b>`;

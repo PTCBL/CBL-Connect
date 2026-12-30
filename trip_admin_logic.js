@@ -1657,6 +1657,13 @@ async function loadLogBBMAdmin() {
             p4,
             typeof fetchArmadaOilServiceHistoryCBL === 'function' ? fetchArmadaOilServiceHistoryCBL() : Promise.resolve([])
         ]);
+        // Simpan daftar ID trip 'Ambil Mandiri' agar transaksi_pakan yang terhubung ke trip tersebut tetap muncul di tab Ambil Mandiri / Belum Ditentukan
+        let ambilMandiriTripIds = new Set(
+            (Array.isArray(rawTripsAll) ? rawTripsAll : [])
+                .filter(t => t && (t.armada === 'Ambil Mandiri' || String(t.armada || '').toLowerCase().includes('ambil')))
+                .map(t => Number(t.id))
+                .filter(id => !isNaN(id) && id > 0)
+        );
         // Abaikan catatan Bongkar Masuk & Ambil Mandiri dari Rapor Armada kendaraan
         let rawTrips = (Array.isArray(rawTripsAll) ? rawTripsAll : []).filter(t => t && t.armada !== 'Bongkar Masuk' && t.armada !== 'Ambil Mandiri');
 
@@ -1776,14 +1783,19 @@ async function loadLogBBMAdmin() {
 
             let armUpper = (row.armada || '').toUpperCase();
 
-            // Hanya lewati jika transaksi ini SUDAH terhubung ke trip_pengiriman (punya trip_id)
-            if (row.trip_id) return;
+            // Hanya lewati jika transaksi ini SUDAH terhubung ke trip pengantaran armada (bukan trip 'Ambil Mandiri')
+            let isMandiriTripId = Boolean(row.trip_id) && (
+                ambilMandiriTripIds.has(Number(row.trip_id)) ||
+                arm === 'ambil mandiri' ||
+                arm.includes('ambil')
+            );
+            if (row.trip_id && !isMandiriTripId) return;
 
             // ⚡ REKONSILIASI OTOMATIS TRANSAKSI TANPA TRIP_ID:
-            // Hubungkan transaksi_pakan ke trip_pengiriman yang sesuai pada tanggal & relasi yang sama!
+            // Hubungkan transaksi_pakan yang benar-benar belum punya trip_id ke trip_pengiriman yang sesuai pada tanggal & relasi yang sama
             let relClean = rel.replace(/\s+/g, ' ').trim();
             let allCandidateTrips = Array.isArray(rawTrips) ? rawTrips : [];
-            let matchingFleetTrip = allCandidateTrips.find(ft => {
+            let matchingFleetTrip = !row.trip_id ? allCandidateTrips.find(ft => {
                 if (ft.tanggal !== row.tanggal) return false;
 
                 // Filter kecocokan armada jika baris transaksi_pakan sudah menyebut armada spesifik (CBL atau Sewa Luar)
@@ -1817,7 +1829,7 @@ async function loadLogBBMAdmin() {
                 let catMatch = catText.includes(relClean) || (relClean.length > 3 && catText.includes(relClean.split(' ')[0]));
 
                 return manifestMatch || catMatch;
-            });
+            }) : null;
 
             if (matchingFleetTrip) {
                 // Auto-hubungkan baris transaksi_pakan ini ke trip yang cocok di memori (tanpa menimpa catatan manual dengan tag armada)
@@ -1862,11 +1874,18 @@ async function loadLogBBMAdmin() {
                     manifestItems: [],
                     totalKg: 0,
                     txIds: [],
+                    oldMandiriTripIds: [],
                     catatan: row.catatan || '',
                     latestTime: row.waktu_input || ''
                 };
             } else if (!groupedUnassigned[key].armadaHint && row.armada && row.armada !== 'Ambil Mandiri') {
                 groupedUnassigned[key].armadaHint = row.armada;
+            }
+            if (isMandiriTripId && row.trip_id) {
+                let mTid = Number(row.trip_id);
+                if (!isNaN(mTid) && mTid > 0 && !groupedUnassigned[key].oldMandiriTripIds.includes(mTid)) {
+                    groupedUnassigned[key].oldMandiriTripIds.push(mTid);
+                }
             }
             let q = parseFloat(row.qty) || 0;
             groupedUnassigned[key].totalKg += q;
@@ -3052,6 +3071,33 @@ async function eksekusiTugaskanArmadaCepat(targetArmada, forceRitCount = null) {
                 catatan: `[KIRIM ${targetArmada}]`
             };
             await patchOngkirRow(order.ongkirRowId, order.tanggal, order.relasi, patchOngkirObj);
+
+            // Bersihkan baris trip lama 'Ambil Mandiri' di trip_pengiriman agar tidak duplikat/double payroll kru
+            if (Array.isArray(order.oldMandiriTripIds) && order.oldMandiriTripIds.length > 0) {
+                for (let oldTid of order.oldMandiriTripIds) {
+                    if (!oldTid || Number(oldTid) === Number(primaryTripId)) continue;
+                    try {
+                        let delRes = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?id=eq.${oldTid}`, {
+                            method: 'DELETE',
+                            headers: {
+                                'apikey': SUPA_ANON_KEY,
+                                'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                                'x-pin-karyawan': supaPin
+                            }
+                        });
+                        if (!delRes.ok && supaPin !== '1234') {
+                            await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?id=eq.${oldTid}`, {
+                                method: 'DELETE',
+                                headers: {
+                                    'apikey': SUPA_ANON_KEY,
+                                    'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                                    'x-pin-karyawan': '1234'
+                                }
+                            });
+                        }
+                    } catch (eDelOld) { }
+                }
+            }
         }
 
         // Rapikan nomor urutan rit di database untuk armada ini pada tanggal ini

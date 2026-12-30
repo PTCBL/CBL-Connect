@@ -249,6 +249,18 @@
                     if (nominal < 0 || diskon < 0) return alert("Angka tidak boleh minus!");
                     if (!navigator.onLine) return alert("Wajib online untuk input Cashflow!");
 
+                    // Pengaman AI: konfirmasi eksplisit jika terdeteksi duplikat atau rekening tujuan tidak cocok
+                    if (jenis === 'Masuk' && window._cfAiMeta) {
+                        if (window._cfAiMeta.duplicateFound) {
+                            const lanjutDup = confirm(`⚠️ PERINGATAN DUPLIKAT!\n${window._cfAiMeta.duplicateReason || 'Bukti transfer ini diduga sudah pernah dicatat.'}\n\nApakah Anda YAKIN tetap ingin menyimpan transaksi ini?`);
+                            if (!lanjutDup) return;
+                        }
+                        if (window._cfAiMeta.validasiTujuanOk === false) {
+                            const lanjutTujuan = confirm(`⚠️ Rekening tujuan pada struk tidak cocok dengan rekening resmi PT Cita Benggala Lestari (BCA 1374444550 / BNI 1328167257).\n\nTetap lanjutkan simpan transaksi ini?`);
+                            if (!lanjutTujuan) return;
+                        }
+                    }
+
                     let btn = document.getElementById('btn-kirim-cf');
                     let status = document.getElementById('cf_status');
                     btn.innerHTML = `<span class="material-symbols-outlined">hourglass_empty</span> Memproses...`;
@@ -322,6 +334,13 @@
                             petugas: activeUser || 'Admin'
                         };
 
+                        let noRefVal = (document.getElementById('cf_no_referensi')?.value || '').trim()
+                            || (window._cfAiMeta && window._cfAiMeta.no_referensi) || '';
+                        let bankTujuanVal = (document.getElementById('cf_bank_tujuan')?.value || '').trim()
+                            || (window._cfAiMeta && window._cfAiMeta.bank_tujuan) || '';
+                        if (noRefVal) payloadSupa.no_referensi = noRefVal;
+                        if (bankTujuanVal) payloadSupa.bank_tujuan = bankTujuanVal;
+
                         // 3. TEMBAK DATA KE TABEL CASHFLOW SUPABASE
                         let res = await fetch(`${SUPA_URL}/rest/v1/cashflow`, {
                             method: 'POST',
@@ -334,9 +353,34 @@
                             body: JSON.stringify(payloadSupa)
                         });
 
+                        // Fallback aman jika kolom no_referensi / bank_tujuan belum dimigrasi di Supabase
+                        if (!res.ok && (payloadSupa.no_referensi || payloadSupa.bank_tujuan)) {
+                            const errPeek = await res.clone().json().catch(() => ({}));
+                            const msgPeek = String(errPeek.message || '').toLowerCase();
+                            if (msgPeek.includes('no_referensi') || msgPeek.includes('bank_tujuan') || msgPeek.includes('column')) {
+                                delete payloadSupa.no_referensi;
+                                delete payloadSupa.bank_tujuan;
+                                res = await fetch(`${SUPA_URL}/rest/v1/cashflow`, {
+                                    method: 'POST',
+                                    headers: {
+                                        'apikey': SUPA_ANON_KEY,
+                                        'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                                        'Content-Type': 'application/json',
+                                        'Prefer': 'return=minimal'
+                                    },
+                                    body: JSON.stringify(payloadSupa)
+                                });
+                            }
+                        }
+
                         if (res.ok) {
                             status.innerText = "Berhasil masuk Brankas Database!";
                             status.style.color = "#8AA624";
+
+                            // 🧠 Simpan alias rekening pengirim -> relasi (jika dicentang)
+                            if (jenis === 'Masuk' && typeof window.simpanAliasRekeningSetelahCF === 'function') {
+                                window.simpanAliasRekeningSetelahCF(relasi);
+                            }
 
                             // 📡 Broadcast ke perangkat lain
                             if (typeof broadcastRealtimeUpdate === 'function') {
@@ -391,6 +435,8 @@
                             document.getElementById('cf_deskripsi').value = "";
                             if (document.getElementById('cf_spido_km')) document.getElementById('cf_spido_km').value = "";
                             if (document.getElementById('cf_liter')) document.getElementById('cf_liter').value = "";
+                            if (document.getElementById('cf_bank_tujuan')) document.getElementById('cf_bank_tujuan').value = "";
+                            if (document.getElementById('cf_no_referensi')) document.getElementById('cf_no_referensi').value = "";
                             hapusBukti(); // Bersihkan layar
                             if (typeof onKategoriCashflowChange === 'function') onKategoriCashflowChange();
                             setTimeout(() => status.innerText = "", 3000);

@@ -1041,7 +1041,7 @@ async function eksekusiTugaskanSewaLuar() {
     try {
         let cleanCatatan = stripArmadaTagsCatatan(order.catatan);
 
-        // 1. Buat record trip di trip_pengiriman agar terdaftar di Riwayat Perjalanan & terlacak
+        // 1. Buat / konversi record trip di trip_pengiriman agar terdaftar di Riwayat Perjalanan & terlacak
         let tripPayload = {
             tanggal: order.tanggal,
             cabang: order.cabang || 'PM',
@@ -1056,10 +1056,59 @@ async function eksekusiTugaskanSewaLuar() {
         };
 
         let primaryTripId = null;
-        let resTrip = await postSupabaseWithPinFallback(`${SUPA_URL}/rest/v1/trip_pengiriman`, tripPayload, supaPin);
-        if (resTrip && resTrip.ok) {
-            let created = await resTrip.json().catch(() => []);
-            if (created?.[0]?.id) primaryTripId = created[0].id;
+        let oldMandiriIds = Array.isArray(order.oldMandiriTripIds) ? order.oldMandiriTripIds.filter(Boolean) : [];
+        if (oldMandiriIds.length > 0) {
+            // Konversi baris 'Ambil Mandiri' yang sudah ada langsung menjadi Sewa Luar agar tidak duplikat & kru muat tetap aman
+            let targetOldId = oldMandiriIds[0];
+            let patchTripBody = {
+                armada: armadaStr,
+                urutan_rit: 1,
+                total_kg: order.totalKg || 0,
+                status_trip: 'SELESAI',
+                catatan: `[SEWA LUAR - ${namaSupir}] ${order.relasi}`,
+                manifest_items: tripPayload.manifest_items
+            };
+            let resPatchTrip = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?id=eq.${targetOldId}`, {
+                method: 'PATCH',
+                headers: {
+                    'apikey': SUPA_ANON_KEY,
+                    'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                    'Content-Type': 'application/json',
+                    'Prefer': 'return=representation',
+                    'x-pin-karyawan': supaPin
+                },
+                body: JSON.stringify(patchTripBody)
+            });
+            if (!resPatchTrip.ok && supaPin !== '1234') {
+                resPatchTrip = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?id=eq.${targetOldId}`, {
+                    method: 'PATCH',
+                    headers: {
+                        'apikey': SUPA_ANON_KEY,
+                        'Authorization': `Bearer ${SUPA_ANON_KEY}`,
+                        'Content-Type': 'application/json',
+                        'Prefer': 'return=representation',
+                        'x-pin-karyawan': '1234'
+                    },
+                    body: JSON.stringify(patchTripBody)
+                });
+            }
+            if (resPatchTrip.ok) {
+                primaryTripId = targetOldId;
+                // Hapus sisa baris Ambil Mandiri duplikat (jika 1 konsumen sempat ada >1 baris mandiri di hari yg sama)
+                for (let extraOldId of oldMandiriIds.slice(1)) {
+                    fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?id=eq.${extraOldId}`, {
+                        method: 'DELETE',
+                        headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}`, 'x-pin-karyawan': supaPin }
+                    }).catch(() => { });
+                }
+            }
+        }
+        if (!primaryTripId) {
+            let resTrip = await postSupabaseWithPinFallback(`${SUPA_URL}/rest/v1/trip_pengiriman`, tripPayload, supaPin);
+            if (resTrip && resTrip.ok) {
+                let created = await resTrip.json().catch(() => []);
+                if (created?.[0]?.id) primaryTripId = created[0].id;
+            }
         }
 
         // 2. Update baris pakan di transaksi_pakan secara robust (hanya simpan catatan manual user tanpa tag armada)
