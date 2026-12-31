@@ -3865,16 +3865,6 @@
                                     tag: `bayar-${Date.now()}`
                                 });
                             }
-                            if (typeof window.catatInboxLogCBL === 'function') {
-                                window.catatInboxLogCBL({
-                                    kategori: 'BAYAR_PAKAN',
-                                    judul: `Pembayaran Tunai (Invoice): ${namaP}`,
-                                    pesan: `Cash Rp ${nf.format(nominalCashIn)}${diskonSahCashIn > 0 ? ` (Diskon Rp ${nf.format(diskonSahCashIn)})` : ''} · ${ketText}`,
-                                    pengirim: activeUser || 'Admin',
-                                    relasi: namaP,
-                                    meta: { nominal: nominalCashIn, diskon: diskonSahCashIn, metode: 'Cash', bukti_url: linkPdfSupa, keterangan: ketText }
-                                });
-                            }
                             let resCFInv = await fetch(`${SUPA_URL}/rest/v1/cashflow`, {
                                 method: 'POST',
                                 headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}`, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
