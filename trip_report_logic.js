@@ -2697,8 +2697,19 @@ async function loadDompetPakAgus() {
         let cairPanggul = claimsPanggul.filter(k => k.status === 'CAIR').reduce((s, k) => s + k.nominal, 0);
         let pendingPanggul = claimsPanggul.filter(k => k.status === 'MENUNGGU').reduce((s, k) => s + k.nominal, 0);
         let sisaPanggul = Math.max(0, totalHakPanggul - cairPanggul);
-        let availPanggul = Math.max(0, totalHakPanggulCutoff - cairPanggul - pendingPanggul);
-        let berjalanPanggul = Math.max(0, totalHakPanggul - totalHakPanggulCutoff);
+        // Upah Panggul: FULL 1 bulan (tgl 01 s/d akhir bulan), TIDAK mengikuti batas cut-off tgl 25!
+        let availPanggul = Math.max(0, totalHakPanggul - cairPanggul - pendingPanggul);
+        let berjalanPanggul = 0;
+
+        let nowPgl = new Date();
+        let lastDayBlnIni = new Date(nowPgl.getFullYear(), nowPgl.getMonth() + 1, 0).getDate();
+        let pad2Pgl = n => String(n).padStart(2, '0');
+        let blnNamaPgl = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'][nowPgl.getMonth()];
+        let panggulFullPeriod = {
+            startDate: `${nowPgl.getFullYear()}-${pad2Pgl(nowPgl.getMonth() + 1)}-01`,
+            endDate: `${nowPgl.getFullYear()}-${pad2Pgl(nowPgl.getMonth() + 1)}-${pad2Pgl(lastDayBlnIni)}`,
+            shortRange: `01–${pad2Pgl(lastDayBlnIni)} ${blnNamaPgl} ${nowPgl.getFullYear()}`
+        };
 
         let cairMuat = claimsMuat.filter(k => k.status === 'CAIR').reduce((s, k) => s + k.nominal, 0);
         let pendingMuat = claimsMuat.filter(k => k.status === 'MENUNGGU').reduce((s, k) => s + k.nominal, 0);
@@ -2719,6 +2730,7 @@ async function loadDompetPakAgus() {
             berjalanPanggul,
             berjalanMuat,
             eligibleCutoff: eligibleCutoffAgus,
+            panggulFullPeriod,
             sisaPanggul,
             sisaMuat
         });
@@ -2738,7 +2750,7 @@ async function loadDompetPakAgus() {
 
         if (elTot) elTot.innerText = `Rp ${nf.format(totalGabungan)}`;
         if (elSP) elSP.innerText = `Rp ${nf.format(sisaPanggul)}`;
-        if (elMP) elMP.innerHTML = `Siap Cair (${cutStartShort}–${cutEndShort}): <b>Rp ${nf.format(availPanggul)}</b> • Berjalan (s/d ${nextUnlockShort}): <b>Rp ${nf.format(berjalanPanggul)}</b>${pendingPanggul > 0 ? ` • Ajukan: Rp ${nf.format(pendingPanggul)}` : ''}`;
+        if (elMP) elMP.innerHTML = `Siap Cair (Full 1 Bulan · ${panggulFullPeriod.shortRange}): <b>Rp ${nf.format(availPanggul)}</b>${pendingPanggul > 0 ? ` • Ajukan: Rp ${nf.format(pendingPanggul)}` : ''}`;
         if (elSM) elSM.innerText = `Rp ${nf.format(sisaMuat)}`;
         if (elMM) elMM.innerHTML = `Siap Cair (${cutStartShort}–${cutEndShort}): <b>Rp ${nf.format(availMuat)}</b> • Berjalan (s/d ${nextUnlockShort}): <b>Rp ${nf.format(berjalanMuat)}</b>${pendingMuat > 0 ? ` • Ajukan: Rp ${nf.format(pendingMuat)}` : ''}`;
 
@@ -3459,17 +3471,22 @@ function bukaModalAjukanCairAgus(jenisKlaim) {
     let st = window._dompetAgusState;
     if (!st.user) return alert("Data akun Pak Agus belum termuat.");
     let isPanggul = (jenisKlaim === 'UPAH_PANGGUL');
-    let cyc = st.eligibleCutoff || (typeof getLatestEligibleCutoffCycle25 === 'function' ? getLatestEligibleCutoffCycle25(new Date()) : null);
+    let cyc = isPanggul
+        ? (st.panggulFullPeriod || null)
+        : (st.eligibleCutoff || (typeof getLatestEligibleCutoffCycle25 === 'function' ? getLatestEligibleCutoffCycle25(new Date()) : null));
     let maxNom = isPanggul ? (st.availPanggul || 0) : (st.availMuat || 0);
-    let berjalanNom = isPanggul ? (st.berjalanPanggul || 0) : (st.berjalanMuat || 0);
+    let berjalanNom = isPanggul ? 0 : (st.berjalanMuat || 0);
     let nf = new Intl.NumberFormat('id-ID');
 
     if (maxNom <= 0) {
+        if (isPanggul) {
+            return alert(`Saldo Upah Panggul siap cair saat ini Rp 0 (atau sedang menunggu persetujuan Admin).`);
+        }
         let rangeTxt = cyc ? cyc.shortRange : '01–25';
         let unlockTxt = cyc ? cyc.nextUnlockLabel : '25 bulan depan';
         return alert(berjalanNom > 0
-            ? `Saldo ${isPanggul ? 'Upah Panggul' : 'Insentif Bantu Muat'} periode ${rangeTxt} sudah lunas Rp 0.\n\nSaldo berjalan Rp ${nf.format(berjalanNom)} (tgl 26 s/d hari ini) baru bisa dicairkan setelah tutup buku ${unlockTxt}.`
-            : `Saldo ${isPanggul ? 'Upah Panggul' : 'Insentif Bantu Muat'} siap cair periode ${rangeTxt} saat ini Rp 0.`);
+            ? `Saldo Insentif Bantu Muat periode ${rangeTxt} sudah lunas Rp 0.\n\nSaldo berjalan Rp ${nf.format(berjalanNom)} (tgl 26 s/d hari ini) baru bisa dicairkan setelah tutup buku ${unlockTxt}.`
+            : `Saldo Insentif Bantu Muat siap cair periode ${rangeTxt} saat ini Rp 0.`);
     }
 
     window._dompetKruState.modalTarget = {
@@ -3492,14 +3509,14 @@ function bukaModalAjukanCairAgus(jenisKlaim) {
     let elCat = document.getElementById('input-catatan-cair-kru');
     let btnSub = document.getElementById('btn-submit-cair-kru');
 
-    if (titleEl) titleEl.innerText = isPanggul ? 'Ajukan Pencairan Upah Panggul (Tutup Buku Tgl 25)' : 'Ajukan Pencairan Insentif Muat (Tutup Buku Tgl 25)';
+    if (titleEl) titleEl.innerText = isPanggul ? 'Ajukan Pencairan Upah Panggul (Full 1 Bulan)' : 'Ajukan Pencairan Insentif Muat (Tutup Buku Tgl 25)';
     if (elSaldo) elSaldo.innerText = `Rp ${nf.format(maxNom)}${cyc ? ` · Periode ${cyc.shortRange}` : ''}`;
     if (elNama) elNama.innerText = `${st.user.nama} (${isPanggul ? 'Kantong Upah Panggul' : 'Kantong Insentif Muat'})`;
     if (elNom) {
         elNom.value = nf.format(maxNom);
         elNom.readOnly = true;
         elNom.style.background = '#f1f5f9';
-        elNom.title = 'Nominal dikunci penuh (100% bersih s/d tutup buku tgl 25)';
+        elNom.title = isPanggul ? 'Nominal penuh Upah Panggul (01 s/d akhir bulan)' : 'Nominal dikunci penuh (100% bersih s/d tutup buku tgl 25)';
     }
     if (elCat) elCat.value = cyc ? `Pencairan penuh periode ${cyc.shortRange}` : '';
     if (btnSub) btnSub.innerText = isPanggul ? 'Ajukan Cair Penuh Panggul' : 'Ajukan Cair Penuh Muat';

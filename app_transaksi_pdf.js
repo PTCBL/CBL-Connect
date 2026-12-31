@@ -3158,13 +3158,13 @@
                             position: fixed;
                             right: 16px;
                             bottom: 84px;
-                            z-index: 9800;
+                            z-index: 850;
                             width: 44px;
                             height: 44px;
                             padding: 0;
                             border-radius: 15px;
                             border: 1.5px solid rgba(134, 239, 172, 0.58);
-                            background: rgba(22, 163, 74, 0.82);
+                            background: rgba(22, 163, 74, 0.85);
                             backdrop-filter: blur(10px);
                             -webkit-backdrop-filter: blur(10px);
                             color: #ffffff;
@@ -3177,7 +3177,63 @@
                             gap: 6px;
                             cursor: pointer;
                             box-shadow: 0 8px 22px rgba(21, 128, 61, 0.28), 0 2px 6px rgba(15, 23, 42, 0.14);
-                            transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s ease, box-shadow 0.2s ease;
+                            transition: transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease, right 0.22s ease, width 0.22s ease, border-radius 0.22s ease, background 0.2s ease, box-shadow 0.2s ease;
+                        }
+                        .cbl-fab-floating.cbl-fab-auto-hidden {
+                            opacity: 0 !important;
+                            pointer-events: none !important;
+                            transform: translateX(72px) scale(0.85) !important;
+                        }
+                        .cbl-fab-hide-mini {
+                            position: absolute;
+                            top: -7px;
+                            left: -7px;
+                            width: 19px;
+                            height: 19px;
+                            border-radius: 99px;
+                            border: 1.5px solid #ffffff;
+                            background: #334155;
+                            color: #ffffff;
+                            font-size: 11px;
+                            font-weight: 900;
+                            line-height: 1;
+                            display: inline-flex;
+                            align-items: center;
+                            justify-content: center;
+                            cursor: pointer;
+                            box-shadow: 0 2px 6px rgba(15,23,42,0.3);
+                            padding: 0;
+                        }
+                        .cbl-fab-floating.cbl-fab-docked {
+                            right: 0 !important;
+                            width: 22px !important;
+                            height: 46px !important;
+                            border-radius: 12px 0 0 12px !important;
+                            border-right: none !important;
+                            background: rgba(22, 163, 74, 0.72) !important;
+                            box-shadow: -2px 4px 12px rgba(15,23,42,0.18) !important;
+                        }
+                        .cbl-fab-floating.cbl-fab-docked .cbl-fab-main-icon,
+                        .cbl-fab-floating.cbl-fab-docked .cbl-fab-hide-mini {
+                            display: none !important;
+                        }
+                        .cbl-fab-dock-arrow {
+                            display: none;
+                            font-size: 15px;
+                            font-weight: 900;
+                            line-height: 1;
+                        }
+                        .cbl-fab-floating.cbl-fab-docked .cbl-fab-dock-arrow {
+                            display: inline-block !important;
+                        }
+                        .cbl-fab-floating.cbl-fab-docked .cbl-fab-badge {
+                            top: -4px;
+                            right: auto;
+                            left: -5px;
+                            min-width: 14px;
+                            height: 14px;
+                            font-size: 8.5px;
+                            padding: 0 3px;
                         }
                         .cbl-fab-floating.cbl-fab-pill {
                             width: auto;
@@ -3707,14 +3763,49 @@
                         btn.type = 'button';
                         btn.id = 'cbl-fab-inbox-btn';
                         btn.className = 'cbl-fab-floating';
-                        btn.title = 'Pusat Pesan & Log';
+                        let isDockedInit = false;
+                        try { isDockedInit = localStorage.getItem('cbl_inbox_fab_docked_v1') === '1'; } catch (e) { }
+                        if (isDockedInit) btn.classList.add('cbl-fab-docked');
+                        btn.title = isDockedInit ? 'Tampilkan Tombol Pesan' : 'Pusat Pesan & Log';
                         btn.setAttribute('aria-label', 'Pusat Pesan & Log');
-                        btn.onclick = bukaPanelPesanLogCBL;
+                        btn.onclick = (ev) => {
+                            if (ev && ev.target && ev.target.closest && ev.target.closest('.cbl-fab-hide-mini')) return;
+                            if (btn.classList.contains('cbl-fab-docked')) {
+                                btn.classList.remove('cbl-fab-docked');
+                                btn.title = 'Pusat Pesan & Log';
+                                try { localStorage.setItem('cbl_inbox_fab_docked_v1', '0'); } catch (e) { }
+                                return;
+                            }
+                            bukaPanelPesanLogCBL();
+                        };
                         btn.innerHTML = `
-                            <span class="material-symbols-outlined" style="font-size:21px;">forum</span>
+                            <span class="cbl-fab-hide-mini" title="Sembunyikan ke pinggir" onclick="event.stopPropagation(); var b=document.getElementById('cbl-fab-inbox-btn'); if(b){b.classList.add('cbl-fab-docked'); b.title='Tampilkan Tombol Pesan'; try{localStorage.setItem('cbl_inbox_fab_docked_v1','1');}catch(e){}}">›</span>
+                            <span class="cbl-fab-dock-arrow">‹</span>
+                            <span class="material-symbols-outlined cbl-fab-main-icon" style="font-size:21px;">forum</span>
                             <span id="cbl-fab-inbox-badge" class="cbl-fab-badge hidden">0</span>
                         `;
                         document.body.appendChild(btn);
+
+                        // Auto-hide otomatis saat keyboard HP / input fokus atau kalkulator/modal aktif
+                        if (!window._cblFabAutoHideBound) {
+                            window._cblFabAutoHideBound = true;
+                            const syncFabAutoHide = () => {
+                                let fab = document.getElementById('cbl-fab-inbox-btn');
+                                if (!fab) return;
+                                let ae = document.activeElement;
+                                let tag = ae ? String(ae.tagName || '').toUpperCase() : '';
+                                let isTyping = (tag === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'file'].includes(String(ae.type || '').toLowerCase()))
+                                    || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(ae && ae.isContentEditable);
+                                let vpShrunk = Boolean(window.visualViewport && window.innerHeight && (window.innerHeight - window.visualViewport.height > 140));
+                                fab.classList.toggle('cbl-fab-auto-hidden', isTyping || vpShrunk);
+                            };
+                            document.addEventListener('focusin', syncFabAutoHide, true);
+                            document.addEventListener('focusout', () => setTimeout(syncFabAutoHide, 120), true);
+                            if (window.visualViewport) {
+                                window.visualViewport.addEventListener('resize', syncFabAutoHide);
+                            }
+                        }
+
                         refreshUnreadBadgeInboxCBL();
                         initRealtimeInboxLogsCBL();
                     }
@@ -3970,10 +4061,63 @@
                 }
                 window.toggleInboxAccordionItemCBL = toggleInboxAccordionItemCBL;
 
+                function isInboxRowPemakaianKandangCBL(r) {
+                    if (!r) return false;
+                    let kat = String(r.kategori || '').toUpperCase();
+                    if (kat === 'PEMAKAIAN') return true;
+                    if (kat !== 'ORDER') return false;
+                    let judulRaw = String(r.judul || '');
+                    let meta = (r.meta && typeof r.meta === 'object') ? r.meta : {};
+                    if (/masuk/i.test(judulRaw) || String(meta.status || '').toLowerCase() === 'masuk') return false;
+                    let cabUp = String(meta.cabang || '').trim().toUpperCase();
+                    let relLow = String(r.relasi || '').trim().toLowerCase();
+                    let ternakList = ['kapalang', 'dewasa', 'jantan', 'laktasi', 'bunting', 'pedet', 'dara', 'kering', 'lokal', 'domba'];
+                    return cabUp.includes('KANDANG') || /\(kandang/i.test(judulRaw) || ternakList.includes(relLow);
+                }
+
+                function extractKandangLabelInboxCBL(r) {
+                    let meta = (r && r.meta && typeof r.meta === 'object') ? r.meta : {};
+                    let cab = String(meta.cabang || '').trim();
+                    if (!cab) {
+                        let m = String(r?.judul || '').match(/\(([^)]+)\)/);
+                        if (m) cab = m[1].trim();
+                    }
+                    let up = cab.toUpperCase();
+                    if (!cab) return 'Kandang PM';
+                    if (up === 'RPH' || up.includes('RPH')) return 'Kandang RPH';
+                    if (up === 'SPN' || up.includes('SPN')) return 'Kandang SPN';
+                    if (up === 'PM' || up.includes('PM')) return 'Kandang PM';
+                    return /kandang/i.test(cab) ? cab : `Kandang ${cab}`;
+                }
+
+                function parseFeedItemsFromInboxRowCBL(r) {
+                    let meta = (r && r.meta && typeof r.meta === 'object') ? r.meta : {};
+                    let rawLines = [];
+                    if (Array.isArray(meta.items_list) && meta.items_list.length > 0) {
+                        rawLines = meta.items_list.map(x => String(x || ''));
+                    } else {
+                        let firstLine = String(r?.pesan || '').split('\n')[0] || '';
+                        rawLines = firstLine.split(',').map(x => x.trim()).filter(Boolean);
+                    }
+                    let items = [];
+                    rawLines.forEach(str => {
+                        let m = str.match(/^(.+?):\s*([0-9.,]+)\s*([A-Za-z]+)?/);
+                        if (m) {
+                            let nm = m[1].trim();
+                            let numClean = m[2].replace(/\./g, '').replace(',', '.');
+                            let qty = parseFloat(numClean) || 0;
+                            let sat = (m[3] || 'Kg').trim();
+                            if (nm && qty > 0) items.push({ nama: nm, qty, satuan: sat });
+                        }
+                    });
+                    return items;
+                }
+
                 function groupInboxDeliveryTimelineCBL(list, activeTab) {
                     let allowDeliveryGrp = (activeTab === 'ALL' || activeTab === 'ARMADA');
                     let allowPayoutGrp = (activeTab === 'ALL' || activeTab === 'BAYAR' || activeTab === 'BAYAR_KRU');
-                    if (!allowDeliveryGrp && !allowPayoutGrp) return list;
+                    let allowPemakaianGrp = (activeTab === 'ALL' || activeTab === 'PEMAKAIAN');
+                    if (!allowDeliveryGrp && !allowPayoutGrp && !allowPemakaianGrp) return list;
                     let out = [];
                     let groupMap = {};
 
@@ -3981,19 +4125,30 @@
                         let kat = String(r.kategori || '').toUpperCase();
                         let judulRaw = String(r.judul || '');
                         let meta = (r.meta && typeof r.meta === 'object') ? r.meta : {};
-                        let isOrderKeluar = allowDeliveryGrp && (kat === 'ORDER') && !(/masuk/i.test(judulRaw) || String(meta.status || '').toLowerCase() === 'masuk');
+                        let isPemakaianRow = allowPemakaianGrp && isInboxRowPemakaianKandangCBL(r);
+                        let isOrderKeluar = !isPemakaianRow && allowDeliveryGrp && (kat === 'ORDER') && !(/masuk/i.test(judulRaw) || String(meta.status || '').toLowerCase() === 'masuk');
                         let isArmadaTrip = allowDeliveryGrp && (kat === 'ARMADA') && !(Boolean(meta.kategori_biaya) || /biaya armada/i.test(judulRaw));
                         let isPayoutKru = allowPayoutGrp && (kat === 'BAYAR_KRU');
 
-                        if (!isOrderKeluar && !isArmadaTrip && !isPayoutKru) {
+                        if (!isPemakaianRow && !isOrderKeluar && !isArmadaTrip && !isPayoutKru) {
                             out.push(r);
                             return;
                         }
 
                         let gKey = '';
-                        let gKind = isPayoutKru ? 'PAYOUT' : 'DELIVERY';
+                        let gKind = isPemakaianRow ? 'PEMAKAIAN' : (isPayoutKru ? 'PAYOUT' : 'DELIVERY');
 
-                        if (isPayoutKru) {
+                        if (isPemakaianRow) {
+                            let tglKey = '';
+                            if (r.created_at) {
+                                let d = new Date(r.created_at);
+                                if (!isNaN(d.getTime())) {
+                                    tglKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                                }
+                            }
+                            let kandangLbl = extractKandangLabelInboxCBL(r);
+                            gKey = `PAKAI__${tglKey || 'TODAY'}__${kandangLbl.toLowerCase()}`;
+                        } else if (isPayoutKru) {
                             let cId = Number(meta.claim_id || meta.klaim_id || 0);
                             if (cId > 0) {
                                 gKey = `CLAIMID__${cId}`;
@@ -4047,14 +4202,76 @@
                     });
 
                     return out.map(item => {
-                        if (!item._isTimelineGroup || item._timelineSteps.length < 2) {
-                            return item._isTimelineGroup ? item._timelineSteps[0] : item;
+                        if (!item._isTimelineGroup) return item;
+                        if (item._timelineKind !== 'PEMAKAIAN' && item._timelineSteps.length < 2) {
+                            return item._timelineSteps[0];
                         }
                         let steps = [...item._timelineSteps].sort((a, b) =>
                             String(a.created_at || '').localeCompare(String(b.created_at || '')) || (Number(a.id) - Number(b.id))
                         );
                         let latest = steps[steps.length - 1];
                         let relDisplay = steps.map(s => s.relasi).find(Boolean) || latest.relasi || 'Transaksi';
+
+                        if (item._timelineKind === 'PEMAKAIAN') {
+                            let kandangLbl = extractKandangLabelInboxCBL(latest);
+                            let kelompokMap = {};
+                            let grandTotalKg = 0;
+                            let nfP = new Intl.NumberFormat('id-ID');
+
+                            steps.forEach(s => {
+                                let kNama = String(s.relasi || 'Umum').trim() || 'Umum';
+                                let kKey = kNama.toLowerCase();
+                                if (!kelompokMap[kKey]) {
+                                    kelompokMap[kKey] = {
+                                        nama: kNama,
+                                        totalKg: 0,
+                                        count: 0,
+                                        feedMap: {},
+                                        petugasSet: new Set(),
+                                        firstJam: '',
+                                        lastJam: ''
+                                    };
+                                }
+                                let grpK = kelompokMap[kKey];
+                                grpK.count += 1;
+                                if (s.pengirim) grpK.petugasSet.add(s.pengirim);
+                                let sJam = s.created_at ? new Date(s.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '';
+                                if (sJam) {
+                                    if (!grpK.firstJam) grpK.firstJam = sJam;
+                                    grpK.lastJam = sJam;
+                                }
+                                let parsedItems = parseFeedItemsFromInboxRowCBL(s);
+                                let rowKg = 0;
+                                parsedItems.forEach(it => {
+                                    let fKey = `${it.nama}__${it.satuan}`;
+                                    if (!grpK.feedMap[fKey]) grpK.feedMap[fKey] = { nama: it.nama, qty: 0, satuan: it.satuan };
+                                    grpK.feedMap[fKey].qty += it.qty;
+                                    rowKg += it.qty;
+                                });
+                                let metaKg = Math.round(Number(s.meta?.total_kg) || 0);
+                                let finalRowKg = rowKg > 0 ? Math.round(rowKg) : metaKg;
+                                grpK.totalKg += finalRowKg;
+                                grandTotalKg += finalRowKg;
+                            });
+
+                            let kelompokList = Object.values(kelompokMap).sort((a, b) => b.totalKg - a.totalKg || a.nama.localeCompare(b.nama));
+                            let copyLines = kelompokList.map(kl => {
+                                let feedStr = Object.values(kl.feedMap).map(f => `${f.nama}: ${nfP.format(Math.round(f.qty))} ${f.satuan}`).join(', ');
+                                return `• ${kl.nama} (${nfP.format(kl.totalKg)} Kg): ${feedStr || '-'}`;
+                            });
+
+                            return {
+                                ...latest,
+                                _isTimelineGroup: true,
+                                _timelineKind: 'PEMAKAIAN',
+                                _timelineSteps: steps,
+                                _pemakaianKelompokList: kelompokList,
+                                _pemakaianGrandTotalKg: grandTotalKg,
+                                _timelineStage: 'PEMAKAIAN_GROUP',
+                                judul: `${kandangLbl}${grandTotalKg > 0 ? ` · ${nfP.format(grandTotalKg)} Kg` : ''}`,
+                                pesan: `Rekap Pemakaian ${kandangLbl} (Total ${nfP.format(grandTotalKg)} Kg):\n${copyLines.join('\n')}`
+                            };
+                        }
 
                         if (item._timelineKind === 'PAYOUT') {
                             let nomDisplay = steps.map(s => Math.round(Number(s.meta?.nominal) || 0)).find(n => n > 0) || 0;
@@ -4139,7 +4356,9 @@
 
                         let ks = { lbl: kat || 'LOG', dot: '#64748b', bg: '#f1f5f9', col: '#334155' };
                         if (r._isTimelineGroup) {
-                            if (r._timelineStage === 'PAYOUT_SELESAI') {
+                            if (r._timelineStage === 'PEMAKAIAN_GROUP') {
+                                ks = { lbl: 'PAKAI', dot: '#0d9488', bg: '#ccfbf1', col: '#0f766e' };
+                            } else if (r._timelineStage === 'PAYOUT_SELESAI') {
                                 ks = { lbl: 'SELESAI ✓', dot: '#10b981', bg: '#d1fae5', col: '#047857' };
                             } else if (r._timelineStage === 'PAYOUT_CAIR') {
                                 ks = { lbl: 'CAIR · TTD?', dot: '#a855f7', bg: '#f3e8ff', col: '#7e22ce' };
@@ -4240,11 +4459,33 @@
                         let safePengirim = String(r.pengirim || 'Sistem').replace(/</g, '&lt;');
 
                         let timelinePill = r._isTimelineGroup
-                            ? `<span style="background:#f1f5f9; color:#475569; font-size:9px; font-weight:800; padding:1px 6px; border-radius:99px; flex-shrink:0;">${r._timelineSteps.length} tahap</span>`
+                            ? (r._timelineKind === 'PEMAKAIAN' && Array.isArray(r._pemakaianKelompokList)
+                                ? `<span style="background:#f0fdfa; color:#0f766e; border:1px solid #99f6e4; font-size:9px; font-weight:800; padding:1px 6px; border-radius:99px; flex-shrink:0;">${r._pemakaianKelompokList.length} kelompok</span>`
+                                : `<span style="background:#f1f5f9; color:#475569; font-size:9px; font-weight:800; padding:1px 6px; border-radius:99px; flex-shrink:0;">${r._timelineSteps.length} tahap</span>`)
                             : '';
 
                         let bodyContentHtml = '';
-                        if (r._isTimelineGroup && Array.isArray(r._timelineSteps)) {
+                        if (r._isTimelineGroup && r._timelineKind === 'PEMAKAIAN' && Array.isArray(r._pemakaianKelompokList)) {
+                            let nfPk = new Intl.NumberFormat('id-ID');
+                            let klCards = r._pemakaianKelompokList.map(kl => {
+                                let feedPills = Object.values(kl.feedMap).map(f =>
+                                    `<span style="display:inline-block; background:#f0fdfa; color:#0f766e; border:1px solid #ccfbf1; font-size:10px; font-weight:700; padding:2px 7px; border-radius:6px;">${String(f.nama).replace(/</g, '&lt;')}: <b>${nfPk.format(Math.round(f.qty))} ${f.satuan}</b></span>`
+                                ).join(' ');
+                                let jamStr = (kl.firstJam && kl.lastJam && kl.firstJam !== kl.lastJam) ? `${kl.firstJam}–${kl.lastJam}` : (kl.lastJam || '');
+                                let petStr = Array.from(kl.petugasSet || []).join(', ');
+                                return `
+                                    <div style="background:#ffffff; border:1px solid #e2e8f0; border-left:3px solid #0d9488; border-radius:8px; padding:8px 10px; margin-bottom:6px;">
+                                        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                                            <div style="font-size:11.5px; font-weight:800; color:#0f172a;">🐄 ${String(kl.nama).replace(/</g, '&lt;')}</div>
+                                            <div style="font-size:11.5px; font-weight:900; color:#0f766e;">${nfPk.format(kl.totalKg)} Kg</div>
+                                        </div>
+                                        ${feedPills ? `<div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:5px;">${feedPills}</div>` : ''}
+                                        <div style="font-size:9.5px; color:#64748b; margin-top:4px;">${kl.count} laporan${jamStr ? ` · ${jamStr}` : ''}${petStr ? ` · Oleh: ${petStr.replace(/</g, '&lt;')}` : ''}</div>
+                                    </div>
+                                `;
+                            }).join('');
+                            bodyContentHtml = `<div style="padding-top:2px;">${klCards}</div>`;
+                        } else if (r._isTimelineGroup && Array.isArray(r._timelineSteps)) {
                             let stepRows = r._timelineSteps.map((s, sIdx) => {
                                 let sKat = String(s.kategori || '').toUpperCase();
                                 let sJdl = String(s.judul || '');

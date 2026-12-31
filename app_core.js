@@ -2240,7 +2240,14 @@
                                 }
                             }
                             if (rincianArr.length > 0) {
-                                let isKandangLog = (pl.lokasi === '/kandang' || pl.lokasi === '/spn_kandang' || String(cabangStr || '').toLowerCase().includes('kandang'));
+                                let relCleanLower = String(pl.relasi || '').trim().toLowerCase();
+                                let kelompokTernakSet = ['kapalang', 'dewasa', 'jantan', 'laktasi', 'bunting', 'pedet', 'dara', 'kering', 'lokal', 'domba'];
+                                let isKandangLog = (pl.status !== 'Masuk') && (
+                                    pl.lokasi === '/kandang' ||
+                                    pl.lokasi === '/spn_kandang' ||
+                                    String(cabangStr || '').toLowerCase().includes('kandang') ||
+                                    kelompokTernakSet.includes(relCleanLower)
+                                );
                                 let stLabel = (pl.status === 'Masuk')
                                     ? 'Barang Masuk'
                                     : (isKandangLog ? 'Pemakaian Pakan' : 'Order Keluar');
