@@ -3727,7 +3727,7 @@
                     let isAdm = isInboxAdminPusatCBL();
                     let canSeePemakaian = isAdm || isInboxPetugasRoleCBL();
                     let katFilter = isAdm
-                        ? '&kategori=neq.DRAFT_INV'
+                        ? '&kategori=not.in.(DRAFT_INV,MASTER_TTD)'
                         : (canSeePemakaian ? '&kategori=in.(ORDER,PEMAKAIAN,ARMADA,BAYAR_KRU)' : '&kategori=in.(ORDER,ARMADA,BAYAR_KRU)');
                     let lastSeenKey = `cbl_inbox_seen_at_${String(typeof activeUser !== 'undefined' ? activeUser : 'u').toLowerCase()}`;
                     let lastSeenIso = localStorage.getItem(lastSeenKey) || '';
@@ -3931,7 +3931,7 @@
                     let isAdm = isInboxAdminPusatCBL();
                     let canSeePemakaian = isAdm || isInboxPetugasRoleCBL();
 
-                    let katQuery = '&kategori=neq.DRAFT_INV';
+                    let katQuery = '&kategori=not.in.(DRAFT_INV,MASTER_TTD)';
                     if (st.tab === 'ORDER') katQuery = '&kategori=eq.ORDER';
                     else if (st.tab === 'PEMAKAIAN' && canSeePemakaian) katQuery = '&kategori=eq.PEMAKAIAN';
                     else if (st.tab === 'ARMADA') katQuery = '&kategori=eq.ARMADA';
@@ -3971,7 +3971,9 @@
                 window.toggleInboxAccordionItemCBL = toggleInboxAccordionItemCBL;
 
                 function groupInboxDeliveryTimelineCBL(list, activeTab) {
-                    if (activeTab !== 'ALL' && activeTab !== 'ARMADA') return list;
+                    let allowDeliveryGrp = (activeTab === 'ALL' || activeTab === 'ARMADA');
+                    let allowPayoutGrp = (activeTab === 'ALL' || activeTab === 'BAYAR' || activeTab === 'BAYAR_KRU');
+                    if (!allowDeliveryGrp && !allowPayoutGrp) return list;
                     let out = [];
                     let groupMap = {};
 
@@ -3979,40 +3981,60 @@
                         let kat = String(r.kategori || '').toUpperCase();
                         let judulRaw = String(r.judul || '');
                         let meta = (r.meta && typeof r.meta === 'object') ? r.meta : {};
-                        let isOrderKeluar = (kat === 'ORDER') && !(/masuk/i.test(judulRaw) || String(meta.status || '').toLowerCase() === 'masuk');
-                        let isArmadaTrip = (kat === 'ARMADA') && !(Boolean(meta.kategori_biaya) || /biaya armada/i.test(judulRaw));
+                        let isOrderKeluar = allowDeliveryGrp && (kat === 'ORDER') && !(/masuk/i.test(judulRaw) || String(meta.status || '').toLowerCase() === 'masuk');
+                        let isArmadaTrip = allowDeliveryGrp && (kat === 'ARMADA') && !(Boolean(meta.kategori_biaya) || /biaya armada/i.test(judulRaw));
+                        let isPayoutKru = allowPayoutGrp && (kat === 'BAYAR_KRU');
 
-                        if (!isOrderKeluar && !isArmadaTrip) {
+                        if (!isOrderKeluar && !isArmadaTrip && !isPayoutKru) {
                             out.push(r);
                             return;
                         }
 
-                        // Prioritaskan pengelompokan exact via meta.trip_id (dari server trigger), fallback ke Tanggal + Relasi + Total Kg
-                        let metaTripId = meta.trip_id ? Number(meta.trip_id) : 0;
                         let gKey = '';
-                        if (metaTripId > 0) {
-                            gKey = `TRIPID__${metaTripId}`;
-                        } else {
-                            let tglKey = '';
-                            if (r.created_at) {
-                                let d = new Date(r.created_at);
-                                if (!isNaN(d.getTime())) {
-                                    tglKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                        let gKind = isPayoutKru ? 'PAYOUT' : 'DELIVERY';
+
+                        if (isPayoutKru) {
+                            let cId = Number(meta.claim_id || meta.klaim_id || 0);
+                            if (cId > 0) {
+                                gKey = `CLAIMID__${cId}`;
+                            } else {
+                                let relClean = String(r.relasi || '').split('-')[0].trim().toLowerCase();
+                                let nomNum = Math.round(Number(meta.nominal) || 0);
+                                let ymKey = r.created_at ? String(r.created_at).slice(0, 7) : '';
+                                if (!relClean || nomNum <= 0) {
+                                    out.push(r);
+                                    return;
                                 }
+                                gKey = `CLAIM__${ymKey}__${relClean}__${nomNum}`;
                             }
-                            let relClean = String(r.relasi || '').split('-')[0].trim().toLowerCase();
-                            if (!relClean || !tglKey) {
-                                out.push(r);
-                                return;
+                        } else {
+                            // Prioritaskan pengelompokan exact via meta.trip_id (dari server trigger), fallback ke Tanggal + Relasi + Total Kg
+                            let metaTripId = meta.trip_id ? Number(meta.trip_id) : 0;
+                            if (metaTripId > 0) {
+                                gKey = `TRIPID__${metaTripId}`;
+                            } else {
+                                let tglKey = '';
+                                if (r.created_at) {
+                                    let d = new Date(r.created_at);
+                                    if (!isNaN(d.getTime())) {
+                                        tglKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                                    }
+                                }
+                                let relClean = String(r.relasi || '').split('-')[0].trim().toLowerCase();
+                                if (!relClean || !tglKey) {
+                                    out.push(r);
+                                    return;
+                                }
+                                let kgNum = Math.round(Number(meta.total_kg) || 0);
+                                gKey = kgNum > 0 ? `${tglKey}__${relClean}__${kgNum}` : `${tglKey}__${relClean}`;
                             }
-                            let kgNum = Math.round(Number(meta.total_kg) || 0);
-                            gKey = kgNum > 0 ? `${tglKey}__${relClean}__${kgNum}` : `${tglKey}__${relClean}`;
                         }
 
                         if (!groupMap[gKey]) {
                             let grp = {
                                 ...r,
                                 _isTimelineGroup: true,
+                                _timelineKind: gKind,
                                 _timelineKey: gKey,
                                 _timelineSteps: [r]
                             };
@@ -4028,12 +4050,34 @@
                         if (!item._isTimelineGroup || item._timelineSteps.length < 2) {
                             return item._isTimelineGroup ? item._timelineSteps[0] : item;
                         }
-                        // Urutkan langkah kronologis (Order Keluar -> Berangkat -> Selesai)
                         let steps = [...item._timelineSteps].sort((a, b) =>
                             String(a.created_at || '').localeCompare(String(b.created_at || '')) || (Number(a.id) - Number(b.id))
                         );
                         let latest = steps[steps.length - 1];
-                        let relDisplay = steps.map(s => s.relasi).find(Boolean) || latest.relasi || 'Pengantaran';
+                        let relDisplay = steps.map(s => s.relasi).find(Boolean) || latest.relasi || 'Transaksi';
+
+                        if (item._timelineKind === 'PAYOUT') {
+                            let nomDisplay = steps.map(s => Math.round(Number(s.meta?.nominal) || 0)).find(n => n > 0) || 0;
+                            let isPanggul = steps.some(s => String(s.meta?.jenis_klaim || '').toUpperCase() === 'UPAH_PANGGUL' || /panggul/i.test(String(s.judul || '')));
+                            let hasTtd = steps.some(s => String(s.meta?.stage || '').toUpperCase() === 'TTD' || String(s.meta?.status || '').toUpperCase() === 'SELESAI_TTD' || /ttd/i.test(String(s.judul || '')));
+                            let hasCair = steps.some(s => String(s.meta?.stage || '').toUpperCase() === 'PENCAIRAN' || String(s.meta?.status || '').toUpperCase() === 'CAIR' || /disetujui|cair\)/i.test(String(s.judul || '')));
+                            let nfPay = new Intl.NumberFormat('id-ID');
+                            let lblJenisPay = isPanggul ? 'Upah Panggul' : 'Insentif';
+                            return {
+                                ...latest,
+                                _isTimelineGroup: true,
+                                _timelineKind: 'PAYOUT',
+                                _timelineSteps: steps,
+                                _timelineStage: hasTtd ? 'PAYOUT_SELESAI' : (hasCair ? 'PAYOUT_CAIR' : 'PAYOUT_AJUAN'),
+                                judul: `${lblJenisPay} ${relDisplay}${nomDisplay > 0 ? ` · Rp ${nfPay.format(nomDisplay)}` : ''}`,
+                                pesan: steps.map(s => {
+                                    let jam = s.created_at ? new Date(s.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '';
+                                    return `[${jam}] ${s.judul} — ${s.pesan}`;
+                                }).join('\n')
+                            };
+                        }
+
+                        // DELIVERY TIMELINE (Order Keluar -> Berangkat -> Selesai)
                         let armDisplay = steps.map(s => (s.meta && s.meta.armada) || '').find(a => a && !/ambil sendiri/i.test(a)) || '';
                         let kgDisplay = steps.map(s => Math.round(Number(s.meta?.total_kg) || 0)).find(k => k > 0) || 0;
                         let hasSelesai = steps.some(s => String(s.meta?.status || '').toUpperCase() === 'SELESAI' || /selesai/i.test(String(s.judul || '')));
@@ -4042,6 +4086,7 @@
                         return {
                             ...latest,
                             _isTimelineGroup: true,
+                            _timelineKind: 'DELIVERY',
                             _timelineSteps: steps,
                             _timelineStage: hasSelesai ? 'SELESAI' : (hasOtw ? 'OTW' : 'ORDER'),
                             judul: armDisplay ? `${relDisplay} · ${armDisplay}` : `${relDisplay}${kgDisplay ? ` (${new Intl.NumberFormat('id-ID').format(kgDisplay)} Kg)` : ''}`,
@@ -4094,7 +4139,13 @@
 
                         let ks = { lbl: kat || 'LOG', dot: '#64748b', bg: '#f1f5f9', col: '#334155' };
                         if (r._isTimelineGroup) {
-                            if (r._timelineStage === 'SELESAI') {
+                            if (r._timelineStage === 'PAYOUT_SELESAI') {
+                                ks = { lbl: 'SELESAI ✓', dot: '#10b981', bg: '#d1fae5', col: '#047857' };
+                            } else if (r._timelineStage === 'PAYOUT_CAIR') {
+                                ks = { lbl: 'CAIR · TTD?', dot: '#a855f7', bg: '#f3e8ff', col: '#7e22ce' };
+                            } else if (r._timelineStage === 'PAYOUT_AJUAN') {
+                                ks = { lbl: 'AJUAN', dot: '#f59e0b', bg: '#fef3c7', col: '#b45309' };
+                            } else if (r._timelineStage === 'SELESAI') {
                                 ks = { lbl: 'SELESAI', dot: '#10b981', bg: '#d1fae5', col: '#047857' };
                             } else if (r._timelineStage === 'OTW') {
                                 ks = { lbl: 'OTW', dot: '#f59e0b', bg: '#fef3c7', col: '#b45309' };
@@ -4198,10 +4249,26 @@
                                 let sKat = String(s.kategori || '').toUpperCase();
                                 let sJdl = String(s.judul || '');
                                 let sMeta = (s.meta && typeof s.meta === 'object') ? s.meta : {};
-                                let isSelesaiStep = String(sMeta.status || '').toUpperCase() === 'SELESAI' || /selesai/i.test(sJdl);
-                                let isOtwStep = String(sMeta.status || '').toUpperCase() === 'BERANGKAT' || /berangkat/i.test(sJdl);
-                                let stepColor = isSelesaiStep ? '#10b981' : (isOtwStep ? '#f59e0b' : '#3b82f6');
-                                let stepTag = isSelesaiStep ? 'SELESAI' : (isOtwStep ? 'OTW' : (sKat === 'ORDER' ? 'ORDER' : sKat));
+                                let stepColor = '#3b82f6';
+                                let stepTag = sKat === 'ORDER' ? 'ORDER' : sKat;
+                                if (r._timelineKind === 'PAYOUT' || sKat === 'BAYAR_KRU') {
+                                    let stMeta = String(sMeta.stage || sMeta.status || '').toUpperCase();
+                                    if (stMeta === 'TTD' || stMeta === 'SELESAI_TTD' || /ttd/i.test(sJdl)) {
+                                        stepColor = '#10b981';
+                                        stepTag = 'TTD · SELESAI';
+                                    } else if (stMeta === 'PENCAIRAN' || stMeta === 'CAIR' || /disetujui|cair\)/i.test(sJdl)) {
+                                        stepColor = '#a855f7';
+                                        stepTag = 'PENCAIRAN';
+                                    } else {
+                                        stepColor = '#f59e0b';
+                                        stepTag = 'PENGAJUAN';
+                                    }
+                                } else {
+                                    let isSelesaiStep = String(sMeta.status || '').toUpperCase() === 'SELESAI' || /selesai/i.test(sJdl);
+                                    let isOtwStep = String(sMeta.status || '').toUpperCase() === 'BERANGKAT' || /berangkat/i.test(sJdl);
+                                    stepColor = isSelesaiStep ? '#10b981' : (isOtwStep ? '#f59e0b' : '#3b82f6');
+                                    stepTag = isSelesaiStep ? 'SELESAI' : (isOtwStep ? 'OTW' : (sKat === 'ORDER' ? 'ORDER' : sKat));
+                                }
                                 let sJam = s.created_at ? new Date(s.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '-';
                                 let isLastStep = sIdx === r._timelineSteps.length - 1;
                                 return `

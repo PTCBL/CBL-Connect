@@ -3383,9 +3383,19 @@
                         Transfer ke rekening terkait sesuai instruksi pimpinan.
                     </div>
                     <div
-                        style="width: 60%; display: flex; justify-content: space-around; text-align: center; line-height: 1.5;">
-                        <div>Diajukan Oleh,<br><br><br><br><strong>( Pak Agus )</strong></div>
-                        <div>Disetujui Oleh,<br><br><br><br><strong>( Admin Pusat )</strong></div>
+                        style="width: 60%; display: flex; justify-content: space-around; text-align: center; line-height: 1.4;">
+                        <div style="min-width:140px;">
+                            <div>Diajukan Oleh,</div>
+                            <div id="pdf_panggul_ttd_agus" style="height:60px; display:flex; align-items:center; justify-content:center; margin:2px 0;"></div>
+                            <div><strong>( Pak Agus )</strong></div>
+                            <div id="pdf_panggul_ttd_agus_ts" style="font-size:8px; color:#475569;"></div>
+                        </div>
+                        <div style="min-width:140px;">
+                            <div>Disetujui Oleh,</div>
+                            <div id="pdf_panggul_ttd_admin" style="height:60px; display:flex; align-items:center; justify-content:center; margin:2px 0;"></div>
+                            <div><strong>( A. Wildan )</strong></div>
+                            <div id="pdf_panggul_ttd_admin_ts" style="font-size:8px; color:#475569;"></div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -8326,6 +8336,7 @@
             <script src="jurnal_logic.js"></script>
             <script src="trip_logic.js?v=178"></script>
             <script src="trip_dompet_logic.js?v=178"></script>
+            <script src="ttd_digital_logic.js?v=1"></script>
             <script src="trip_admin_logic.js?v=178"></script>
             <script src="trip_report_logic.js?v=178"></script>
             <script src="push_logic.js?v=139"></script>

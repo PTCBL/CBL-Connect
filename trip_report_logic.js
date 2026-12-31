@@ -2843,8 +2843,13 @@ function renderDompetPakAgusUI() {
                 </div>
                 <div style="text-align:right; flex-shrink:0;">
                     <div style="font-size:13px; font-weight:900; color:${k.status === 'DITOLAK' ? '#94a3b8' : '#dc2626'};">-Rp ${nf.format(k.nominal)}</div>
-                    <div style="display:inline-flex; gap:4px; margin-top:3px;">
-                        ${isPanggul ? `<button type="button" onclick="cetakSlipUpahPanggulAgus({ nominalAjuan: ${k.nominal}, tglAjuan: '${k.tanggal || ''}', catatan: '${safeCat}' })" style="background:#f3e8ff; color:#7e22ce; border:1px solid #d8b4fe; font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:5px; cursor:pointer;">Slip</button>` : ''}
+                    <div style="display:inline-flex; gap:4px; margin-top:3px; flex-wrap:wrap; justify-content:flex-end;">
+                        ${k.status === 'CAIR' ? (
+                            (k.ttd_kru && k.ttd_kru.url)
+                                ? `<span style="background:#dcfce7; color:#15803d; border:1px solid #86efac; font-size:9.5px; font-weight:800; padding:2px 6px; border-radius:5px;">✅ TTD Lengkap</span>`
+                                : `<button type="button" onclick="bukaModalTtdKlaimInAppCBL(${k.id})" style="background:#1d4ed8; color:#fff; border:none; font-size:9.5px; font-weight:800; padding:3px 8px; border-radius:5px; cursor:pointer;">✍️ Tanda Tangani</button>`
+                        ) : ''}
+                        ${isPanggul ? `<button type="button" onclick="cetakSlipUpahPanggulAgus({ claimId: ${k.id}, nominalAjuan: ${k.nominal}, tglAjuan: '${k.tanggal || ''}', catatan: '${safeCat}' })" style="background:#f3e8ff; color:#7e22ce; border:1px solid #d8b4fe; font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:5px; cursor:pointer;">Slip</button>` : ''}
                         ${k.status === 'MENUNGGU' ? `<button type="button" onclick="batalkanKlaimPencairanKru(${k.id})" style="background:#fff; color:#dc2626; border:1px solid #fecaca; font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:5px; cursor:pointer;">Batalkan</button>` : ''}
                     </div>
                 </div>
@@ -2994,6 +2999,51 @@ async function cetakSlipUpahPanggulAgus(opts = {}) {
     if (periodePdf) {
         periodePdf.innerText = `Rekapitulasi: ${namaBulan} ${thn}` + (opts.nominalAjuan ? ` • Ajuan Cair: Rp ${nf.format(opts.nominalAjuan)}` : '');
     }
+
+    // Pasang TTD Digital Pak Agus & Admin (A. Wildan) ke template PDF Slip Upah Panggul
+    try {
+        let elTtdAgus = document.getElementById('pdf_panggul_ttd_agus');
+        let elTtdAgusTs = document.getElementById('pdf_panggul_ttd_agus_ts');
+        let elTtdAdm = document.getElementById('pdf_panggul_ttd_admin');
+        let elTtdAdmTs = document.getElementById('pdf_panggul_ttd_admin_ts');
+        if (elTtdAgus) elTtdAgus.innerHTML = '';
+        if (elTtdAgusTs) elTtdAgusTs.innerText = '';
+        if (elTtdAdm) elTtdAdm.innerHTML = '';
+        if (elTtdAdmTs) elTtdAdmTs.innerText = '';
+
+        let claimObj = opts.claimObj || null;
+        if (!claimObj && opts.claimId && typeof SUPA_URL !== 'undefined') {
+            let rC = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?id=eq.${encodeURIComponent(opts.claimId)}&select=*&limit=1`, {
+                headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+            });
+            if (rC.ok) {
+                let rowsC = await rC.json();
+                if (Array.isArray(rowsC) && rowsC[0] && typeof parseKlaimKruRecord === 'function') {
+                    claimObj = parseKlaimKruRecord(rowsC[0]);
+                }
+            }
+        }
+        let ttdAgus = claimObj && claimObj.ttd_kru && claimObj.ttd_kru.url ? claimObj.ttd_kru : null;
+        let ttdAdm = claimObj && claimObj.ttd_admin && claimObj.ttd_admin.url ? claimObj.ttd_admin : null;
+        if (!ttdAdm && typeof window.ambilMasterTtdAdminCBL === 'function') {
+            let mAdm = await window.ambilMasterTtdAdminCBL(false);
+            if (mAdm && mAdm.url) {
+                ttdAdm = { url: mAdm.url, signed_at: (claimObj && claimObj.disetujui_pada) || new Date().toISOString() };
+            }
+        }
+        if (ttdAgus && elTtdAgus) {
+            elTtdAgus.innerHTML = `<img src="${ttdAgus.url}" crossorigin="anonymous" style="max-height:56px; max-width:135px; object-fit:contain; display:block;" alt="TTD Pak Agus">`;
+            if (elTtdAgusTs && typeof window.formatWaktuTtdIndoCBL === 'function') {
+                elTtdAgusTs.innerText = `TTD Digital: ${window.formatWaktuTtdIndoCBL(ttdAgus.signed_at)}`;
+            }
+        }
+        if (ttdAdm && elTtdAdm) {
+            elTtdAdm.innerHTML = `<img src="${ttdAdm.url}" crossorigin="anonymous" style="max-height:56px; max-width:135px; object-fit:contain; display:block;" alt="TTD Admin">`;
+            if (elTtdAdmTs && typeof window.formatWaktuTtdIndoCBL === 'function') {
+                elTtdAdmTs.innerText = `TTD Digital: ${window.formatWaktuTtdIndoCBL(ttdAdm.signed_at)}`;
+            }
+        }
+    } catch (eTtdPgl) { }
 
     let namaFile = `Pengajuan_Upah_Panggul_Agus_${namaBulan}_${thn}.pdf`;
     let appScreen = document.getElementById('app-screen');

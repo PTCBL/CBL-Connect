@@ -859,6 +859,20 @@ async function eksekusiAccKlaimAdmin(klaimId) {
         }
 
         let oldMeta = parseManifestSafe(klaim._raw)[0] || {};
+        let ttdAdminObj = oldMeta.ttd_admin || null;
+        try {
+            if (typeof window.ambilMasterTtdAdminCBL === 'function') {
+                let mTtd = await window.ambilMasterTtdAdminCBL(false);
+                if (mTtd && mTtd.url) {
+                    ttdAdminObj = {
+                        url: mTtd.url,
+                        signed_at: nowIso,
+                        signed_by: mTtd.signed_by || 'A. Wildan'
+                    };
+                }
+            }
+        } catch (eTtdAdm) { }
+
         let newMeta = {
             ...oldMeta,
             status: 'CAIR',
@@ -871,7 +885,8 @@ async function eksekusiAccKlaimAdmin(klaimId) {
             disetujui_oleh: activeUser || 'Admin',
             alasan_tolak: '',
             cashflow_id: cashflowId,
-            bukti_url: buktiUrl || oldMeta.bukti_url || ''
+            bukti_url: buktiUrl || oldMeta.bukti_url || '',
+            ttd_admin: ttdAdminObj
         };
 
         let res = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman?id=eq.${klaimId}`, {
@@ -889,10 +904,10 @@ async function eksekusiAccKlaimAdmin(klaimId) {
             window.catatInboxLogCBL({
                 kategori: 'BAYAR_KRU',
                 judul: `Pencairan Disetujui (CAIR): ${klaim.nama_kru}`,
-                pesan: `Rp ${nf.format(klaim.nominal)} via ${metode}${catatanFinalAcc ? ` · ${catatanFinalAcc}` : ''}`,
+                pesan: `Rp ${nf.format(klaim.nominal)} via ${metode}${catatanFinalAcc ? ` · ${catatanFinalAcc}` : ''}${ttdAdminObj ? ' · ✍️ TTD Admin terpasang' : ''}`,
                 pengirim: activeUser || 'Admin',
                 relasi: klaim.nama_kru,
-                meta: { nominal: klaim.nominal, metode, status: 'CAIR' }
+                meta: { claim_id: Number(klaimId), stage: 'PENCAIRAN', nominal: klaim.nominal, metode, status: 'CAIR', jenis_klaim: klaim.jenis_klaim || 'INSENTIF_MUAT' }
             });
         }
         alert(`✅ Pencairan Rp ${nf.format(klaim.nominal)} untuk ${klaim.nama_kru} telah disetujui${masukRembes ? ' & tersinkron ke Dompet Rembes' : ''}.`);

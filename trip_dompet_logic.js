@@ -437,6 +437,15 @@ async function loadDompetDriver(filterMode = currentDompetFilter) {
                                     <span class="material-symbols-outlined" style="font-size:11px;">receipt</span> Lihat Bukti
                                 </a>
                             ` : ''}
+                            ${k.status === 'CAIR' ? (
+                                (k.ttd_kru && k.ttd_kru.url)
+                                    ? `<div style="margin-top:4px; display:inline-flex; align-items:center; gap:4px; justify-content:flex-end;">
+                                           <span style="background:#dcfce7; color:#15803d; border:1px solid #86efac; font-size:9px; font-weight:800; padding:2px 6px; border-radius:5px;">✅ TTD Lengkap</span>
+                                       </div>`
+                                    : `<div style="margin-top:4px;">
+                                           <button type="button" onclick="bukaModalTtdKlaimInAppCBL(${k.id})" style="background:#1d4ed8; color:#ffffff; border:none; font-size:9.5px; font-weight:800; padding:3px 8px; border-radius:6px; cursor:pointer;">✍️ Tanda Tangani Kuitansi</button>
+                                       </div>`
+                            ) : ''}
                             ${k.status === 'MENUNGGU' ? `
                                 <button type="button" onclick="batalkanKlaimPencairanKru(${k.id})" style="margin-top:4px; background:#ffffff; color:#dc2626; border:1px solid #fecaca; font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:5px; cursor:pointer;">Batalkan</button>
                             ` : ''}
@@ -1046,6 +1055,16 @@ async function simpanPengajuanPencairanKru() {
             }
         }
 
+        let ttdAdminDirect = null;
+        if (isDirect && typeof window.ambilMasterTtdAdminCBL === 'function') {
+            try {
+                let mAdm = await window.ambilMasterTtdAdminCBL(false);
+                if (mAdm && mAdm.url) {
+                    ttdAdminDirect = { url: mAdm.url, signed_at: nowIso, signed_by: mAdm.signed_by || 'A. Wildan' };
+                }
+            } catch (eTtdD) { }
+        }
+
         let claimMeta = {
             user_id: target.userId,
             nama_kru: target.nama,
@@ -1065,7 +1084,8 @@ async function simpanPengajuanPencairanKru() {
             catatan: catatan,
             disetujui_oleh: isDirect ? (activeUser || 'Admin') : '',
             cashflow_id: cashflowId,
-            snapshot_slip: snapshotSlip
+            snapshot_slip: snapshotSlip,
+            ttd_admin: ttdAdminDirect
         };
 
         let labelJenis = isUpahPanggul ? 'Upah Panggul' : 'Insentif Muat';
@@ -1083,15 +1103,21 @@ async function simpanPengajuanPencairanKru() {
             manifest_items: [claimMeta]
         };
 
+        let headersRep = { ...headers, 'Prefer': 'return=representation' };
         let res = await fetch(`${SUPA_URL}/rest/v1/trip_pengiriman`, {
             method: 'POST',
-            headers,
+            headers: headersRep,
             body: JSON.stringify(payload)
         });
         if (!res.ok) {
             let errTxt = await res.text().catch(() => '');
             throw new Error(errTxt || 'Gagal menyimpan pencairan.');
         }
+        let insertedClaimId = null;
+        try {
+            let insRows = await res.json();
+            if (Array.isArray(insRows) && insRows[0] && insRows[0].id) insertedClaimId = Number(insRows[0].id);
+        } catch (eIns) { }
 
         if (typeof window.catatInboxLogCBL === 'function') {
             let nfKLog = new Intl.NumberFormat('id-ID');
@@ -1101,7 +1127,7 @@ async function simpanPengajuanPencairanKru() {
                 pesan: `Rp ${nfKLog.format(nominal)} (${isDirect ? 'CAIR' : 'MENUNGGU ACC'})${catatan ? ` · ${catatan}` : ''}`,
                 pengirim: isDirect ? (activeUser || 'Admin') : target.nama,
                 relasi: target.nama,
-                meta: { nominal, status: isDirect ? 'CAIR' : 'MENUNGGU', jenis: labelJenis }
+                meta: { claim_id: insertedClaimId, stage: isDirect ? 'PENCAIRAN' : 'PENGAJUAN', nominal, status: isDirect ? 'CAIR' : 'MENUNGGU', jenis: labelJenis, jenis_klaim: jenisKlaim }
             });
         }
 
@@ -1983,7 +2009,9 @@ function parseKlaimKruRecord(r) {
         disetujui_oleh: m.disetujui_oleh || '',
         alasan_tolak: m.alasan_tolak || '',
         bukti_url: m.bukti_url || '',
-        snapshot_slip: m.snapshot_slip || null
+        snapshot_slip: m.snapshot_slip || null,
+        ttd_kru: m.ttd_kru || null,
+        ttd_admin: m.ttd_admin || null
     };
 }
 window.parseKlaimKruRecord = parseKlaimKruRecord;
@@ -2133,6 +2161,32 @@ async function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = n
     let sumberHakSubLabel = totalRitValid > 0
         ? `Cut-off s/d ${formatTglPendekIndoCBL(slipPeriodeEnd)} · ${nf.format(totalRitValid)} orderan · Porsi bersih: ${rumusHakDetailStr}`
         : `Akumulasi hak insentif s/d ${formatTglPendekIndoCBL(slipPeriodeEnd)}`;
+
+    let ttdAdminSlip = (frozenClaimParam && frozenClaimParam.ttd_admin && frozenClaimParam.ttd_admin.url) ? frozenClaimParam.ttd_admin : null;
+    if (!ttdAdminSlip && typeof window.ambilMasterTtdAdminCBL === 'function') {
+        try {
+            let mAdmSlip = await window.ambilMasterTtdAdminCBL(false);
+            if (mAdmSlip && mAdmSlip.url) {
+                ttdAdminSlip = { url: mAdmSlip.url, signed_at: (frozenClaimParam && frozenClaimParam.disetujui_pada) || new Date().toISOString(), signed_by: mAdmSlip.signed_by || 'A. Wildan' };
+            }
+        } catch (eTtdS) { }
+    }
+    let ttdKruSlip = (frozenClaimParam && frozenClaimParam.ttd_kru && frozenClaimParam.ttd_kru.url) ? frozenClaimParam.ttd_kru : null;
+    let fmtTtdTs = (iso) => (typeof window.formatWaktuTtdIndoCBL === 'function' ? window.formatWaktuTtdIndoCBL(iso) : '');
+
+    let adminSigHtml = ttdAdminSlip
+        ? `<div style="height:46px; display:flex; align-items:center; justify-content:center; margin:4px 0 2px 0;"><img src="${ttdAdminSlip.url}" crossorigin="anonymous" alt="TTD Admin" style="max-height:44px; max-width:150px; object-fit:contain; display:block;"></div>
+           <div style="border-top:1px solid #334155; padding-top:4px; font-weight:800;">A. Wildan<br><span style="font-weight:normal; font-size:10px; color:#475569;">Kepala Divisi Pakan</span><br><span style="font-weight:normal; font-size:8.5px; color:#15803d;">TTD Digital: ${fmtTtdTs(ttdAdminSlip.signed_at)}</span></div>`
+        : `<div class="sig-line">A. Wildan<br><span style="font-weight:normal; font-size:10px; color:#475569;">Kepala Divisi Pakan</span></div>`;
+
+    let kruSigHtml = ttdKruSlip
+        ? `<div style="height:46px; display:flex; align-items:center; justify-content:center; margin:4px 0 2px 0;"><img src="${ttdKruSlip.url}" crossorigin="anonymous" alt="TTD Kru" style="max-height:44px; max-width:150px; object-fit:contain; display:block;"></div>
+           <div style="border-top:1px solid #334155; padding-top:4px; font-weight:800;">${meUser.nama}<br><span style="font-weight:normal; font-size:10px; color:#475569; text-transform:capitalize;">${meUser.role || 'Kru Lapangan'}</span><br><span style="font-weight:normal; font-size:8.5px; color:#15803d;">TTD Digital: ${fmtTtdTs(ttdKruSlip.signed_at)}</span></div>`
+        : `<div class="sig-line">${meUser.nama}<br><span style="font-weight:normal; font-size:10px; color:#475569; text-transform:capitalize;">${meUser.role || 'Kru Lapangan'}</span></div>`;
+
+    let waTtdFooter = ttdKruSlip
+        ? `✅ Kuitansi sudah ditandatangani digital. Cek rincian mutasi & rit:\\n${verificationUrl}`
+        : `Terlampir kuitansi pencairan saldo. Silakan klik link berikut untuk cek rincian & bubuhkan *TTD Digital Tanda Terima* langsung dari HP:\\n${verificationUrl}`;
 
     printWindow.document.open();
     printWindow.document.write(`
@@ -2315,11 +2369,11 @@ async function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = n
                 <div class="sig-row">
                     <div>
                         <div>Disetujui Oleh,</div>
-                        <div class="sig-line">A. Wildan<br><span style="font-weight:normal; font-size:10px; color:#475569;">Kepala Divisi Pakan</span></div>
+                        ${adminSigHtml}
                     </div>
                     <div>
                         <div>Diterima Oleh,</div>
-                        <div class="sig-line">${meUser.nama}<br><span style="font-weight:normal; font-size:10px; color:#475569; text-transform:capitalize;">${meUser.role || 'Kru Lapangan'}</span></div>
+                        ${kruSigHtml}
                     </div>
                 </div>
             </div>
@@ -2334,7 +2388,7 @@ async function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = n
                     + "• Dicairkan Sekarang: *Rp ${nf.format(nominalCair)}*\\n"
                     + "• Rentang Periode: *${periodeCairLabel}*\\n"
                     + "• Sisa Saldo Tabungan: *${sisaSaldoLabel}*\\n\\n"
-                    + "Terlampir kuitansi PDF pencairan saldo. Cek rincian mutasi & rit digital:\\n${verificationUrl}";
+                    + "${waTtdFooter}";
 
                 function salinTeksKeClipboard(teks) {
                     try {
@@ -2479,6 +2533,7 @@ async function bukaModalAuditKlaimPublik(kruNama, periodeLabel, claimIdParam = n
 
         <main style="flex:1; overflow-y:auto; padding:16px; max-width:760px; width:100%; margin:0 auto; box-sizing:border-box;">
             <div id="audit-claim-summary-box" style="margin-bottom:12px;"></div>
+            <div id="audit-claim-ttd-box"></div>
             <div style="margin-bottom:12px;">
                 <input type="text" id="cari-audit-card-input" placeholder="🔍 Cari nama konsumen, tanggal, atau pencairan..." 
                        oninput="typeof cblDebounceCall === 'function' ? cblDebounceCall('auditKlaimSearch', () => filterCardsAuditKlaim(this.value), 180) : filterCardsAuditKlaim(this.value)" 
@@ -2649,6 +2704,11 @@ async function bukaModalAuditKlaimPublik(kruNama, periodeLabel, claimIdParam = n
             }
         }
 
+        let ttdBox = document.getElementById("audit-claim-ttd-box");
+        if (ttdBox && targetClaim && typeof window.renderPanelTtdDiAuditPublikCBL === "function") {
+            await window.renderPanelTtdDiAuditPublikCBL(ttdBox, targetClaim, targetUser);
+        }
+
         let container = document.getElementById("audit-cards-container");
         if (!container) return;
         events.reverse();
@@ -2715,6 +2775,11 @@ async function bukaModalAuditKlaimPublik(kruNama, periodeLabel, claimIdParam = n
 
         container.innerHTML = cardsHtml;
     } catch (e) {
+        let ttdBox = document.getElementById("audit-claim-ttd-box");
+        if (ttdBox && targetClaim && typeof window.renderPanelTtdDiAuditPublikCBL === "function") {
+            await window.renderPanelTtdDiAuditPublikCBL(ttdBox, targetClaim, targetUser);
+        }
+
         let container = document.getElementById("audit-cards-container");
         if (container) {
             container.innerHTML = `<div style="text-align:center; padding:30px; color:#dc2626; font-weight:700;">❌ ${e.message}</div>`;
@@ -3516,13 +3581,33 @@ async function renderRekapPayrollAdmin(filterMode = currentAdminPayrollFilter) {
         `;
     }
 
-    // 3. Render Panel Pengajuan Pencairan Pending
+    // 3. Render Panel Pengajuan Pencairan Pending + Tombol Master TTD Digital Admin
     if (pendingCountEl) pendingCountEl.innerText = pendingClaims.length;
     if (pendingBox) {
+        let masterTtdNow = null;
+        try {
+            if (typeof window.ambilMasterTtdAdminCBL === 'function') {
+                masterTtdNow = await window.ambilMasterTtdAdminCBL(false);
+            }
+        } catch (eMT) { }
+        let masterTtdBannerHtml = `
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 11px; background:${masterTtdNow ? '#f0fdf4' : '#eff6ff'}; border:1px solid ${masterTtdNow ? '#86efac' : '#93c5fd'}; border-radius:10px; margin-bottom:10px;">
+                <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+                    ${masterTtdNow ? `<img src="${masterTtdNow.url}" alt="TTD Admin" style="height:28px; max-width:75px; object-fit:contain; background:#fff; border:1px solid #bbf7d0; border-radius:6px; padding:2px 5px;">` : `<span style="font-size:18px;">✍️</span>`}
+                    <div>
+                        <div style="font-size:11.5px; font-weight:800; color:${masterTtdNow ? '#15803d' : '#1e3a8a'};">${masterTtdNow ? 'Master TTD Admin Aktif (Otomatis Nempel)' : 'Atur Master TTD Digital Admin'}</div>
+                        <div style="font-size:10px; color:#64748b;">${masterTtdNow ? 'Otomatis tertanam di setiap Kuitansi Insentif & Slip Panggul yang di-ACC' : 'Buat 1x agar otomatis menempel di kuitansi & bisa diperbarui kapan saja'}</div>
+                    </div>
+                </div>
+                <button type="button" onclick="bukaModalAturMasterTtdAdminCBL()" style="background:${masterTtdNow ? '#ffffff' : '#1d4ed8'}; color:${masterTtdNow ? '#15803d' : '#ffffff'}; border:1px solid ${masterTtdNow ? '#86efac' : '#1d4ed8'}; padding:6px 11px; border-radius:8px; font-size:11px; font-weight:800; cursor:pointer;">
+                    ${masterTtdNow ? '✍️ Perbarui TTD' : '✍️ Buat Master TTD'}
+                </button>
+            </div>
+        `;
         if (pendingClaims.length === 0) {
-            pendingBox.innerHTML = `<div style="font-size:11.5px; color:#64748b; font-style:italic; padding:6px 0;">Tidak ada pengajuan pencairan menunggu persetujuan saat ini.</div>`;
+            pendingBox.innerHTML = masterTtdBannerHtml + `<div style="font-size:11.5px; color:#64748b; font-style:italic; padding:6px 0;">Tidak ada pengajuan pencairan menunggu persetujuan saat ini.</div>`;
         } else {
-            pendingBox.innerHTML = pendingClaims.map(k => {
+            pendingBox.innerHTML = masterTtdBannerHtml + pendingClaims.map(k => {
                 let isPanggulKlaim = (k.jenis_klaim === 'UPAH_PANGGUL');
                 let isGilingKlaim = (k.jenis_klaim === 'UPAH_GILING');
                 let isNonWalletKlaim = isPanggulKlaim || isGilingKlaim;
@@ -3594,22 +3679,36 @@ async function renderRekapPayrollAdmin(filterMode = currentAdminPayrollFilter) {
                 let buktiBtn = (k.bukti_url && k.bukti_url !== '-')
                     ? `<a href="${k.bukti_url}" target="_blank" style="background:#f8fafc; color:#475569; border:1px solid #cbd5e1; padding:5px 8px; border-radius:7px; font-size:10.5px; font-weight:800; text-decoration:none; display:inline-flex; align-items:center; gap:3px;"><span class="material-symbols-outlined" style="font-size:14px;">receipt_long</span> Bukti</a>`
                     : '';
+                let hasTtdKru = Boolean(k.ttd_kru && k.ttd_kru.url);
+                let safeNamaArg = String(k.nama_kru || 'Kru').replace(/'/g, "\\'");
+                let safePerArg = String(k.periode_label || 'Pencairan').replace(/'/g, "\\'");
+                let ttdBadgeHtml = (!isGilingKlaim)
+                    ? (hasTtdKru
+                        ? `<span style="font-size:9.5px; font-weight:800; color:#15803d; background:#dcfce7; border:1px solid #86efac; padding:1px 6px; border-radius:99px; margin-left:4px;">✅ TTD Lengkap</span>`
+                        : `<span style="font-size:9.5px; font-weight:800; color:#b45309; background:#fef3c7; border:1px solid #fde68a; padding:1px 6px; border-radius:99px; margin-left:4px;">⏳ Belum TTD Kru</span>`)
+                    : '';
+                let ttdActionBtn = (!isGilingKlaim)
+                    ? (hasTtdKru
+                        ? `<button type="button" onclick="resetTtdKruAdminCBL(${k.id}, '${safeNamaArg}')" title="Reset TTD jika salah coret" style="background:#ffffff; color:#64748b; border:1px solid #cbd5e1; padding:5px 7px; border-radius:7px; font-size:10px; font-weight:700; cursor:pointer;">Reset TTD</button>`
+                        : `<button type="button" onclick="kirimLinkTtdKlaimWaCBL(${k.id}, '${safeNamaArg}', ${k.nominal}, '${safePerArg}', '${k.jenis_klaim || 'INSENTIF_MUAT'}')" style="background:#16a34a; color:#ffffff; border:none; padding:5px 9px; border-radius:7px; font-size:10.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">📤 Kirim Link TTD</button>`)
+                    : '';
                 let slipBtn = isPanggulKlaim
-                    ? `<button type="button" onclick="cetakSlipUpahPanggulAgus({ nominalAjuan: ${k.nominal}, tglAjuan: '${k.tanggal || ''}', catatan: '${String(k.catatan || '').replace(/'/g, "\\'")}' })" style="background:#ffffff; color:#7e22ce; border:1px solid #d8b4fe; padding:5px 9px; border-radius:7px; font-size:10.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:3px;"><span class="material-symbols-outlined" style="font-size:14px;">print</span> Cetak Ulang Slip</button>`
+                    ? `<button type="button" onclick="cetakSlipUpahPanggulAgus({ claimId: ${k.id}, nominalAjuan: ${k.nominal}, tglAjuan: '${k.tanggal || ''}', catatan: '${String(k.catatan || '').replace(/'/g, "\\'")}' })" style="background:#ffffff; color:#7e22ce; border:1px solid #d8b4fe; padding:5px 9px; border-radius:7px; font-size:10.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:3px;"><span class="material-symbols-outlined" style="font-size:14px;">print</span> ${hasTtdKru ? 'Cetak Slip (TTD ✓)' : 'Cetak Slip'}</button>`
                     : (!isGilingKlaim
-                        ? `<button type="button" onclick="cetakSlipDariPengajuanAdmin(${k.id})" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; padding:5px 9px; border-radius:7px; font-size:10.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:3px;"><span class="material-symbols-outlined" style="font-size:14px;">print</span> Cetak Ulang Slip</button>`
+                        ? `<button type="button" onclick="cetakSlipDariPengajuanAdmin(${k.id})" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; padding:5px 9px; border-radius:7px; font-size:10.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:3px;"><span class="material-symbols-outlined" style="font-size:14px;">print</span> ${hasTtdKru ? 'Cetak Slip (TTD ✓)' : 'Cetak Ulang Slip'}</button>`
                         : '');
                 return `
-                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 10px; background:#ffffff; border:1px solid #e2e8f0; border-radius:9px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 10px; background:#ffffff; border:1px solid ${hasTtdKru ? '#86efac' : '#e2e8f0'}; border-radius:9px;">
                         <div>
-                            <div style="font-size:12px; font-weight:800; color:#0f172a;">
-                                ${k.nama_kru} <span style="font-size:10px; font-weight:700; color:#15803d; background:#dcfce7; padding:1px 6px; border-radius:99px; margin-left:4px;">CAIR</span>
+                            <div style="font-size:12px; font-weight:800; color:#0f172a; display:flex; align-items:center; flex-wrap:wrap; gap:2px;">
+                                <span>${k.nama_kru}</span> <span style="font-size:10px; font-weight:700; color:#15803d; background:#dcfce7; padding:1px 6px; border-radius:99px; margin-left:4px;">CAIR</span>${ttdBadgeHtml}
                             </div>
                             <div style="font-size:10.5px; color:#475569; margin-top:2px;">
                                 <b style="color:#0f172a;">Rp ${nf.format(k.nominal)}</b> • ${jenisLbl}${metodeLbl} • ${tglDisp}${k.catatan ? ` • <i>${k.catatan}</i>` : ''}
                             </div>
                         </div>
                         <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
+                            ${ttdActionBtn}
                             ${buktiBtn}
                             ${slipBtn}
                         </div>
