@@ -2662,11 +2662,26 @@ async function loadDompetPakAgus() {
         });
         let totalHakPanggul = Math.round(totalKgPanggulAll * 25);
 
-        // 2. Hitung Insentif Bantu Muat Pak Agus sejak Cutoff
+        // Aturan Cut-Off Tgl 25 untuk Pak Agus (terkunci sampai akhir tgl 25 terakhir)
+        let eligibleCutoffAgus = (typeof getLatestEligibleCutoffCycle25 === 'function')
+            ? getLatestEligibleCutoffCycle25(new Date())
+            : { startDate: '2026-12-01', endDate: '2026-12-25', shortRange: '01 Des 2026 – 25 Des 2026', nextUnlockLabel: '25 Jan 2027', month: 12, nextUnlockDate: '2027-01-25' };
+
+        let totalKgPanggulCutoff = 0;
+        Object.entries(dailyPanggul || {}).forEach(([tglP, kgP]) => {
+            if (tglP && tglP <= eligibleCutoffAgus.endDate) totalKgPanggulCutoff += (Number(kgP) || 0);
+        });
+        let totalHakPanggulCutoff = Math.round(totalKgPanggulCutoff * 25);
+
+        // 2. Hitung Insentif Bantu Muat Pak Agus sejak Cutoff (Total & Cut-Off Tgl 25)
         let selesaiTrips = (Array.isArray(allCutoffTrips) ? allCutoffTrips : []).filter(tr => tr.status_trip === 'SELESAI');
         let akumulasi = hitungAkumulasiInsentifPeriode(selesaiTrips, users);
         let uAgusMuat = akumulasi.userMap[agusUser.id] || { totalBersih: 0, tripCount: 0, totalKgPorsi: 0 };
         let totalHakMuat = uAgusMuat.totalBersih || 0;
+
+        let selesaiTripsCutoff = selesaiTrips.filter(tr => tr.tanggal && tr.tanggal <= eligibleCutoffAgus.endDate);
+        let akumCutoffAgus = hitungAkumulasiInsentifPeriode(selesaiTripsCutoff, users);
+        let totalHakMuatCutoff = akumCutoffAgus.userMap[agusUser.id]?.totalBersih || 0;
 
         let myMuatTrips = selesaiTrips.filter(tr =>
             tr.armada !== KLAIM_KRU_ARMADA_SENTINEL &&
@@ -2682,12 +2697,14 @@ async function loadDompetPakAgus() {
         let cairPanggul = claimsPanggul.filter(k => k.status === 'CAIR').reduce((s, k) => s + k.nominal, 0);
         let pendingPanggul = claimsPanggul.filter(k => k.status === 'MENUNGGU').reduce((s, k) => s + k.nominal, 0);
         let sisaPanggul = Math.max(0, totalHakPanggul - cairPanggul);
-        let availPanggul = Math.max(0, sisaPanggul - pendingPanggul);
+        let availPanggul = Math.max(0, totalHakPanggulCutoff - cairPanggul - pendingPanggul);
+        let berjalanPanggul = Math.max(0, totalHakPanggul - totalHakPanggulCutoff);
 
         let cairMuat = claimsMuat.filter(k => k.status === 'CAIR').reduce((s, k) => s + k.nominal, 0);
         let pendingMuat = claimsMuat.filter(k => k.status === 'MENUNGGU').reduce((s, k) => s + k.nominal, 0);
         let sisaMuat = Math.max(0, totalHakMuat - cairMuat);
-        let availMuat = Math.max(0, sisaMuat - pendingMuat);
+        let availMuat = Math.max(0, totalHakMuatCutoff - cairMuat - pendingMuat);
+        let berjalanMuat = Math.max(0, totalHakMuat - totalHakMuatCutoff);
 
         let totalGabungan = sisaPanggul + sisaMuat;
 
@@ -2699,6 +2716,9 @@ async function loadDompetPakAgus() {
             claimsMuat,
             availPanggul,
             availMuat,
+            berjalanPanggul,
+            berjalanMuat,
+            eligibleCutoff: eligibleCutoffAgus,
             sisaPanggul,
             sisaMuat
         });
@@ -2712,11 +2732,15 @@ async function loadDompetPakAgus() {
         let btnP = document.getElementById('btn-cair-agus-panggul');
         let btnM = document.getElementById('btn-cair-agus-muat');
 
+        let cutStartShort = eligibleCutoffAgus.startDate.slice(8, 10);
+        let cutEndShort = eligibleCutoffAgus.endDate.slice(8, 10);
+        let nextUnlockShort = eligibleCutoffAgus.nextUnlockLabel || '25 Bln Depan';
+
         if (elTot) elTot.innerText = `Rp ${nf.format(totalGabungan)}`;
         if (elSP) elSP.innerText = `Rp ${nf.format(sisaPanggul)}`;
-        if (elMP) elMP.innerText = `Hak: Rp ${nf.format(totalHakPanggul)} • Cair: Rp ${nf.format(cairPanggul)}${pendingPanggul > 0 ? ` • Ajukan: Rp ${nf.format(pendingPanggul)}` : ''}`;
+        if (elMP) elMP.innerHTML = `Siap Cair (${cutStartShort}–${cutEndShort}): <b>Rp ${nf.format(availPanggul)}</b> • Berjalan (s/d ${nextUnlockShort}): <b>Rp ${nf.format(berjalanPanggul)}</b>${pendingPanggul > 0 ? ` • Ajukan: Rp ${nf.format(pendingPanggul)}` : ''}`;
         if (elSM) elSM.innerText = `Rp ${nf.format(sisaMuat)}`;
-        if (elMM) elMM.innerText = `Hak: Rp ${nf.format(totalHakMuat)} • Cair: Rp ${nf.format(cairMuat)}${pendingMuat > 0 ? ` • Ajukan: Rp ${nf.format(pendingMuat)}` : ''}`;
+        if (elMM) elMM.innerHTML = `Siap Cair (${cutStartShort}–${cutEndShort}): <b>Rp ${nf.format(availMuat)}</b> • Berjalan (s/d ${nextUnlockShort}): <b>Rp ${nf.format(berjalanMuat)}</b>${pendingMuat > 0 ? ` • Ajukan: Rp ${nf.format(pendingMuat)}` : ''}`;
 
         if (btnP) {
             btnP.disabled = availPanggul <= 0;
@@ -3385,21 +3409,29 @@ function bukaModalAjukanCairAgus(jenisKlaim) {
     let st = window._dompetAgusState;
     if (!st.user) return alert("Data akun Pak Agus belum termuat.");
     let isPanggul = (jenisKlaim === 'UPAH_PANGGUL');
+    let cyc = st.eligibleCutoff || (typeof getLatestEligibleCutoffCycle25 === 'function' ? getLatestEligibleCutoffCycle25(new Date()) : null);
     let maxNom = isPanggul ? (st.availPanggul || 0) : (st.availMuat || 0);
+    let berjalanNom = isPanggul ? (st.berjalanPanggul || 0) : (st.berjalanMuat || 0);
+    let nf = new Intl.NumberFormat('id-ID');
+
     if (maxNom <= 0) {
-        return alert(isPanggul
-            ? "Saldo Upah Panggul yang dapat diajukan saat ini Rp 0 (atau sedang menunggu persetujuan Admin)."
-            : "Saldo Insentif Bantu Muat yang dapat diajukan saat ini Rp 0 (atau sedang menunggu persetujuan Admin).");
+        let rangeTxt = cyc ? cyc.shortRange : '01–25';
+        let unlockTxt = cyc ? cyc.nextUnlockLabel : '25 bulan depan';
+        return alert(berjalanNom > 0
+            ? `Saldo ${isPanggul ? 'Upah Panggul' : 'Insentif Bantu Muat'} periode ${rangeTxt} sudah lunas Rp 0.\n\nSaldo berjalan Rp ${nf.format(berjalanNom)} (tgl 26 s/d hari ini) baru bisa dicairkan setelah tutup buku ${unlockTxt}.`
+            : `Saldo ${isPanggul ? 'Upah Panggul' : 'Insentif Bantu Muat'} siap cair periode ${rangeTxt} saat ini Rp 0.`);
     }
 
-    let nf = new Intl.NumberFormat('id-ID');
     window._dompetKruState.modalTarget = {
         userId: st.user.id,
         nama: st.user.nama,
         role: st.user.role || 'petugas PM',
         maxNominal: maxNom,
         isAdminDirect: false,
-        jenisKlaim: jenisKlaim
+        jenisKlaim: jenisKlaim,
+        periodeStart: cyc ? cyc.startDate : null,
+        periodeEnd: cyc ? cyc.endDate : null,
+        periodeLabel: cyc ? cyc.shortRange : null
     };
 
     let modal = document.getElementById('modal-ajukan-cair-kru');
@@ -3410,12 +3442,17 @@ function bukaModalAjukanCairAgus(jenisKlaim) {
     let elCat = document.getElementById('input-catatan-cair-kru');
     let btnSub = document.getElementById('btn-submit-cair-kru');
 
-    if (titleEl) titleEl.innerText = isPanggul ? 'Ajukan Pencairan Upah Panggul' : 'Ajukan Pencairan Insentif Muat';
-    if (elSaldo) elSaldo.innerText = `Rp ${nf.format(maxNom)}`;
+    if (titleEl) titleEl.innerText = isPanggul ? 'Ajukan Pencairan Upah Panggul (Tutup Buku Tgl 25)' : 'Ajukan Pencairan Insentif Muat (Tutup Buku Tgl 25)';
+    if (elSaldo) elSaldo.innerText = `Rp ${nf.format(maxNom)}${cyc ? ` · Periode ${cyc.shortRange}` : ''}`;
     if (elNama) elNama.innerText = `${st.user.nama} (${isPanggul ? 'Kantong Upah Panggul' : 'Kantong Insentif Muat'})`;
-    if (elNom) elNom.value = nf.format(maxNom);
-    if (elCat) elCat.value = '';
-    if (btnSub) btnSub.innerText = isPanggul ? 'Ajukan Cair Panggul' : 'Ajukan Cair Muat';
+    if (elNom) {
+        elNom.value = nf.format(maxNom);
+        elNom.readOnly = true;
+        elNom.style.background = '#f1f5f9';
+        elNom.title = 'Nominal dikunci penuh (100% bersih s/d tutup buku tgl 25)';
+    }
+    if (elCat) elCat.value = cyc ? `Pencairan penuh periode ${cyc.shortRange}` : '';
+    if (btnSub) btnSub.innerText = isPanggul ? 'Ajukan Cair Penuh Panggul' : 'Ajukan Cair Penuh Muat';
 
     if (modal) modal.classList.remove('hidden');
 }

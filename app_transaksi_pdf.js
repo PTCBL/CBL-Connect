@@ -249,6 +249,16 @@
                     if (nominal < 0 || diskon < 0) return alert("Angka tidak boleh minus!");
                     if (!navigator.onLine) return alert("Wajib online untuk input Cashflow!");
 
+                    // Pengaman Anti-Duplikat Biaya Armada (cegah dobel input BBM/Servis antara Admin vs Supir)
+                    if (isArmada && nominal > 0 && typeof window.cekDuplikatBiayaArmadaCBL === 'function') {
+                        let lanjutArmDup = await window.cekDuplikatBiayaArmadaCBL({
+                            tanggal: tgl || new Date().toISOString().split('T')[0],
+                            nominal: nominal,
+                            armadaText: `${relasi} ${deskripsi} ${perkiraan}`
+                        });
+                        if (!lanjutArmDup) return;
+                    }
+
                     // Pengaman AI: konfirmasi eksplisit jika terdeteksi duplikat atau rekening tujuan tidak cocok
                     if (jenis === 'Masuk' && window._cfAiMeta) {
                         if (window._cfAiMeta.duplicateFound) {
@@ -3433,6 +3443,113 @@
                     return roleLow.includes('petugas');
                 }
 
+                function isInboxOprPengambilanRowCBL(r) {
+                    if (!r) return false;
+                    let kat = String(r.kategori || '').toUpperCase();
+                    if (kat !== 'ARMADA') return false;
+                    let meta = (r.meta && typeof r.meta === 'object') ? r.meta : {};
+                    let judul = String(r.judul || '');
+                    let isBiayaArm = Boolean(meta.kategori_biaya) || /biaya armada/i.test(judul);
+                    if (!isBiayaArm) return false;
+                    let txt = `${meta.kategori_biaya || ''} ${judul} ${r.pesan || ''}`.toLowerCase();
+                    return txt.includes('opr') || txt.includes('ekspedisi') || txt.includes('ambil sjm') || txt.includes('ambil kf') || txt.includes('tebon');
+                }
+
+                function isInboxRowVisibleForRoleCBL(r, isAdm) {
+                    if (!r) return false;
+                    if (isAdm) return true;
+                    // Sembunyikan biaya OPR pengambilan pakan untuk Kru / Supir / Petugas
+                    if (isInboxOprPengambilanRowCBL(r)) return false;
+                    // Privasi Pencairan (BAYAR_KRU): non-Admin hanya boleh melihat pencairan atas namanya sendiri
+                    let kat = String(r.kategori || '').toUpperCase();
+                    if (kat === 'BAYAR_KRU') {
+                        let meLow = String((typeof activeUser !== 'undefined' ? activeUser : '') || '').trim().toLowerCase();
+                        if (!meLow) return false;
+                        let relLow = String(r.relasi || '').trim().toLowerCase();
+                        let jdlLow = String(r.judul || '').toLowerCase();
+                        return relLow === meLow || jdlLow.includes(meLow);
+                    }
+                    return true;
+                }
+
+                // Helper Anti-Duplikat Biaya Armada (Cashflow, Dompet Rembes, & Portal Supir)
+                async function cekDuplikatBiayaArmadaCBL(opts = {}) {
+                    try {
+                        if (!navigator.onLine) return true;
+                        let tgl = String(opts.tanggal || '').slice(0, 10);
+                        let nom = Math.round(Number(opts.nominal) || 0);
+                        if (!tgl || nom <= 0) return true;
+
+                        let txt = String(opts.armadaText || '').toUpperCase();
+                        let platKey = '';
+                        if (txt.includes('8707') || txt.includes('8070') || txt.includes('CARRY')) platKey = '8707';
+                        else if (txt.includes('8142') || txt.includes('GRAND MAX')) platKey = '8142';
+                        else if (txt.includes('8749') || txt.includes('TRUK')) platKey = '8749';
+                        if (!platKey) return true;
+
+                        let res = await fetch(`${SUPA_URL}/rest/v1/cashflow?jenis=eq.Keluar&tanggal=eq.${encodeURIComponent(tgl)}&nominal=eq.${nom}&select=id,tanggal,kategori,relasi,keterangan,petugas&limit=10`, {
+                            headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+                        });
+                        if (!res.ok) return true;
+                        let rows = await res.json();
+                        let exclId = opts.excludeCashflowId ? Number(opts.excludeCashflowId) : 0;
+                        let hit = (Array.isArray(rows) ? rows : []).find(r => {
+                            if (exclId && Number(r.id) === exclId) return false;
+                            let h = `${r.relasi || ''} ${r.keterangan || ''} ${r.kategori || ''}`.toUpperCase();
+                            if (platKey === '8707') return h.includes('8707') || h.includes('8070') || h.includes('CARRY');
+                            if (platKey === '8142') return h.includes('8142') || h.includes('GRAND MAX');
+                            if (platKey === '8749') return h.includes('8749') || h.includes('TRUK');
+                            return false;
+                        });
+                        if (!hit) return true;
+
+                        let nf = new Intl.NumberFormat('id-ID');
+                        let platDisp = platKey === '8707' ? 'D 8707 UE (Carry)' : (platKey === '8142' ? 'D 8142 UK (Grand Max)' : 'D 8749 UA (Truk)');
+                        return confirm(
+                            `⚠️ TERDETEKSI BIAYA ARMADA SERUPA (POTENSI DOBEL)!\n\n` +
+                            `• Armada: ${platDisp}\n` +
+                            `• Nominal: Rp ${nf.format(nom)} (${tgl})\n` +
+                            `• Sudah dicatat oleh: ${hit.petugas || '-'}\n` +
+                            `• Keterangan: ${hit.keterangan || hit.kategori || '-'}\n\n` +
+                            `Jika sopir/admin sudah duluan mencatat, klik Cancel.\nApakah Anda yakin ini transaksi BERBEDA dan tetap ingin simpan?`
+                        );
+                    } catch (e) {
+                        return true;
+                    }
+                }
+                window.cekDuplikatBiayaArmadaCBL = cekDuplikatBiayaArmadaCBL;
+
+                // Supabase Realtime Subscriber untuk Pusat Pesan & Log (live update tanpa refresh)
+                window._cblInboxRealtimeCh = null;
+                function initRealtimeInboxLogsCBL() {
+                    if (window.isCustomerPortal || window._cblInboxRealtimeCh) return;
+                    try {
+                        let client = (typeof supaRealtimeClient !== 'undefined' && supaRealtimeClient)
+                            ? supaRealtimeClient
+                            : (window.supabase && typeof window.supabase.createClient === 'function'
+                                ? window.supabase.createClient(SUPA_URL, SUPA_ANON_KEY)
+                                : null);
+                        if (!client || typeof client.channel !== 'function') return;
+
+                        let debounceT = null;
+                        window._cblInboxRealtimeCh = client
+                            .channel('cbl-inbox-logs-live')
+                            .on('postgres_changes', { event: '*', schema: 'public', table: 'app_inbox_logs' }, () => {
+                                clearTimeout(debounceT);
+                                debounceT = setTimeout(() => {
+                                    if (typeof refreshUnreadBadgeInboxCBL === 'function') refreshUnreadBadgeInboxCBL();
+                                    if (document.getElementById('cbl-inbox-drawer-wrap') && typeof muatDataInboxLogCBL === 'function') {
+                                        muatDataInboxLogCBL(false);
+                                    }
+                                }, 350);
+                            })
+                            .subscribe();
+                    } catch (eRt) {
+                        console.warn('Realtime inbox listener non-fatal:', eRt);
+                    }
+                }
+                window.initRealtimeInboxLogsCBL = initRealtimeInboxLogsCBL;
+
                 function ensureFloatingInboxButtonCBL() {
                     if (window.isCustomerPortal) return;
                     let appScreen = document.getElementById('app-screen');
@@ -3455,6 +3572,7 @@
                         `;
                         document.body.appendChild(btn);
                         refreshUnreadBadgeInboxCBL();
+                        initRealtimeInboxLogsCBL();
                     }
                 }
 
@@ -3470,13 +3588,14 @@
                     let lastSeenKey = `cbl_inbox_seen_at_${String(typeof activeUser !== 'undefined' ? activeUser : 'u').toLowerCase()}`;
                     let lastSeenIso = localStorage.getItem(lastSeenKey) || '';
                     try {
-                        let url = `${SUPA_URL}/rest/v1/app_inbox_logs?select=id,created_at,dibaca${katFilter}&order=created_at.desc&limit=50`;
+                        let url = `${SUPA_URL}/rest/v1/app_inbox_logs?select=id,created_at,dibaca,kategori,judul,pesan,relasi,meta${katFilter}&order=created_at.desc&limit=50`;
                         let res = await fetch(url, {
                             headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
                         });
                         if (!res.ok) return;
                         let rows = await res.json();
                         let unreadCnt = (Array.isArray(rows) ? rows : []).filter(r => {
+                            if (!isInboxRowVisibleForRoleCBL(r, isAdm)) return false;
                             if (isAdm) return !r.dibaca;
                             return !lastSeenIso || String(r.created_at || '') > lastSeenIso;
                         }).length;
@@ -3519,6 +3638,7 @@
                             { id: 'PEMAKAIAN', lbl: 'Pemakaian' },
                             { id: 'ARMADA', lbl: 'Armada' },
                             { id: 'BAYAR', lbl: 'Bayar' },
+                            { id: 'KOREKSI', lbl: 'Koreksi' },
                             { id: 'SARAN', lbl: 'Saran' }
                         ]
                         : (canSeePemakaian
@@ -3672,6 +3792,7 @@
                     else if (st.tab === 'PEMAKAIAN' && canSeePemakaian) katQuery = '&kategori=eq.PEMAKAIAN';
                     else if (st.tab === 'ARMADA') katQuery = '&kategori=eq.ARMADA';
                     else if (st.tab === 'SARAN' && isAdm) katQuery = '&kategori=eq.SARAN';
+                    else if (st.tab === 'KOREKSI' && isAdm) katQuery = '&kategori=eq.KOREKSI';
                     else if (st.tab === 'BAYAR' && isAdm) katQuery = '&kategori=in.(BAYAR_PAKAN,BAYAR_KRU)';
                     else if (st.tab === 'BAYAR_KRU') katQuery = '&kategori=eq.BAYAR_KRU';
                     else if (!isAdm) katQuery = canSeePemakaian ? '&kategori=in.(ORDER,PEMAKAIAN,ARMADA,BAYAR_KRU)' : '&kategori=in.(ORDER,ARMADA,BAYAR_KRU)';
@@ -3705,6 +3826,89 @@
                 }
                 window.toggleInboxAccordionItemCBL = toggleInboxAccordionItemCBL;
 
+                function groupInboxDeliveryTimelineCBL(list, activeTab) {
+                    if (activeTab !== 'ALL' && activeTab !== 'ARMADA') return list;
+                    let out = [];
+                    let groupMap = {};
+
+                    list.forEach(r => {
+                        let kat = String(r.kategori || '').toUpperCase();
+                        let judulRaw = String(r.judul || '');
+                        let meta = (r.meta && typeof r.meta === 'object') ? r.meta : {};
+                        let isOrderKeluar = (kat === 'ORDER') && !(/masuk/i.test(judulRaw) || String(meta.status || '').toLowerCase() === 'masuk');
+                        let isArmadaTrip = (kat === 'ARMADA') && !(Boolean(meta.kategori_biaya) || /biaya armada/i.test(judulRaw));
+
+                        if (!isOrderKeluar && !isArmadaTrip) {
+                            out.push(r);
+                            return;
+                        }
+
+                        // Prioritaskan pengelompokan exact via meta.trip_id (dari server trigger), fallback ke Tanggal + Relasi + Total Kg
+                        let metaTripId = meta.trip_id ? Number(meta.trip_id) : 0;
+                        let gKey = '';
+                        if (metaTripId > 0) {
+                            gKey = `TRIPID__${metaTripId}`;
+                        } else {
+                            let tglKey = '';
+                            if (r.created_at) {
+                                let d = new Date(r.created_at);
+                                if (!isNaN(d.getTime())) {
+                                    tglKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                                }
+                            }
+                            let relClean = String(r.relasi || '').split('-')[0].trim().toLowerCase();
+                            if (!relClean || !tglKey) {
+                                out.push(r);
+                                return;
+                            }
+                            let kgNum = Math.round(Number(meta.total_kg) || 0);
+                            gKey = kgNum > 0 ? `${tglKey}__${relClean}__${kgNum}` : `${tglKey}__${relClean}`;
+                        }
+
+                        if (!groupMap[gKey]) {
+                            let grp = {
+                                ...r,
+                                _isTimelineGroup: true,
+                                _timelineKey: gKey,
+                                _timelineSteps: [r]
+                            };
+                            groupMap[gKey] = grp;
+                            out.push(grp);
+                        } else {
+                            groupMap[gKey]._timelineSteps.push(r);
+                            if (!r.dibaca) groupMap[gKey].dibaca = false;
+                        }
+                    });
+
+                    return out.map(item => {
+                        if (!item._isTimelineGroup || item._timelineSteps.length < 2) {
+                            return item._isTimelineGroup ? item._timelineSteps[0] : item;
+                        }
+                        // Urutkan langkah kronologis (Order Keluar -> Berangkat -> Selesai)
+                        let steps = [...item._timelineSteps].sort((a, b) =>
+                            String(a.created_at || '').localeCompare(String(b.created_at || '')) || (Number(a.id) - Number(b.id))
+                        );
+                        let latest = steps[steps.length - 1];
+                        let relDisplay = steps.map(s => s.relasi).find(Boolean) || latest.relasi || 'Pengantaran';
+                        let armDisplay = steps.map(s => (s.meta && s.meta.armada) || '').find(a => a && !/ambil sendiri/i.test(a)) || '';
+                        let kgDisplay = steps.map(s => Math.round(Number(s.meta?.total_kg) || 0)).find(k => k > 0) || 0;
+                        let hasSelesai = steps.some(s => String(s.meta?.status || '').toUpperCase() === 'SELESAI' || /selesai/i.test(String(s.judul || '')));
+                        let hasOtw = steps.some(s => String(s.meta?.status || '').toUpperCase() === 'BERANGKAT' || /berangkat/i.test(String(s.judul || '')));
+
+                        return {
+                            ...latest,
+                            _isTimelineGroup: true,
+                            _timelineSteps: steps,
+                            _timelineStage: hasSelesai ? 'SELESAI' : (hasOtw ? 'OTW' : 'ORDER'),
+                            judul: armDisplay ? `${relDisplay} · ${armDisplay}` : `${relDisplay}${kgDisplay ? ` (${new Intl.NumberFormat('id-ID').format(kgDisplay)} Kg)` : ''}`,
+                            pesan: steps.map(s => {
+                                let jam = s.created_at ? new Date(s.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '';
+                                return `[${jam}] ${s.judul} — ${s.pesan}`;
+                            }).join('\n')
+                        };
+                    });
+                }
+
                 function renderInboxListCardsCBL() {
                     let body = document.getElementById('cbl-inbox-list-body');
                     if (!body) return;
@@ -3712,7 +3916,8 @@
                     let isAdm = isInboxAdminPusatCBL();
                     let q = String(st.search || '').toLowerCase();
                     let armFilter = (st.tab === 'ARMADA') ? (st.armadaFilter || 'ALL') : 'ALL';
-                    let list = (st.rows || []).filter(r => {
+                    let filteredRaw = (st.rows || []).filter(r => {
+                        if (!isInboxRowVisibleForRoleCBL(r, isAdm)) return false;
                         let hay = `${r.judul || ''} ${r.pesan || ''} ${r.pengirim || ''} ${r.relasi || ''} ${r.kategori || ''}`.toLowerCase();
                         if (armFilter !== 'ALL') {
                             let armTarget = `${r.judul || ''} ${(r.meta && r.meta.armada) || ''} ${r.relasi || ''}`.toLowerCase();
@@ -3729,6 +3934,8 @@
                         return hay.includes(q);
                     });
 
+                    let list = groupInboxDeliveryTimelineCBL(filteredRaw, st.tab);
+
                     if (list.length === 0) {
                         body.innerHTML = `<div style="text-align:center; padding:34px 16px; color:#94a3b8; font-size:12px;">Belum ada pesan atau log yang cocok.</div>`;
                         return;
@@ -3742,23 +3949,41 @@
                         let meta = (r.meta && typeof r.meta === 'object') ? r.meta : {};
 
                         let ks = { lbl: kat || 'LOG', dot: '#64748b', bg: '#f1f5f9', col: '#334155' };
-                        if (kat === 'ORDER') {
+                        if (r._isTimelineGroup) {
+                            if (r._timelineStage === 'SELESAI') {
+                                ks = { lbl: 'SELESAI', dot: '#10b981', bg: '#d1fae5', col: '#047857' };
+                            } else if (r._timelineStage === 'OTW') {
+                                ks = { lbl: 'OTW', dot: '#f59e0b', bg: '#fef3c7', col: '#b45309' };
+                            } else {
+                                ks = { lbl: 'ORDER', dot: '#3b82f6', bg: '#eff6ff', col: '#1d4ed8' };
+                            }
+                        } else if (kat === 'ORDER') {
                             let isMasuk = /masuk/i.test(judulRaw) || String(meta.status || '').toLowerCase() === 'masuk';
                             ks = isMasuk
                                 ? { lbl: 'MASUK', dot: '#0ea5e9', bg: '#e0f2fe', col: '#0369a1' }
                                 : { lbl: 'ORDER', dot: '#3b82f6', bg: '#eff6ff', col: '#1d4ed8' };
                         } else if (kat === 'PEMAKAIAN') {
                             ks = { lbl: 'PAKAI', dot: '#0d9488', bg: '#ccfbf1', col: '#0f766e' };
+                        } else if (kat === 'KOREKSI') {
+                            ks = { lbl: 'KOREKSI', dot: '#7c3aed', bg: '#ede9fe', col: '#5b21b6' };
                         } else if (kat === 'ARMADA') {
                             let isBiayaArm = Boolean(meta.kategori_biaya) || /biaya armada/i.test(judulRaw);
                             if (isBiayaArm) {
-                                let bText = `${meta.kategori_biaya || ''} ${judulRaw} ${r.pesan || ''}`.toLowerCase();
-                                if (bText.includes('bbm') || bText.includes('solar') || bText.includes('bensin')) {
-                                    ks = { lbl: 'BBM', dot: '#ea580c', bg: '#ffedd5', col: '#c2410c' };
-                                } else if (bText.includes('ban') || bText.includes('tambal') || bText.includes('angin')) {
-                                    ks = { lbl: 'BAN', dot: '#dc2626', bg: '#fee2e2', col: '#b91c1c' };
-                                } else if (bText.includes('servis') || bText.includes('service') || bText.includes('perbaikan') || bText.includes('oli') || bText.includes('sparepart') || bText.includes('perawatan')) {
+                                // Prioritaskan kategori_biaya + judul dulu agar "Perbaikan & Sparepart (Filter Solar)" tidak salah jadi BBM
+                                let primaryTxt = `${meta.kategori_biaya || ''} ${judulRaw}`.toLowerCase();
+                                let fullTxt = `${primaryTxt} ${r.pesan || ''}`.toLowerCase();
+                                if (primaryTxt.includes('servis') || primaryTxt.includes('service') || primaryTxt.includes('perbaikan') || primaryTxt.includes('sparepart') || primaryTxt.includes('oli') || primaryTxt.includes('perawatan')) {
                                     ks = { lbl: 'SERVIS', dot: '#4f46e5', bg: '#e0e7ff', col: '#3730a3' };
+                                } else if (primaryTxt.includes('ban') || primaryTxt.includes('tambal') || primaryTxt.includes('angin')) {
+                                    ks = { lbl: 'BAN', dot: '#dc2626', bg: '#fee2e2', col: '#b91c1c' };
+                                } else if (primaryTxt.includes('bbm') || primaryTxt.includes('solar') || primaryTxt.includes('bensin')) {
+                                    ks = { lbl: 'BBM', dot: '#ea580c', bg: '#ffedd5', col: '#c2410c' };
+                                } else if (fullTxt.includes('servis') || fullTxt.includes('perbaikan') || fullTxt.includes('sparepart')) {
+                                    ks = { lbl: 'SERVIS', dot: '#4f46e5', bg: '#e0e7ff', col: '#3730a3' };
+                                } else if (fullTxt.includes('ban') || fullTxt.includes('tambal')) {
+                                    ks = { lbl: 'BAN', dot: '#dc2626', bg: '#fee2e2', col: '#b91c1c' };
+                                } else if (fullTxt.includes('bbm') || fullTxt.includes('solar') || fullTxt.includes('bensin')) {
+                                    ks = { lbl: 'BBM', dot: '#ea580c', bg: '#ffedd5', col: '#c2410c' };
                                 } else {
                                     ks = { lbl: 'OPR', dot: '#0284c7', bg: '#e0f2fe', col: '#0369a1' };
                                 }
@@ -3817,6 +4042,45 @@
                         let safePesan = String(r.pesan || '').replace(/</g, '&lt;');
                         let safePengirim = String(r.pengirim || 'Sistem').replace(/</g, '&lt;');
 
+                        let timelinePill = r._isTimelineGroup
+                            ? `<span style="background:#f1f5f9; color:#475569; font-size:9px; font-weight:800; padding:1px 6px; border-radius:99px; flex-shrink:0;">${r._timelineSteps.length} tahap</span>`
+                            : '';
+
+                        let bodyContentHtml = '';
+                        if (r._isTimelineGroup && Array.isArray(r._timelineSteps)) {
+                            let stepRows = r._timelineSteps.map((s, sIdx) => {
+                                let sKat = String(s.kategori || '').toUpperCase();
+                                let sJdl = String(s.judul || '');
+                                let sMeta = (s.meta && typeof s.meta === 'object') ? s.meta : {};
+                                let isSelesaiStep = String(sMeta.status || '').toUpperCase() === 'SELESAI' || /selesai/i.test(sJdl);
+                                let isOtwStep = String(sMeta.status || '').toUpperCase() === 'BERANGKAT' || /berangkat/i.test(sJdl);
+                                let stepColor = isSelesaiStep ? '#10b981' : (isOtwStep ? '#f59e0b' : '#3b82f6');
+                                let stepTag = isSelesaiStep ? 'SELESAI' : (isOtwStep ? 'OTW' : (sKat === 'ORDER' ? 'ORDER' : sKat));
+                                let sJam = s.created_at ? new Date(s.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '-';
+                                let isLastStep = sIdx === r._timelineSteps.length - 1;
+                                return `
+                                    <div style="display:flex; gap:8px; position:relative; padding-bottom:${isLastStep ? '2px' : '9px'};">
+                                        <div style="display:flex; flex-direction:column; align-items:center; width:12px; flex-shrink:0;">
+                                            <span style="width:9px; height:9px; border-radius:99px; background:${stepColor}; margin-top:3px; flex-shrink:0;"></span>
+                                            ${!isLastStep ? `<span style="width:2px; flex:1; background:#cbd5e1; margin-top:2px;"></span>` : ''}
+                                        </div>
+                                        <div style="flex:1; min-width:0;">
+                                            <div style="font-size:11px; font-weight:800; color:#0f172a; display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                                                <span style="color:${stepColor}; font-size:9.5px; font-weight:900;">${stepTag}</span>
+                                                <span>${sJdl.replace(/</g, '&lt;')}</span>
+                                                <span style="font-size:10px; color:#64748b; font-weight:600;">· ${sJam}</span>
+                                            </div>
+                                            <div style="font-size:10.8px; color:#475569; line-height:1.45; white-space:pre-wrap; margin-top:2px;">${String(s.pesan || '').replace(/</g, '&lt;')}</div>
+                                            <div style="font-size:9.5px; color:#94a3b8; margin-top:1px;">Oleh: ${String(s.pengirim || 'Sistem').replace(/</g, '&lt;')}</div>
+                                        </div>
+                                    </div>
+                                `;
+                            }).join('');
+                            bodyContentHtml = `<div style="padding-top:2px;">${stepRows}</div>`;
+                        } else {
+                            bodyContentHtml = `${badgesRow}<div style="font-size:11.5px; color:#334155; line-height:1.5; white-space:pre-wrap;">${safePesan}</div>`;
+                        }
+
                         return `
                             <div class="cbl-acc-item ${isUnread ? 'unread' : ''} ${isOpen ? 'open' : ''}" data-acc-id="${r.id}">
                                 <button type="button" class="cbl-acc-head" onclick="toggleInboxAccordionItemCBL(${r.id})">
@@ -3824,6 +4088,7 @@
                                         <span style="width:7px; height:7px; border-radius:99px; background:${ks.dot}; flex-shrink:0;"></span>
                                         <span style="background:${ks.bg}; color:${ks.col}; font-size:9px; font-weight:900; padding:2px 6px; border-radius:5px; letter-spacing:0.2px; flex-shrink:0;">${ks.lbl}</span>
                                         <span style="font-size:11.8px; font-weight:${isUnread ? '800' : '600'}; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${safeJudul}</span>
+                                        ${timelinePill}
                                         ${starInline}
                                     </div>
                                     <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
@@ -3834,15 +4099,14 @@
                                 <div class="cbl-acc-body">
                                     <div class="cbl-acc-inner">
                                         <div style="padding:7px 12px 10px 24px; border-top:1px dashed #e2e8f0; background:#f8fafc;">
-                                            ${badgesRow}
-                                            <div style="font-size:11.5px; color:#334155; line-height:1.5; white-space:pre-wrap;">${safePesan}</div>
+                                            ${bodyContentHtml}
                                             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-top:8px; padding-top:6px; border-top:1px solid #eef2f6;">
                                                 <div style="font-size:10px; color:#64748b; display:flex; align-items:center; flex-wrap:wrap; gap:5px;">
-                                                    <span>Oleh: <b style="color:#0f172a;">${safePengirim}</b> · ${waktuFull}</span>
+                                                    <span>${r._isTimelineGroup ? `Update terakhir: ${waktuFull}` : `Oleh: <b style="color:#0f172a;">${safePengirim}</b> · ${waktuFull}`}</span>
                                                     ${buktiHtml}
                                                 </div>
                                                 <div style="display:flex; gap:5px;">
-                                                    ${kat === 'ORDER' ? `<button type="button" onclick="event.stopPropagation(); navigator.clipboard?.writeText(decodeURIComponent('${copyPayload}')).then(()=>alert('Rincian order disalin!'))" style="background:#ffffff; color:#334155; border:1px solid #cbd5e1; padding:3px 8px; border-radius:6px; font-size:10px; font-weight:800; cursor:pointer;">Salin</button>` : ''}
+                                                    ${(kat === 'ORDER' || r._isTimelineGroup) ? `<button type="button" onclick="event.stopPropagation(); navigator.clipboard?.writeText(decodeURIComponent('${copyPayload}')).then(()=>alert('Rincian alur order disalin!'))" style="background:#ffffff; color:#334155; border:1px solid #cbd5e1; padding:3px 8px; border-radius:6px; font-size:10px; font-weight:800; cursor:pointer;">Salin</button>` : ''}
                                                     ${isUnread ? `<button type="button" onclick="event.stopPropagation(); tandaiSatuInboxDibacaCBL(${r.id})" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; padding:3px 8px; border-radius:6px; font-size:10px; font-weight:800; cursor:pointer;">✓ Dibaca</button>` : ''}
                                                     ${isAdm ? `<button type="button" onclick="event.stopPropagation(); hapusSatuInboxLogCBL(${r.id})" style="background:#ffffff; color:#dc2626; border:1px solid #fecaca; padding:3px 8px; border-radius:6px; font-size:10px; font-weight:700; cursor:pointer;">Hapus</button>` : ''}
                                                 </div>

@@ -4,6 +4,92 @@
 
 let currentDompetFilter = 'bulanan';
 
+// =========================================================================
+// ATURAN CUT-OFF / TUTUP BUKU INSENTIF MUAT TANGGAL 25 (26 BLN LALU - 25 BLN INI)
+// Khusus Desember 2026: 01 Des 2026 - 25 Des 2026 (karena sistem mulai 01 Des 2026)
+// =========================================================================
+const BULAN_SHORT_ID_CBL = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+const BULAN_FULL_ID_CBL = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+
+function formatTglPendekIndoCBL(isoStr) {
+    if (!isoStr || isoStr.length < 10) return '-';
+    let [y, m, d] = isoStr.slice(0, 10).split('-').map(Number);
+    if (!y || !m || !d) return isoStr;
+    return `${String(d).padStart(2, '0')} ${BULAN_SHORT_ID_CBL[m - 1] || m} ${y}`;
+}
+
+function buildCutoffCycle25ByYM(year, month1To12) {
+    let pad = n => String(n).padStart(2, '0');
+    let endDate = `${year}-${pad(month1To12)}-25`;
+    let startDate;
+    if (year === 2026 && month1To12 === 12) {
+        startDate = '2026-12-01';
+    } else {
+        let prevM = month1To12 - 1;
+        let prevY = year;
+        if (prevM < 1) { prevM = 12; prevY = year - 1; }
+        startDate = `${prevY}-${pad(prevM)}-26`;
+    }
+    let nextM = month1To12 + 1;
+    let nextY = year;
+    if (nextM > 12) { nextM = 1; nextY = year + 1; }
+    let nextEndDate = `${nextY}-${pad(nextM)}-25`;
+    let shortRange = `${formatTglPendekIndoCBL(startDate)} – ${formatTglPendekIndoCBL(endDate)}`;
+    let monthName = BULAN_FULL_ID_CBL[month1To12 - 1] || `Bln ${month1To12}`;
+    return {
+        key: `${year}-${pad(month1To12)}`,
+        year,
+        month: month1To12,
+        startDate,
+        endDate,
+        shortRange,
+        label: `${monthName} ${year} (${shortRange})`,
+        nextUnlockDate: nextEndDate,
+        nextUnlockLabel: formatTglPendekIndoCBL(nextEndDate)
+    };
+}
+window.buildCutoffCycle25ByYM = buildCutoffCycle25ByYM;
+
+function getLatestEligibleCutoffCycle25(refDate = new Date()) {
+    let y = refDate.getFullYear();
+    let m = refDate.getMonth() + 1;
+    let d = refDate.getDate();
+    if (d < 25) {
+        m -= 1;
+        if (m < 1) { m = 12; y -= 1; }
+    }
+    if (y < 2026 || (y === 2026 && m < 12)) {
+        return buildCutoffCycle25ByYM(2026, 12);
+    }
+    return buildCutoffCycle25ByYM(y, m);
+}
+window.getLatestEligibleCutoffCycle25 = getLatestEligibleCutoffCycle25;
+
+function getAvailableCutoffCycles25(refDate = new Date()) {
+    let latestClosed = getLatestEligibleCutoffCycle25(refDate);
+    let list = [];
+    let y = 2026, m = 12;
+    for (let guard = 0; guard < 36; guard++) {
+        let cyc = buildCutoffCycle25ByYM(y, m);
+        cyc.isClosed = true;
+        list.push(cyc);
+        if (y === latestClosed.year && m === latestClosed.month) break;
+        m += 1;
+        if (m > 12) { m = 1; y += 1; }
+    }
+    if (refDate.getDate() > 25) {
+        let nm = latestClosed.month + 1;
+        let ny = latestClosed.year;
+        if (nm > 12) { nm = 1; ny += 1; }
+        let running = buildCutoffCycle25ByYM(ny, nm);
+        running.isClosed = false;
+        running.label = `${BULAN_FULL_ID_CBL[nm - 1]} ${ny} (${running.shortRange}) [Berjalan]`;
+        list.push(running);
+    }
+    return list.reverse();
+}
+window.getAvailableCutoffCycles25 = getAvailableCutoffCycles25;
+
 function switchFilterDompetDriver(mode) {
     currentDompetFilter = mode;
     ['mingguan', 'bulanan', 'tahunan'].forEach(m => {
@@ -111,24 +197,36 @@ async function loadDompetDriver(filterMode = currentDompetFilter) {
         let totalHakAll = myAllData.totalBersih || 0;
         let totalSudahCair = myClaims.filter(k => k.status === 'CAIR').reduce((s, k) => s + k.nominal, 0);
         let totalMenunggu = myClaims.filter(k => k.status === 'MENUNGGU').reduce((s, k) => s + k.nominal, 0);
-        let saldoTabunganAktif = totalHakAll - totalSudahCair; // Bisa negatif jika ada penyesuaian/sanggahan pasca cair
-        let saldoBisaDiajukan = Math.max(0, saldoTabunganAktif - totalMenunggu);
+        let saldoTabunganAktif = totalHakAll - totalSudahCair; // Total keseluruhan (termasuk tgl 26 s/d hari ini)
 
-        // Cek kuota pengajuan mandiri kru: maksimal 1x per bulan (status MENUNGGU atau CAIR)
+        // Hitung Saldo Siap Cair sesuai aturan Cut-Off Tgl 25 (terkunci sampai akhir tgl 25 terakhir)
+        let eligibleCutoff = getLatestEligibleCutoffCycle25(now);
+        let validCutoffTrips = validAllTrips.filter(tr => tr.tanggal && tr.tanggal <= eligibleCutoff.endDate);
+        let akumCutoff = hitungAkumulasiInsentifPeriode(validCutoffTrips, users);
+        let totalHakCutoff = akumCutoff.userMap[meUser.id]?.totalBersih || 0;
+        let saldoCutoffBersih = totalHakCutoff - totalSudahCair; // Bisa negatif jika sempat cair lewat tgl 25
+        let saldoBisaDiajukan = Math.max(0, saldoCutoffBersih - totalMenunggu);
+        let saldoTerkunciBerjalan = Math.max(0, totalHakAll - totalHakCutoff);
+
+        // Cek kuota pengajuan mandiri kru: maksimal 1x per siklus tutup buku (status MENUNGGU atau CAIR)
         let ymNow = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
         let klaimMandiriBulanIni = myClaims.filter(k => {
             if (k.jenis_klaim === 'UPAH_PANGGUL' || k.jenis_klaim === 'UPAH_GILING') return false;
             if (k.status !== 'MENUNGGU' && k.status !== 'CAIR') return false;
+            if (k.periode_end && k.periode_end === eligibleCutoff.endDate) return true;
             let tglK = String(k.tanggal || k.tanggal_pengajuan || '').slice(0, 7);
-            return tglK === ymNow;
+            return tglK === ymNow && saldoBisaDiajukan <= 0;
         });
-        let sudahAjukanBulanIni = klaimMandiriBulanIni.length > 0;
+        let sudahAjukanBulanIni = klaimMandiriBulanIni.length > 0 && saldoBisaDiajukan <= 0;
 
         window._dompetKruState = {
             ...window._dompetKruState,
             saldoTabunganAktif,
             saldoBisaDiajukan,
+            saldoTerkunciBerjalan,
+            eligibleCutoff,
             totalHakAll,
+            totalHakCutoff,
             totalSudahCair,
             totalMenunggu,
             myClaims,
@@ -148,23 +246,33 @@ async function loadDompetDriver(filterMode = currentDompetFilter) {
         }
         let elHakAll = document.getElementById('dompet-total-hak-all');
         let elCairAll = document.getElementById('dompet-total-sudah-cair');
-        if (elHakAll) elHakAll.innerText = `Rp ${nf.format(totalHakAll)}`;
-        if (elCairAll) elCairAll.innerText = `Rp ${nf.format(totalSudahCair)}`;
+        let elLblSiap = document.getElementById('dompet-label-siap-cair');
+        let elLblJalan = document.getElementById('dompet-label-berjalan');
+        let shortStart = eligibleCutoff.startDate.slice(8, 10);
+        let shortEnd = eligibleCutoff.endDate.slice(8, 10);
+        let shortMonthEnd = BULAN_SHORT_ID_CBL[eligibleCutoff.month - 1] || '';
+        let nextMObj = BULAN_SHORT_ID_CBL[Number(eligibleCutoff.nextUnlockDate.slice(5, 7)) - 1] || '';
+        if (elLblSiap) elLblSiap.innerText = `Saldo Siap Dicairkan (${shortStart}–${shortEnd} ${shortMonthEnd})`;
+        if (elLblJalan) elLblJalan.innerText = `Saldo Berjalan (Terkunci s/d 25 ${nextMObj})`;
+        if (elHakAll) elHakAll.innerText = `Rp ${nf.format(saldoBisaDiajukan)}`;
+        if (elCairAll) elCairAll.innerText = `Rp ${nf.format(saldoTerkunciBerjalan)}`;
 
         let pendingBanner = document.getElementById('dompet-pending-claim-banner');
         if (pendingBanner) {
+            let infoCutoffHtml = `<div style="font-size:10.5px; margin-top:2px; opacity:0.95;">` +
+                `🟢 Siap Cair (s/d ${eligibleCutoff.shortRange.split('–')[1]?.trim() || eligibleCutoff.endDate}): <b>Rp ${nf.format(saldoBisaDiajukan)}</b>` +
+                (saldoTerkunciBerjalan > 0 ? ` &nbsp;·&nbsp; 🔒 Berjalan (cair setelah ${eligibleCutoff.nextUnlockLabel}): <b>Rp ${nf.format(saldoTerkunciBerjalan)}</b>` : '') +
+                `</div>`;
+
+            pendingBanner.classList.remove('hidden');
             if (saldoTabunganAktif < 0) {
-                pendingBanner.classList.remove('hidden');
-                pendingBanner.innerHTML = `<span style="display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; justify-content:center; color:#fef08a;"><span class="material-symbols-outlined" style="font-size:15px;">info</span>Saldo penyesuaian <b>-Rp ${nf.format(Math.abs(saldoTabunganAktif))}</b> (kelebihan cair akibat penyesuaian/sanggahan kru — otomatis terpotong dari insentif berikutnya)</span>`;
+                pendingBanner.innerHTML = `<span style="display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; justify-content:center; color:#fef08a;"><span class="material-symbols-outlined" style="font-size:15px;">info</span>Saldo penyesuaian <b>-Rp ${nf.format(Math.abs(saldoTabunganAktif))}</b> (otomatis terpotong dari insentif periode berikutnya)</span>`;
             } else if (totalMenunggu > 0) {
-                pendingBanner.classList.remove('hidden');
-                pendingBanner.innerHTML = `<span style="display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; justify-content:center;"><span class="material-symbols-outlined" style="font-size:15px;">hourglass_top</span>Ada pengajuan pencairan menunggu persetujuan Admin: <b>Rp ${nf.format(totalMenunggu)}</b> (Kuota pengajuan mandiri 1x/bulan sudah terpakai)</span>`;
-            } else if (sudahAjukanBulanIni) {
-                pendingBanner.classList.remove('hidden');
-                pendingBanner.innerHTML = `<span style="display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; justify-content:center;"><span class="material-symbols-outlined" style="font-size:15px;">event_available</span>Kuota pengajuan pencairan mandiri bulan ini (1x/bulan) sudah digunakan. Pengajuan berikutnya dibuka bulan depan, atau hubungi Admin.</span>`;
+                pendingBanner.innerHTML = `<span style="display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; justify-content:center;"><span class="material-symbols-outlined" style="font-size:15px;">hourglass_top</span>Pengajuan pencairan menunggu ACC Admin: <b>Rp ${nf.format(totalMenunggu)}</b></span>${infoCutoffHtml}`;
+            } else if (saldoBisaDiajukan > 0) {
+                pendingBanner.innerHTML = `<span style="display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; justify-content:center;"><span class="material-symbols-outlined" style="font-size:15px;">event_available</span>Tutup Buku <b>${eligibleCutoff.shortRange}</b> siap dicairkan penuh (Rp ${nf.format(saldoBisaDiajukan)})</span>${saldoTerkunciBerjalan > 0 ? `<div style="font-size:10px; opacity:0.9; margin-top:2px;">🔒 Saldo berjalan Rp ${nf.format(saldoTerkunciBerjalan)} terkunci hingga tutup buku ${eligibleCutoff.nextUnlockLabel}</div>` : ''}`;
             } else {
-                pendingBanner.classList.add('hidden');
-                pendingBanner.innerHTML = '';
+                pendingBanner.innerHTML = `<span style="display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; justify-content:center;"><span class="material-symbols-outlined" style="font-size:15px;">lock_clock</span>Periode <b>${eligibleCutoff.shortRange}</b> sudah lunas.</span>${saldoTerkunciBerjalan > 0 ? `<div style="font-size:10px; opacity:0.9; margin-top:2px;">🔒 Saldo berjalan <b>Rp ${nf.format(saldoTerkunciBerjalan)}</b> bisa dicairkan setelah <b>${eligibleCutoff.nextUnlockLabel}</b></div>` : ''}`;
             }
         }
 
@@ -672,32 +780,44 @@ function bukaModalAjukanPencairanKru(targetAdminObj = null) {
 
     let target = null;
     if (targetAdminObj && targetAdminObj.userId) {
+        let cycAdm = targetAdminObj.cutoffCycle || getLatestEligibleCutoffCycle25(new Date());
         target = {
             userId: Number(targetAdminObj.userId),
             nama: targetAdminObj.nama || 'Kru',
             role: targetAdminObj.role || 'kru',
             maxNominal: Math.max(0, Math.round(Number(targetAdminObj.maxNominal) || 0)),
-            isAdminDirect: true
+            isAdminDirect: true,
+            periodeStart: targetAdminObj.periodeStart || cycAdm.startDate,
+            periodeEnd: targetAdminObj.periodeEnd || cycAdm.endDate,
+            periodeLabel: targetAdminObj.periodeLabel || cycAdm.shortRange
         };
     } else {
         let meUser = (window.tripState.cachedUsers || []).find(u => u.nama === activeUser);
         if (!meUser) return alert("Akun kru tidak ditemukan.");
-        if (window._dompetKruState?.sudahAjukanBulanIni) {
-            return alert("Pengajuan pencairan mandiri maksimal 1x dalam 1 bulan.\n\nKamu sudah mengajukan pencairan pada bulan ini. Pengajuan mandiri berikutnya bisa dilakukan bulan depan, atau hubungi Admin jika ada kebutuhan mendesak.");
+        let cycKru = window._dompetKruState?.eligibleCutoff || getLatestEligibleCutoffCycle25(new Date());
+        let maxSiapCair = Math.max(0, window._dompetKruState?.saldoBisaDiajukan || 0);
+        if (maxSiapCair <= 0) {
+            let terkunci = window._dompetKruState?.saldoTerkunciBerjalan || 0;
+            return alert(terkunci > 0
+                ? `Saldo periode tutup buku (${cycKru.shortRange}) sudah lunas Rp 0.\n\nSaldo berjalan Rp ${nf.format(terkunci)} (tgl 26 s/d hari ini) baru dapat dicairkan setelah tutup buku ${cycKru.nextUnlockLabel}.`
+                : `Saldo siap cair periode ${cycKru.shortRange} saat ini Rp 0 (atau sedang menunggu persetujuan Admin).`);
         }
         target = {
             userId: meUser.id,
             nama: meUser.nama,
             role: meUser.role || 'kru',
-            maxNominal: Math.max(0, window._dompetKruState.saldoBisaDiajukan || 0),
-            isAdminDirect: false
+            maxNominal: maxSiapCair,
+            isAdminDirect: false,
+            periodeStart: cycKru.startDate,
+            periodeEnd: cycKru.endDate,
+            periodeLabel: cycKru.shortRange
         };
     }
 
     if (target.maxNominal <= 0) {
         return alert(target.isAdminDirect
-            ? `Saldo tabungan ${target.nama} saat ini Rp 0.`
-            : `Saldo tabungan yang bisa diajukan saat ini Rp 0 (atau seluruh saldo sedang menunggu persetujuan Admin).`);
+            ? `Saldo siap cair ${target.nama} untuk periode ${target.periodeLabel || '-'} saat ini Rp 0.`
+            : `Saldo siap cair saat ini Rp 0 (atau sedang menunggu persetujuan Admin).`);
     }
 
     window._dompetKruState.modalTarget = target;
@@ -709,12 +829,18 @@ function bukaModalAjukanPencairanKru(targetAdminObj = null) {
     let elCat = document.getElementById('input-catatan-cair-kru');
     let btnSub = document.getElementById('btn-submit-cair-kru');
 
-    if (elTitle) elTitle.innerText = target.isAdminDirect ? 'Cairkan Tabungan Kru (Admin)' : 'Ajukan Pencairan Tabungan';
-    if (elSaldo) elSaldo.innerText = `Rp ${nf.format(target.maxNominal)}`;
+    let isInsentifLockFull = (!target.jenisKlaim || target.jenisKlaim === 'INSENTIF_MUAT');
+    if (elTitle) elTitle.innerText = target.isAdminDirect ? 'Cairkan Insentif Kru (Tutup Buku Tgl 25)' : 'Ajukan Pencairan Insentif (Tutup Buku Tgl 25)';
+    if (elSaldo) elSaldo.innerText = `Rp ${nf.format(target.maxNominal)}${target.periodeLabel ? ` · Periode ${target.periodeLabel}` : ''}`;
     if (elNama) elNama.innerText = `${target.nama} (${target.role})`;
-    if (elNom) elNom.value = nf.format(target.maxNominal);
-    if (elCat) elCat.value = '';
-    if (btnSub) btnSub.innerText = target.isAdminDirect ? 'Cairkan Sekarang' : 'Ajukan Pencairan';
+    if (elNom) {
+        elNom.value = nf.format(target.maxNominal);
+        elNom.readOnly = isInsentifLockFull;
+        elNom.style.background = isInsentifLockFull ? '#f1f5f9' : '#ffffff';
+        elNom.title = isInsentifLockFull ? 'Nominal dikunci penuh (100% bersih s/d tutup buku tgl 25)' : '';
+    }
+    if (elCat) elCat.value = target.periodeLabel ? `Pencairan penuh periode ${target.periodeLabel}` : '';
+    if (btnSub) btnSub.innerText = target.isAdminDirect ? 'Cairkan Penuh Sekarang' : 'Ajukan Pencairan Penuh';
 
     // Muat preferensi rekening tersimpan kru (agar tidak perlu ketik ulang tiap pencairan)
     let savedRek = null;
@@ -790,6 +916,10 @@ async function simpanPengajuanPencairanKru() {
         : catatanManual;
 
     if (nominal <= 0) return alert("Masukkan nominal pencairan lebih dari Rp 0.");
+    let isInsentifMuatLock = (!target.jenisKlaim || target.jenisKlaim === 'INSENTIF_MUAT');
+    if (isInsentifMuatLock && nominal !== target.maxNominal) {
+        nominal = target.maxNominal;
+    }
     if (nominal > target.maxNominal) {
         return alert(`Nominal melebihi saldo tersedia (maksimal Rp ${new Intl.NumberFormat('id-ID').format(target.maxNominal)}).`);
     }
@@ -925,6 +1055,9 @@ async function simpanPengajuanPencairanKru() {
             status: isDirect ? 'CAIR' : 'MENUNGGU',
             tanggal_pengajuan: nowIso,
             tanggal_cair: isDirect ? nowIso : null,
+            periode_start: target.periodeStart || null,
+            periode_end: target.periodeEnd || null,
+            periode_label: target.periodeLabel || null,
             metode_bayar: metodeDipilih,
             bank_tujuan: bankTujuan,
             no_rekening: noRekening,
@@ -1185,6 +1318,16 @@ async function simpanBeliBBMDriver(e) {
 
     if (nominal <= 0) {
         return alert("Harap masukkan nominal biaya yang valid!");
+    }
+
+    // Cek anti-duplikat biaya armada sebelum kirim (cegah dobel jika Admin sudah duluan input)
+    if (typeof window.cekDuplikatBiayaArmadaCBL === 'function') {
+        let lanjutBbm = await window.cekDuplikatBiayaArmadaCBL({
+            tanggal: tanggal,
+            nominal: nominal,
+            armadaText: `${armada} ${kategori} ${detailCatatan}`
+        });
+        if (!lanjutBbm) return;
     }
 
     let btn = document.getElementById('btn-simpan-bbm');
@@ -1829,6 +1972,9 @@ function parseKlaimKruRecord(r) {
         tanggal: r.tanggal || (m.tanggal_pengajuan ? String(m.tanggal_pengajuan).slice(0, 10) : ''),
         created_at: m.tanggal_pengajuan || r.created_at || '',
         disetujui_pada: m.tanggal_cair || m.tanggal_pengajuan || r.created_at || '',
+        periode_start: m.periode_start || null,
+        periode_end: m.periode_end || null,
+        periode_label: m.periode_label || null,
         catatan: m.catatan || r.catatan || '',
         metode_bayar: m.metode_bayar || '',
         bank_tujuan: m.bank_tujuan || '',
@@ -1892,6 +2038,12 @@ async function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = n
     let totalPorsiKgValid = 0;
     let porsiByTarif = {}; // { 10: { kg, rp, count }, 15: { kg, rp, count } }
     let targetClaimId = frozenClaimParam?.id ? Number(frozenClaimParam.id) : null;
+    // Rentang periode tutup buku tgl 25 (prioritas dari metadata klaim; jika slip preview baru, pakai siklus tutup buku terakhir)
+    let defaultCycSlip = getLatestEligibleCutoffCycle25(new Date(tglCairIso + "T00:00:00"));
+    let slipPeriodeStart = frozenClaimParam?.periode_start || (!frozenClaimParam ? defaultCycSlip.startDate : CUTOFF_SHARING_KRU_DATE);
+    let slipPeriodeEnd = frozenClaimParam?.periode_end || (!frozenClaimParam ? defaultCycSlip.endDate : tglCairIso);
+    let slipPeriodeRangeLabel = frozenClaimParam?.periode_label
+        || `${formatTglPendekIndoCBL(slipPeriodeStart)} – ${formatTglPendekIndoCBL(slipPeriodeEnd)}`;
 
     try {
         let supaHeaders = { "apikey": SUPA_ANON_KEY, "Authorization": `Bearer ${SUPA_ANON_KEY}` };
@@ -1905,7 +2057,7 @@ async function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = n
             tr.status_trip === "SELESAI" &&
             isTripLayakSharingKru(tr) &&
             getTripKruIds(tr).includes(Number(meUser.id)) &&
-            (!frozenClaimParam || !tr.tanggal || tr.tanggal <= tglCairIso)
+            (!tr.tanggal || tr.tanggal <= slipPeriodeEnd)
         );
         validTrips.forEach(tr => {
             let resU = hitungUpahSayaDiTrip(tr, Number(meUser.id));
@@ -1956,13 +2108,7 @@ async function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = n
     let noBukti = `KLM-${tglCairIso.replace(/-/g, "")}-${targetClaimId || String(meUser.id).padStart(2, "0")}`;
 
     let jenisBadgeText = isTarikLunas ? "PENCAIRAN LUNAS (PENUH)" : "PENCAIRAN SEBAGIAN";
-    let periodeCairLabel = (() => {
-        let dtP = new Date(tglCairIso + "T00:00:00");
-        if (!isNaN(dtP.getTime())) {
-            return dtP.toLocaleDateString("id-ID", { month: "long", year: "numeric" });
-        }
-        return filterLabel || "-";
-    })();
+    let periodeCairLabel = slipPeriodeRangeLabel;
 
     let logoUrlSlip = "";
     try { logoUrlSlip = new URL("Logo CBL.png", window.location.href).href; } catch (e) { logoUrlSlip = "./Logo CBL.png"; }
@@ -1985,8 +2131,8 @@ async function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = n
         return `${nfDec.format(gT.kg)} Kg × Rp ${nf.format(t)}/Kg`;
     }).join(" + ");
     let sumberHakSubLabel = totalRitValid > 0
-        ? `Dari ${nf.format(totalRitValid)} orderan diikuti · Porsi bersih: ${rumusHakDetailStr}`
-        : `Akumulasi hak insentif s/d ${tglCairIndo}`;
+        ? `Cut-off s/d ${formatTglPendekIndoCBL(slipPeriodeEnd)} · ${nf.format(totalRitValid)} orderan · Porsi bersih: ${rumusHakDetailStr}`
+        : `Akumulasi hak insentif s/d ${formatTglPendekIndoCBL(slipPeriodeEnd)}`;
 
     printWindow.document.open();
     printWindow.document.write(`
@@ -2118,8 +2264,10 @@ async function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = n
                 <div class="info-grid">
                     <div><span style="color:#475569;">Nama Kru:</span> <b>${meUser.nama}</b></div>
                     <div><span style="color:#475569;">Jabatan / Role:</span> <b style="text-transform:capitalize;">${meUser.role || 'Kru'}</b></div>
+                    <div><span style="color:#475569;">Rentang Periode:</span> <b>${periodeCairLabel}</b></div>
                     <div><span style="color:#475569;">Metode Bayar:</span> <b>${metodeStr}</b></div>
                     <div><span style="color:#475569;">ACC Admin:</span> <b>${accByStr}</b></div>
+                    <div><span style="color:#475569;">Tanggal Cair:</span> <b>${tglCairIndo}</b></div>
                     <div style="grid-column:1 / -1;"><span style="color:#475569;">Catatan:</span> <b>${catatanStr}</b></div>
                 </div>
 
@@ -2184,6 +2332,7 @@ async function cetakSlipKlaimDriver(targetUserParam = null, customTripsParam = n
                     + "• Nama Kru: *${meUser.nama}* (${meUser.role || 'Kru'})\\n"
                     + "• Saldo Sebelum: Rp ${nf.format(saldoSebelum)}\\n"
                     + "• Dicairkan Sekarang: *Rp ${nf.format(nominalCair)}*\\n"
+                    + "• Rentang Periode: *${periodeCairLabel}*\\n"
                     + "• Sisa Saldo Tabungan: *${sisaSaldoLabel}*\\n\\n"
                     + "Terlampir kuitansi PDF pencairan saldo. Cek rincian mutasi & rit digital:\\n${verificationUrl}";
 
@@ -3485,6 +3634,9 @@ async function renderRekapPayrollAdmin(filterMode = currentAdminPayrollFilter) {
         }
     }
 
+    // 3C. Render Panel Rapor Pengajuan Insentif Muat Kolektif (Cut-Off Tgl 25)
+    renderPanelRaporCutoff25Admin(selesaiCutoffTrips, allClaims, users);
+
     // 4. Render Tabel Buku Tabungan Per-Kru
     if (ledgerRows.length === 0) {
         tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:24px; color:#94a3b8; font-style:italic;">Belum ada data tabungan kru sejak 01 Desember 2026.</td></tr>`;
@@ -3527,7 +3679,332 @@ async function renderRekapPayrollAdmin(filterMode = currentAdminPayrollFilter) {
         if (tfoot) tfoot.innerText = `Rp ${nf.format(totalSisaGlobal)}`;
     }
 
-    // 4B. Render Antrean Sanggahan Kru Menunggu Verifikasi di Tab Audit Admin
+// =========================================================================
+// RAPOR PENGAJUAN INSENTIF MUAT KOLEKTIF ADMIN (SIKLUS CUT-OFF TGL 25)
+// =========================================================================
+window._adminSelectedCutoff25Key = window._adminSelectedCutoff25Key || null;
+window._lastRaporCutoff25Data = window._lastRaporCutoff25Data || null;
+
+function renderPanelRaporCutoff25Admin(selesaiCutoffTrips, allClaims, users) {
+    let pendingBox = document.getElementById('admin-klaim-pending-box');
+    if (!pendingBox || !pendingBox.parentElement) return;
+
+    let wrap = document.getElementById('admin-rapor-cutoff25-box');
+    if (!wrap) {
+        wrap = document.createElement('div');
+        wrap.id = 'admin-rapor-cutoff25-box';
+        wrap.style.cssText = 'margin:14px 0; background:#ffffff; border:1.5px solid #0f766e; border-radius:14px; overflow:hidden; box-shadow:0 4px 14px rgba(15,118,110,0.08);';
+        pendingBox.parentElement.insertAdjacentElement('afterend', wrap);
+    }
+
+    let cycles = getAvailableCutoffCycles25(new Date());
+    let latestClosed = cycles.find(c => c.isClosed) || cycles[0];
+    if (!window._adminSelectedCutoff25Key || !cycles.some(c => c.key === window._adminSelectedCutoff25Key)) {
+        window._adminSelectedCutoff25Key = latestClosed ? latestClosed.key : (cycles[0]?.key || '2026-12');
+    }
+    let activeCyc = cycles.find(c => c.key === window._adminSelectedCutoff25Key) || latestClosed;
+    if (!activeCyc) return;
+
+    let nf = new Intl.NumberFormat('id-ID');
+
+    // 1. Hitung Hak Murni Periode Ini (startDate s/d endDate)
+    let periodTrips = (selesaiCutoffTrips || []).filter(tr => tr.tanggal >= activeCyc.startDate && tr.tanggal <= activeCyc.endDate);
+    let akumPeriod = hitungAkumulasiInsentifPeriode(periodTrips, users);
+
+    // 2. Hitung Akumulasi s/d endDate untuk mengetahui Sisa Wajib Cair Bersih s/d Tgl 25
+    let uptoTrips = (selesaiCutoffTrips || []).filter(tr => tr.tanggal && tr.tanggal <= activeCyc.endDate);
+    let akumUpto = hitungAkumulasiInsentifPeriode(uptoTrips, users);
+
+    let cairTotalMap = {};
+    (allClaims || []).forEach(k => {
+        if (k.jenis_klaim === 'UPAH_PANGGUL' || k.jenis_klaim === 'UPAH_GILING') return;
+        if (k.status === 'CAIR') cairTotalMap[k.user_id] = (cairTotalMap[k.user_id] || 0) + k.nominal;
+    });
+
+    let allUserIds = new Set([
+        ...Object.keys(akumPeriod.userMap || {}).map(Number),
+        ...Object.keys(akumUpto.userMap || {}).map(Number)
+    ]);
+
+    let rows = Array.from(allUserIds).map(uid => {
+        let uPeriod = akumPeriod.userMap[uid] || {};
+        let uUpto = akumUpto.userMap[uid] || {};
+        let uMaster = (users || []).find(x => Number(x.id) === uid) || {};
+        let hakPeriode = Math.round(uPeriod.totalBersih || 0);
+        let hakUpto = Math.round(uUpto.totalBersih || 0);
+        let sudahCair = Math.round(cairTotalMap[uid] || 0);
+        let sisaWajibCair = hakUpto - sudahCair; // Negatif = kelebihan cair lewat tgl 25 (otomatis potong periode berikutnya)
+        return {
+            id: uid,
+            nama: uPeriod.nama || uUpto.nama || uMaster.nama || 'Kru',
+            role: uPeriod.role || uUpto.role || uMaster.role || 'kru',
+            tripCount: uPeriod.tripCount || 0,
+            totalKg: Math.round(uPeriod.totalKgAll || 0),
+            hakPeriode,
+            hakUpto,
+            sudahCair,
+            sisaWajibCair
+        };
+    }).filter(r => r.hakPeriode > 0 || r.sisaWajibCair > 0 || r.tripCount > 0)
+        .sort((a, b) => b.hakPeriode - a.hakPeriode || b.sisaWajibCair - a.sisaWajibCair);
+
+    let totalBiayaPeriode = rows.reduce((s, r) => s + r.hakPeriode, 0);
+    let totalWajibCair = rows.reduce((s, r) => s + Math.max(0, r.sisaWajibCair), 0);
+    let totalKgPeriode = rows.reduce((s, r) => s + r.totalKg, 0);
+    let jmlSiapCair = rows.filter(r => r.sisaWajibCair > 0).length;
+
+    window._lastRaporCutoff25Data = { cycle: activeCyc, rows, totalBiayaPeriode, totalWajibCair, totalKgPeriode };
+
+    let optHtml = cycles.map(c =>
+        `<option value="${c.key}" ${c.key === activeCyc.key ? 'selected' : ''}>${c.label}</option>`
+    ).join('');
+
+    let tbodyHtml = rows.length === 0
+        ? `<tr><td colspan="7" style="text-align:center; padding:18px; color:#94a3b8; font-style:italic; font-size:11.5px;">Belum ada data insentif muat pada periode ${activeCyc.shortRange}.</td></tr>`
+        : rows.map(r => {
+            let statusHtml = '';
+            if (!activeCyc.isClosed) {
+                statusHtml = `<span style="background:#f1f5f9; color:#475569; font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:99px;">🔒 BERJALAN</span>`;
+            } else if (r.sisaWajibCair > 0) {
+                statusHtml = `<span style="background:#fef3c7; color:#b45309; font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:99px;">🟡 SIAP CAIR</span>`;
+            } else if (r.sisaWajibCair < 0) {
+                statusHtml = `<span style="background:#e0f2fe; color:#0369a1; font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:99px;" title="Sempat cair lewat tgl 25, otomatis memotong periode berikutnya">🔵 LUNAS (+${nf.format(Math.abs(r.sisaWajibCair))})</span>`;
+            } else {
+                statusHtml = `<span style="background:#dcfce7; color:#15803d; font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:99px;">🟢 LUNAS</span>`;
+            }
+
+            let canCairNow = activeCyc.isClosed && r.sisaWajibCair > 0;
+            return `
+                <tr style="border-bottom:1px solid #e2e8f0; font-size:11.5px;">
+                    <td style="padding:8px;">
+                        <div style="font-weight:800; color:#0f172a;">${r.nama}</div>
+                        <div style="font-size:9.5px; color:#64748b; text-transform:capitalize;">${r.role}</div>
+                    </td>
+                    <td style="padding:8px; text-align:right; font-weight:700; color:#334155;">${r.tripCount}</td>
+                    <td style="padding:8px; text-align:right; font-weight:700; color:#0f766e;">${nf.format(r.totalKg)} Kg</td>
+                    <td style="padding:8px; text-align:right; font-weight:800; color:#1d4ed8;">Rp ${nf.format(r.hakPeriode)}</td>
+                    <td style="padding:8px; text-align:right; font-weight:900; color:${r.sisaWajibCair > 0 ? '#15803d' : '#64748b'};">
+                        ${r.sisaWajibCair > 0 ? `Rp ${nf.format(r.sisaWajibCair)}` : 'Rp 0'}
+                    </td>
+                    <td style="padding:8px; text-align:center;">${statusHtml}</td>
+                    <td style="padding:8px; text-align:center; white-space:nowrap;">
+                        <button type="button" onclick="bukaModalCairkanManualAdmin(${r.id}, '${activeCyc.key}')" ${canCairNow ? '' : 'disabled'}
+                            style="background:${canCairNow ? '#15803d' : '#cbd5e1'}; color:#ffffff; border:none; padding:4px 8px; border-radius:6px; font-weight:800; font-size:10px; cursor:${canCairNow ? 'pointer' : 'not-allowed'};">
+                            Cairkan
+                        </button>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+
+    wrap.innerHTML = `
+        <div style="background:linear-gradient(135deg,#0f766e,#115e59); color:#ffffff; padding:12px 14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div>
+                <div style="font-size:13.5px; font-weight:900; display:flex; align-items:center; gap:6px;">
+                    <span class="material-symbols-outlined" style="font-size:19px; color:#99f6e4;">fact_check</span>
+                    Rapor Pengajuan Insentif Muat (Cut-Off Tgl 25)
+                </div>
+                <div style="font-size:10.5px; color:#ccfbf1; margin-top:2px;">
+                    Rentang terkunci di tgl 25 • Pencairan wajib penuh bersih (tgl 26–31 otomatis masuk periode berikutnya)
+                </div>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                <select id="admin-cutoff25-select" onchange="gantiPeriodeRaporCutoff25Admin(this.value)"
+                    style="padding:6px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.3); background:#ffffff; color:#0f172a; font-size:11.5px; font-weight:800; cursor:pointer;">
+                    ${optHtml}
+                </select>
+                <button type="button" onclick="cetakRaporKolektifCutoff25Admin()"
+                    style="background:#facc15; color:#0f172a; border:none; padding:6px 11px; border-radius:8px; font-size:11px; font-weight:900; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                    <span class="material-symbols-outlined" style="font-size:16px;">print</span> Cetak Rapor Kolektif
+                </button>
+            </div>
+        </div>
+        <div style="padding:12px 14px;">
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:8px; margin-bottom:10px;">
+                <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:9px; padding:9px 11px;">
+                    <div style="font-size:9.5px; font-weight:800; color:#1e40af; text-transform:uppercase;">Biaya Insentif Periode Ini</div>
+                    <div style="font-size:16px; font-weight:900; color:#1d4ed8; margin-top:2px;">Rp ${nf.format(totalBiayaPeriode)}</div>
+                    <div style="font-size:9.5px; color:#475569; margin-top:1px;">${activeCyc.shortRange}</div>
+                </div>
+                <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:9px; padding:9px 11px;">
+                    <div style="font-size:9.5px; font-weight:800; color:#166534; text-transform:uppercase;">Total Pengajuan Cair Bersih</div>
+                    <div style="font-size:16px; font-weight:900; color:#15803d; margin-top:2px;">Rp ${nf.format(totalWajibCair)}</div>
+                    <div style="font-size:9.5px; color:#475569; margin-top:1px;">${jmlSiapCair} kru belum cair s/d ${formatTglPendekIndoCBL(activeCyc.endDate)}</div>
+                </div>
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:9px; padding:9px 11px;">
+                    <div style="font-size:9.5px; font-weight:800; color:#475569; text-transform:uppercase;">Total Kru &amp; Beban Periode</div>
+                    <div style="font-size:16px; font-weight:900; color:#0f172a; margin-top:2px;">${rows.length} Kru · ${nf.format(totalKgPeriode)} Kg</div>
+                    <div style="font-size:9.5px; color:#64748b; margin-top:1px;">${activeCyc.isClosed ? 'Periode Tutup Buku (Siap Ajukan)' : 'Periode Masih Berjalan'}</div>
+                </div>
+            </div>
+            <div style="overflow-x:auto;">
+                <table style="width:100%; border-collapse:collapse; min-width:560px;">
+                    <thead>
+                        <tr style="background:#f1f5f9; color:#334155; font-size:10px; text-transform:uppercase; border-bottom:1.5px solid #cbd5e1;">
+                            <th style="padding:7px 8px; text-align:left;">Nama Kru</th>
+                            <th style="padding:7px 8px; text-align:right;">Order</th>
+                            <th style="padding:7px 8px; text-align:right;">Tonase</th>
+                            <th style="padding:7px 8px; text-align:right;">Hak Periode Ini</th>
+                            <th style="padding:7px 8px; text-align:right;">Sisa Wajib Cair</th>
+                            <th style="padding:7px 8px; text-align:center;">Status</th>
+                            <th style="padding:7px 8px; text-align:center;">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody>${tbodyHtml}</tbody>
+                </table>
+            </div>
+        </div>
+    `;
+}
+window.renderPanelRaporCutoff25Admin = renderPanelRaporCutoff25Admin;
+
+function gantiPeriodeRaporCutoff25Admin(key) {
+    window._adminSelectedCutoff25Key = key;
+    let selesaiTrips = (cachedAdminAllCutoffTrips || []).filter(tr => tr.status_trip === 'SELESAI');
+    renderPanelRaporCutoff25Admin(selesaiTrips, cachedAdminAllClaims || [], window.tripState?.cachedUsers || []);
+}
+window.gantiPeriodeRaporCutoff25Admin = gantiPeriodeRaporCutoff25Admin;
+
+function cetakRaporKolektifCutoff25Admin() {
+    let data = window._lastRaporCutoff25Data;
+    if (!data || !data.cycle) return alert("Data rapor periode belum siap.");
+    let { cycle, rows, totalBiayaPeriode, totalWajibCair, totalKgPeriode } = data;
+    let nf = new Intl.NumberFormat('id-ID');
+    let tglCetak = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+    let adminNama = (typeof activeUser !== 'undefined' && activeUser) ? activeUser : 'Admin Pusat';
+
+    let logoUrl = '';
+    try { logoUrl = new URL('Logo CBL.png', window.location.href).href; } catch (e) { logoUrl = './Logo CBL.png'; }
+
+    let waLines = [
+        `*PENGAJUAN INSENTIF MUAT KRU — PT CBL*`,
+        `Periode Tutup Buku: *${cycle.shortRange}*`,
+        `Total Biaya Periode: *Rp ${nf.format(totalBiayaPeriode)}*`,
+        `Total Pengajuan Cair Bersih: *Rp ${nf.format(totalWajibCair)}*`,
+        ``,
+        ...rows.map((r, i) => `${i + 1}. ${r.nama} (${r.tripCount} order / ${nf.format(r.totalKg)} Kg) — Hak: Rp ${nf.format(r.hakPeriode)} | Cair: *Rp ${nf.format(Math.max(0, r.sisaWajibCair))}*`)
+    ].join('\n');
+
+    let tableRowsHtml = rows.map((r, i) => `
+        <tr>
+            <td style="text-align:center;">${i + 1}</td>
+            <td><b>${r.nama}</b><br><span style="font-size:10px; color:#64748b; text-transform:capitalize;">${r.role}</span></td>
+            <td style="text-align:right;">${r.tripCount}</td>
+            <td style="text-align:right;">${nf.format(r.totalKg)} Kg</td>
+            <td style="text-align:right; font-weight:700;">Rp ${nf.format(r.hakPeriode)}</td>
+            <td style="text-align:right; font-weight:800; color:#15803d;">Rp ${nf.format(Math.max(0, r.sisaWajibCair))}</td>
+            <td style="text-align:center; font-size:10px; font-weight:700;">${r.sisaWajibCair > 0 ? 'SIAP CAIR' : 'LUNAS'}</td>
+        </tr>
+    `).join('');
+
+    let win = window.open('', '_blank');
+    if (!win) return alert("Izinkan pop-up browser untuk mencetak rapor kolektif.");
+    win.document.open();
+    win.document.write(`<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Rapor Pengajuan Insentif Muat - ${cycle.shortRange}</title>
+    <style>
+        @page { size: A4 portrait; margin: 12mm; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; color: #0f172a; background: #f1f5f9; margin: 0; padding: 16px; }
+        .toolbar { max-width: 780px; margin: 0 auto 12px auto; display: flex; gap: 8px; flex-wrap: wrap; }
+        .btn { padding: 8px 14px; border-radius: 8px; border: none; font-weight: 800; font-size: 12px; cursor: pointer; }
+        .sheet { max-width: 780px; margin: 0 auto; background: #ffffff; border: 1.5px solid #cbd5e1; border-radius: 10px; padding: 20px 24px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 12px; }
+        th, td { border: 1px solid #cbd5e1; padding: 7px 8px; }
+        th { background: #f1f5f9; font-size: 11px; text-transform: uppercase; }
+        @media print { body { background: #fff; padding: 0; } .toolbar { display: none !important; } .sheet { border: none; padding: 0; max-width: 100%; } }
+    </style>
+</head>
+<body>
+    <div class="toolbar">
+        <button class="btn" style="background:#0f172a; color:#fff;" onclick="window.print()">🖨️ Cetak / Simpan PDF</button>
+        <button class="btn" style="background:#16a34a; color:#fff;" onclick="salinWaRapor()">📋 Salin Ringkasan WA</button>
+    </div>
+    <div class="sheet">
+        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #0f172a; padding-bottom:10px;">
+            <div style="display:flex; align-items:center; gap:12px;">
+                <img src="${logoUrl}" alt="CBL" style="width:92px; height:auto;" onerror="this.style.display='none'">
+                <div>
+                    <div style="font-size:16px; font-weight:900;">PT CITA BENGGALA LESTARI</div>
+                    <div style="font-size:12.5px; font-weight:800; color:#0f766e;">RAPOR PENGAJUAN INSENTIF MUAT KRU (KOLEKTIF)</div>
+                    <div style="font-size:11px; color:#475569; margin-top:2px;">Rentang Periode Tutup Buku: <b>${cycle.shortRange}</b></div>
+                </div>
+            </div>
+            <div style="text-align:right; font-size:11px; color:#334155;">
+                <div>Tgl Cetak: <b>${tglCetak}</b></div>
+                <div>Diajukan oleh: <b>${adminNama}</b></div>
+            </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:12px;">
+            <div style="border:1px solid #cbd5e1; border-radius:8px; padding:8px 10px;">
+                <div style="font-size:10px; color:#64748b; font-weight:700;">TOTAL BIAYA PERIODE INI</div>
+                <div style="font-size:16px; font-weight:900; color:#1d4ed8;">Rp ${nf.format(totalBiayaPeriode)}</div>
+            </div>
+            <div style="border:1px solid #cbd5e1; border-radius:8px; padding:8px 10px;">
+                <div style="font-size:10px; color:#64748b; font-weight:700;">TOTAL PENGAJUAN CAIR BERSIH</div>
+                <div style="font-size:16px; font-weight:900; color:#15803d;">Rp ${nf.format(totalWajibCair)}</div>
+            </div>
+            <div style="border:1px solid #cbd5e1; border-radius:8px; padding:8px 10px;">
+                <div style="font-size:10px; color:#64748b; font-weight:700;">TOTAL KRU / TONASE</div>
+                <div style="font-size:16px; font-weight:900; color:#0f172a;">${rows.length} Kru / ${nf.format(totalKgPeriode)} Kg</div>
+            </div>
+        </div>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width:32px;">No</th>
+                    <th style="text-align:left;">Nama Kru</th>
+                    <th style="text-align:right;">Order</th>
+                    <th style="text-align:right;">Tonase</th>
+                    <th style="text-align:right;">Hak Periode Ini</th>
+                    <th style="text-align:right;">Pengajuan Cair</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>${tableRowsHtml}</tbody>
+            <tfoot>
+                <tr style="background:#f8fafc; font-weight:900;">
+                    <td colspan="3" style="text-align:right;">GRAND TOTAL</td>
+                    <td style="text-align:right;">${nf.format(totalKgPeriode)} Kg</td>
+                    <td style="text-align:right; color:#1d4ed8;">Rp ${nf.format(totalBiayaPeriode)}</td>
+                    <td style="text-align:right; color:#15803d;">Rp ${nf.format(totalWajibCair)}</td>
+                    <td></td>
+                </tr>
+            </tfoot>
+        </table>
+
+        <div style="margin-top:26px; display:grid; grid-template-columns:1fr 1fr; gap:40px; text-align:center; font-size:11.5px;">
+            <div>
+                <div>Diajukan oleh,</div>
+                <div style="height:56px;"></div>
+                <div style="font-weight:800; border-top:1px solid #0f172a; display:inline-block; padding-top:4px; min-width:160px;">${adminNama}</div>
+                <div style="font-size:10px; color:#64748b;">Admin Logistik &amp; Pakan</div>
+            </div>
+            <div>
+                <div>Disetujui / Dicairkan oleh,</div>
+                <div style="height:56px;"></div>
+                <div style="font-weight:800; border-top:1px solid #0f172a; display:inline-block; padding-top:4px; min-width:160px;">Bagian Keuangan</div>
+                <div style="font-size:10px; color:#64748b;">PT Cita Benggala Lestari</div>
+            </div>
+        </div>
+    </div>
+    <script>
+        const WA_TEXT_RAPOR = ${JSON.stringify(waLines)};
+        function salinWaRapor() {
+            navigator.clipboard.writeText(WA_TEXT_RAPOR).then(() => alert("✅ Ringkasan Rapor WA berhasil disalin! Silakan Paste di grup keuangan."));
+        }
+    </script>
+</body>
+</html>`);
+    win.document.close();
+}
+window.cetakRaporKolektifCutoff25Admin = cetakRaporKolektifCutoff25Admin;
+
+// 4B. Render Antrean Sanggahan Kru Menunggu Verifikasi di Tab Audit Admin
     renderAdminSanggahanPendingBox(allCutoffTrips, userDict);
 
     // 5. Render Tabel Audit & Edit Kru per Pengiriman (Penjualan + Mutasi + Bongkar Masuk)

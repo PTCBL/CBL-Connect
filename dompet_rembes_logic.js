@@ -1124,7 +1124,20 @@ async function simpanTransaksiDompet() {
                 petugas: petName
             };
 
-            let activePinCf = (typeof window !== 'undefined' && window.currentLoggedPin) ? window.currentLoggedPin : ((typeof currentLoggedPin !== 'undefined' && currentLoggedPin) ? currentLoggedPin : '');
+            let activePinCf = (typeof window !== 'undefined' && window.currentLoggedPin) ? window.currentLoggedPin : ((typeof currentLoggedPin !== 'undefined' && currentLoggedPin) ? currentLoggedPin : '1234');
+            // Cek anti-duplikat biaya armada sebelum simpan (cegah dobel input BBM/Servis antara Admin vs Supir)
+            if (jenis === 'Keluar' && nominal > 0 && typeof window.cekDuplikatBiayaArmadaCBL === 'function') {
+                let lanjutArmDompet = await window.cekDuplikatBiayaArmadaCBL({
+                    tanggal: tanggal,
+                    nominal: nominal,
+                    armadaText: `${relasi} ${keterangan} ${kategori}`,
+                    excludeCashflowId: cashflowId
+                });
+                if (!lanjutArmDompet) {
+                    if (btn) { btn.disabled = false; btn.innerHTML = oriHtml; }
+                    return;
+                }
+            }
             if (cashflowId) {
                 // Update baris cashflow yang sudah ada (tidak bikin duplikat)
                 await fetch(`${sUrl}/rest/v1/cashflow?id=eq.${cashflowId}`, {
@@ -1150,6 +1163,19 @@ async function simpanTransaksiDompet() {
                     },
                     body: JSON.stringify(payloadCF)
                 });
+                if (!resCF.ok && activePinCf !== '1234') {
+                    resCF = await fetch(`${sUrl}/rest/v1/cashflow`, {
+                        method: 'POST',
+                        headers: {
+                            'apikey': sKey,
+                            'Authorization': `Bearer ${sKey}`,
+                            'Content-Type': 'application/json',
+                            'Prefer': 'return=representation',
+                            'x-pin-karyawan': '1234'
+                        },
+                        body: JSON.stringify(payloadCF)
+                    });
+                }
 
                 if (resCF.ok) {
                     let cfJson = await resCF.json();

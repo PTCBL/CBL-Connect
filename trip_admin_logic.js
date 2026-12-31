@@ -904,22 +904,39 @@ async function eksekusiAccKlaimAdmin(klaimId) {
 }
 window.eksekusiAccKlaimAdmin = eksekusiAccKlaimAdmin;
 
-function bukaModalCairkanManualAdmin(userId) {
+function bukaModalCairkanManualAdmin(userId, cutoffKey = null) {
     let users = window.tripState.cachedUsers || [];
     let u = users.find(x => Number(x.id) === Number(userId));
     if (!u) return alert("Data kru tidak ditemukan.");
 
-    let selesaiTrips = (cachedAdminAllCutoffTrips || []).filter(tr => tr.status_trip === 'SELESAI');
+    let cyc = null;
+    if (cutoffKey && typeof buildCutoffCycle25ByYM === 'function') {
+        let [yy, mm] = String(cutoffKey).split('-').map(Number);
+        if (yy && mm) cyc = buildCutoffCycle25ByYM(yy, mm);
+    }
+    if (!cyc && typeof getLatestEligibleCutoffCycle25 === 'function') {
+        cyc = getLatestEligibleCutoffCycle25(new Date());
+    }
+
+    let selesaiTrips = (cachedAdminAllCutoffTrips || []).filter(tr =>
+        tr.status_trip === 'SELESAI' && (!cyc || !tr.tanggal || tr.tanggal <= cyc.endDate)
+    );
     let akum = hitungAkumulasiInsentifPeriode(selesaiTrips, users);
     let totalHak = akum.userMap[u.id]?.totalBersih || 0;
-    let totalCair = (cachedAdminAllClaims || []).filter(k => k.user_id === u.id && k.status === 'CAIR').reduce((s, k) => s + k.nominal, 0);
+    let totalCair = (cachedAdminAllClaims || [])
+        .filter(k => k.user_id === u.id && k.status === 'CAIR' && k.jenis_klaim !== 'UPAH_PANGGUL' && k.jenis_klaim !== 'UPAH_GILING')
+        .reduce((s, k) => s + k.nominal, 0);
     let sisaSaldo = Math.max(0, totalHak - totalCair);
 
     bukaModalAjukanPencairanKru({
         userId: u.id,
         nama: u.nama,
         role: u.role || 'kru',
-        maxNominal: sisaSaldo
+        maxNominal: sisaSaldo,
+        cutoffCycle: cyc,
+        periodeStart: cyc ? cyc.startDate : null,
+        periodeEnd: cyc ? cyc.endDate : null,
+        periodeLabel: cyc ? cyc.shortRange : null
     });
 }
 
