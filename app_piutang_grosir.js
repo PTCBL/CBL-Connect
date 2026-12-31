@@ -5030,12 +5030,311 @@
                                 // Simpan cache yang baru (versi Supabase)
                                 localStorage.setItem('data_relasi_cbl', JSON.stringify(globalRelasi));
                                 if (typeof updateLivePricingDisplay === 'function') updateLivePricingDisplay();
+                                if (typeof muatCacheRiwayatRelasiTxCBL === 'function') muatCacheRiwayatRelasiTxCBL();
                             })
                             .catch(e => console.log("Gagal muat master relasi dari Supabase", e));
                     }
+                    if (typeof muatCacheRiwayatRelasiTxCBL === 'function') muatCacheRiwayatRelasiTxCBL();
                 }
 
-                function tampilkanSaran(inputElement, listId, isGudang) { let val = inputElement.value; let listContainer = document.getElementById(listId); listContainer.innerHTML = ""; listContainer.classList.add('hidden'); if (!val) return; let matches = globalRelasi.filter(r => r.nama.toLowerCase().includes(val.toLowerCase())); if (matches.length > 0) { listContainer.classList.remove('hidden'); matches.forEach(match => { let div = document.createElement("div"); div.className = "autocomplete-item"; let regex = new RegExp(`(${escapeRegExp(val)})`, "gi"); div.innerHTML = match.nama.replace(regex, "<strong>$1</strong>"); if (match.alamat) div.innerHTML += `<span class="alamat-hint">${match.alamat}</span>`; div.addEventListener("click", function () { inputElement.value = match.nama; listContainer.innerHTML = ""; listContainer.classList.add('hidden'); inputElement.dispatchEvent(new Event('change', { bubbles: true })); if (isGudang && match.alamat && getLokasiAktif() !== '/kandang') { document.getElementById('ekor').value = match.alamat; } if (isGudang) { if (typeof cekPanelReturKonsumen === 'function') cekPanelReturKonsumen(); if (typeof updateLivePricingDisplay === 'function') updateLivePricingDisplay(); } }); listContainer.appendChild(div); }); } }
+                // =========================================================================
+                // SMART RELASI MATCHER (Master Relasi + Riwayat transaksi_pakan) & RPH EKOR
+                // =========================================================================
+                const KELOMPOK_TERNAK_CBL = ['kapalang', 'dewasa', 'jantan', 'laktasi', 'bunting', 'pedet', 'dara', 'kering', 'lokal', 'domba', 'kambing', 'kerbau', 'bx'];
+                const PANGGILAN_RELASI_STOPWORDS = new Set(['pak', 'pa', 'bpk', 'bapak', 'bu', 'ibu', 'kang', 'mang', 'h', 'hj', 'haji', 'bos', 'boss', 'anak', 'mas', 'bang', 'teh', 'aa', 'om', 'tante', 'sdr', 'pt', 'cv', 'ud', 'kandang', 'peternak']);
+
+                window._riwayatRelasiTxCache = [];
+                try {
+                    let savedRx = JSON.parse(localStorage.getItem('cbl_riwayat_relasi_tx_v1') || '[]');
+                    if (Array.isArray(savedRx)) window._riwayatRelasiTxCache = savedRx;
+                } catch (eRx) { }
+
+                async function muatCacheRiwayatRelasiTxCBL(force = false) {
+                    if (!navigator.onLine || typeof SUPA_URL === 'undefined') return;
+                    if (!force && window._riwayatRelasiTxLoadedAt && (Date.now() - window._riwayatRelasiTxLoadedAt) < 180000) return;
+                    window._riwayatRelasiTxLoadedAt = Date.now();
+                    try {
+                        let res = await fetch(`${SUPA_URL}/rest/v1/transaksi_pakan?status=eq.Keluar&select=relasi,alamat&order=id.desc&limit=1500`, {
+                            headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+                        });
+                        if (!res.ok) return;
+                        let rows = await res.json();
+                        let mapUniq = {};
+                        (Array.isArray(rows) ? rows : []).forEach(r => {
+                            let nm = String(r.relasi || '').trim();
+                            let low = nm.toLowerCase();
+                            if (!nm || nm === '-' || low.startsWith('koreksi') || KELOMPOK_TERNAK_CBL.includes(low)) return;
+                            if (!mapUniq[low]) {
+                                mapUniq[low] = { nama: nm, alamat: (r.alamat && r.alamat !== '-') ? String(r.alamat).trim() : '', count: 1 };
+                            } else {
+                                mapUniq[low].count += 1;
+                                if (!mapUniq[low].alamat && r.alamat && r.alamat !== '-') mapUniq[low].alamat = String(r.alamat).trim();
+                            }
+                        });
+                        window._riwayatRelasiTxCache = Object.values(mapUniq).sort((a, b) => b.count - a.count || a.nama.localeCompare(b.nama));
+                        try { localStorage.setItem('cbl_riwayat_relasi_tx_v1', JSON.stringify(window._riwayatRelasiTxCache.slice(0, 400))); } catch (eLs) { }
+                    } catch (e) { }
+                }
+                window.muatCacheRiwayatRelasiTxCBL = muatCacheRiwayatRelasiTxCBL;
+
+                function bersihkanTokenRelasiCBL(str) {
+                    return String(str || '')
+                        .toLowerCase()
+                        .replace(/[^a-z0-9\s]/g, ' ')
+                        .split(/\s+/)
+                        .filter(w => w.length > 0 && !PANGGILAN_RELASI_STOPWORDS.has(w));
+                }
+
+                function hitungLevenshteinCBL(a, b) {
+                    a = String(a || ''); b = String(b || '');
+                    if (!a) return b.length; if (!b) return a.length;
+                    let dp = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+                    for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+                    for (let i = 1; i <= a.length; i++) {
+                        for (let j = 1; j <= b.length; j++) {
+                            let cost = a[i - 1] === b[j - 1] ? 0 : 1;
+                            dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+                        }
+                    }
+                    return dp[a.length][b.length];
+                }
+
+                function cariSaranRelasiCerdasCBL(rawInput, opts = {}) {
+                    let qRaw = String(rawInput || '').trim();
+                    let qLow = qRaw.toLowerCase();
+                    if (!qLow) return [];
+                    let qTokens = bersihkanTokenRelasiCBL(qRaw);
+                    let qCleanStr = qTokens.join(' ') || qLow;
+                    let maxRes = opts.limit || 12;
+
+                    // Gabungkan Master Relasi (prioritas utama) + Riwayat transaksi_pakan (yang belum ada di Master)
+                    let masterSet = new Set();
+                    let candidates = [];
+                    (Array.isArray(globalRelasi) ? globalRelasi : []).forEach(r => {
+                        let nm = String(r.nama || '').trim();
+                        if (!nm) return;
+                        masterSet.add(nm.toLowerCase());
+                        candidates.push({ nama: nm, alamat: r.alamat || '', kategori: r.kategori || '', source: 'master' });
+                    });
+                    if (opts.includeHistory !== false && Array.isArray(window._riwayatRelasiTxCache)) {
+                        window._riwayatRelasiTxCache.forEach(r => {
+                            let nm = String(r.nama || '').trim();
+                            if (!nm || masterSet.has(nm.toLowerCase())) return;
+                            candidates.push({ nama: nm, alamat: r.alamat || '', kategori: '', source: 'riwayat', count: r.count || 1 });
+                        });
+                    }
+
+                    let scored = [];
+                    candidates.forEach(c => {
+                        let nmLow = c.nama.toLowerCase();
+                        let almLow = String(c.alamat || '').toLowerCase();
+                        let cTokens = bersihkanTokenRelasiCBL(c.nama);
+                        let almTokens = bersihkanTokenRelasiCBL(c.alamat);
+                        let cAllTokens = [...cTokens, ...almTokens];
+                        let score = 0;
+
+                        if (nmLow === qLow) score = 100;
+                        else if (cTokens.join(' ') === qCleanStr && qCleanStr.length >= 2) score = 96;
+                        else if (nmLow.includes(qLow)) score = 88;
+                        else if (qCleanStr.length >= 2 && nmLow.includes(qCleanStr)) score = 85;
+                        else if (qTokens.length > 0 && cTokens.length > 0) {
+                            let hitExact = 0;
+                            let hitFuzzy = 0;
+                            qTokens.forEach(qt => {
+                                if (cTokens.some(ct => ct === qt)) {
+                                    hitExact += 1;
+                                } else if (cTokens.some(ct => (ct.length >= 3 && qt.length >= 3 && (ct.includes(qt) || qt.includes(ct))) || (ct.length === 1 && qt.startsWith(ct)))) {
+                                    hitFuzzy += 0.85;
+                                } else if (almTokens.some(at => at === qt || (at.length >= 3 && qt.length >= 3 && (at.includes(qt) || qt.includes(at))))) {
+                                    hitFuzzy += 0.65;
+                                } else if (qt.length >= 4 && cTokens.some(ct => ct.length >= 4 && hitungLevenshteinCBL(qt, ct) <= 1)) {
+                                    hitFuzzy += 0.8;
+                                }
+                            });
+                            let primaryMatched = cTokens.some(ct => qTokens.some(qt => ct === qt || (ct.length >= 3 && qt.length >= 3 && (ct.includes(qt) || qt.includes(ct))) || (ct.length >= 4 && qt.length >= 4 && hitungLevenshteinCBL(qt, ct) <= 1)));
+                            if (primaryMatched) {
+                                let ratio = (hitExact + hitFuzzy) / Math.max(qTokens.length, 1);
+                                score = Math.round(62 + Math.min(22, ratio * 22));
+                            } else if (qCleanStr.length >= 4 && cTokens.length > 0) {
+                                let minDist = Math.min(...cTokens.map(ct => hitungLevenshteinCBL(qCleanStr, ct)));
+                                if (minDist <= 2 && Math.max(qCleanStr.length, cTokens[0].length) >= 4) {
+                                    score = 64 - (minDist * 4);
+                                }
+                            }
+                        }
+
+                        if (score >= (opts.minScore || 58)) {
+                            // Beri bonus kecil untuk Master Relasi resmi
+                            let finalScore = score + (c.source === 'master' ? 4 : 0);
+                            scored.push({ ...c, score: finalScore });
+                        }
+                    });
+
+                    scored.sort((a, b) => b.score - a.score || (a.source === 'master' ? -1 : 1) || a.nama.localeCompare(b.nama));
+                    return scored.slice(0, maxRes);
+                }
+                window.cariSaranRelasiCerdasCBL = cariSaranRelasiCerdasCBL;
+
+                function updateLabelEkorRphDinamisCBL() {
+                    try {
+                        let lok = (typeof getLokasiAktif === 'function') ? getLokasiAktif() : '';
+                        let st = document.getElementById('status')?.value || 'Keluar';
+                        let lbl = document.getElementById('label-ekor');
+                        let inpEkor = document.getElementById('ekor');
+                        if (!lbl || !inpEkor) return;
+                        if (lok !== '/kandang' && lok !== '/spn_kandang' && st === 'Keluar') {
+                            let relLow = String(document.getElementById('relasi')?.value || '').trim().toLowerCase();
+                            let isTernak = KELOMPOK_TERNAK_CBL.includes(relLow);
+                            if (isTernak) {
+                                lbl.innerText = 'Jumlah Ekor (Wajib)';
+                                inpEkor.placeholder = 'Wajib isi angka ekor (cth: 15)';
+                                inpEkor.inputMode = 'numeric';
+                            } else {
+                                lbl.innerText = 'Alamat / Wilayah';
+                                inpEkor.placeholder = 'Cth: Batu Lonceng...';
+                                inpEkor.inputMode = 'text';
+                            }
+                        }
+                    } catch (e) { }
+                }
+                window.updateLabelEkorRphDinamisCBL = updateLabelEkorRphDinamisCBL;
+
+                function konfirmasiRelasiCerdasSebelumKirimCBL(valRelasi) {
+                    return new Promise((resolve) => {
+                        let qRaw = String(valRelasi || '').trim();
+                        let qLow = qRaw.toLowerCase();
+                        if (!qRaw || KELOMPOK_TERNAK_CBL.includes(qLow)) return resolve({ ok: true, relasi: qRaw, noteAppend: '' });
+
+                        // 1. Cek cocok persis di Master Relasi -> otomatis rapikan kapitalisasi tanpa ganggu petugas
+                        let exactMaster = (Array.isArray(globalRelasi) ? globalRelasi : []).find(r => String(r.nama || '').trim().toLowerCase() === qLow);
+                        if (exactMaster) return resolve({ ok: true, relasi: exactMaster.nama, alamat: exactMaster.alamat || '', noteAppend: '' });
+
+                        // 2. Cek cocok persis di Riwayat transaksi_pakan -> otomatis rapikan kapitalisasi
+                        let exactHist = (Array.isArray(window._riwayatRelasiTxCache) ? window._riwayatRelasiTxCache : []).find(r => String(r.nama || '').trim().toLowerCase() === qLow);
+                        if (exactHist) return resolve({ ok: true, relasi: exactHist.nama, alamat: exactHist.alamat || '', noteAppend: '' });
+
+                        // 3. Belum cocok persis -> cari saran cerdas dari Master Relasi & Riwayat Transaksi!
+                        let suggestions = cariSaranRelasiCerdasCBL(qRaw, { limit: 5, minScore: 55, includeHistory: true });
+                        let oldMod = document.getElementById('modal-konfirmasi-relasi-cerdas');
+                        if (oldMod) oldMod.remove();
+
+                        let modal = document.createElement('div');
+                        modal.id = 'modal-konfirmasi-relasi-cerdas';
+                        modal.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.68); z-index:999992; display:flex; align-items:center; justify-content:center; padding:14px; backdrop-filter:blur(2px);';
+
+                        let suggHtml = suggestions.length > 0
+                            ? suggestions.map((s, idx) => `
+                                <button type="button" data-sugg-idx="${idx}" style="width:100%; text-align:left; background:#f0fdf4; border:1.5px solid #86efac; border-radius:10px; padding:10px 12px; margin-bottom:7px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                                    <div>
+                                        <div style="font-size:13px; font-weight:900; color:#15803d;">✅ Pakai "${String(s.nama).replace(/</g, '&lt;')}"</div>
+                                        ${s.alamat ? `<div style="font-size:10.5px; color:#475569; margin-top:2px;">📍 ${String(s.alamat).replace(/</g, '&lt;')}</div>` : ''}
+                                    </div>
+                                    <span style="font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:99px; flex-shrink:0; background:${s.source === 'master' ? '#dcfce7' : '#e0f2fe'}; color:${s.source === 'master' ? '#166534' : '#0369a1'};">
+                                        ${s.source === 'master' ? 'Master' : 'Pernah Beli'}
+                                    </span>
+                                </button>
+                            `).join('')
+                            : `<div style="font-size:11.5px; color:#64748b; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:9px; padding:10px; margin-bottom:10px; text-align:center;">Tidak ditemukan nama mirip di Master Relasi maupun Riwayat Order.</div>`;
+
+                        modal.innerHTML = `
+                            <div style="background:#ffffff; border-radius:16px; width:100%; max-width:420px; max-height:90vh; overflow-y:auto; box-shadow:0 20px 45px rgba(0,0,0,0.3); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+                                <div style="background:linear-gradient(135deg,#b45309,#d97706); color:#fff; padding:13px 16px; border-radius:16px 16px 0 0;">
+                                    <div style="font-size:14px; font-weight:900;">⚠️ Cek Nama Relasi Biar Akun Rapi</div>
+                                    <div style="font-size:11px; opacity:0.95; margin-top:2px;">Nama <b>"${qRaw.replace(/</g, '&lt;')}"</b> belum persis sama dengan daftar resmi.</div>
+                                </div>
+                                <div style="padding:14px 16px;">
+                                    ${suggestions.length > 0 ? `<div style="font-size:11.5px; font-weight:800; color:#334155; margin-bottom:8px;">Apakah maksud Anda salah satu akun ini?</div>` : ''}
+                                    ${suggHtml}
+                                    <div style="border-top:1px dashed #e2e8f0; margin-top:10px; padding-top:10px; display:flex; flex-direction:column; gap:7px;">
+                                        <button type="button" id="btn-rel-tetap-baru" style="width:100%; padding:10px 12px; border-radius:10px; border:1px solid #cbd5e1; background:#f8fafc; color:#334155; font-size:11.5px; font-weight:800; cursor:pointer;">
+                                            ➕ Ini Konsumen Baru, Tetap Pakai "${qRaw.replace(/</g, '&lt;')}"
+                                        </button>
+                                        <button type="button" id="btn-rel-batal-edit" style="width:100%; padding:8px; border-radius:10px; border:none; background:transparent; color:#64748b; font-size:11.5px; font-weight:700; cursor:pointer;">
+                                            Kembali &amp; Ubah Manual
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        `;
+                        document.body.appendChild(modal);
+
+                        modal.querySelectorAll('[data-sugg-idx]').forEach(btnEl => {
+                            btnEl.onclick = () => {
+                                let picked = suggestions[Number(btnEl.getAttribute('data-sugg-idx'))];
+                                modal.remove();
+                                let extraNote = (qRaw.toLowerCase() !== picked.nama.toLowerCase()) ? `Pengambil: ${qRaw}` : '';
+                                resolve({ ok: true, relasi: picked.nama, alamat: picked.alamat || '', noteAppend: extraNote, matchedFromSugg: true });
+                            };
+                        });
+
+                        document.getElementById('btn-rel-tetap-baru').onclick = () => {
+                            modal.remove();
+                            // Kirim info ringan ke Pusat Pesan Admin bahwa ada konsumen baru di luar master_relasi
+                            try {
+                                if (navigator.onLine && typeof window.catatInboxLogCBL === 'function') {
+                                    window.catatInboxLogCBL({
+                                        kategori: 'KOREKSI',
+                                        judul: `Relasi Baru di Luar Master: ${qRaw}`,
+                                        pesan: `Diinput oleh ${typeof activeUser !== 'undefined' ? activeUser : 'Petugas'} sebagai konsumen baru. Cek & daftarkan di Master Relasi jika perlu.`,
+                                        pengirim: typeof activeUser !== 'undefined' ? activeUser : 'Petugas',
+                                        relasi: qRaw,
+                                        meta: { jenis: 'RELASI_BARU', relasi_input: qRaw }
+                                    });
+                                }
+                            } catch (eLogRel) { }
+                            resolve({ ok: true, relasi: qRaw, noteAppend: '' });
+                        };
+
+                        document.getElementById('btn-rel-batal-edit').onclick = () => {
+                            modal.remove();
+                            document.getElementById('relasi')?.focus();
+                            resolve({ ok: false });
+                        };
+                    });
+                }
+                window.konfirmasiRelasiCerdasSebelumKirimCBL = konfirmasiRelasiCerdasSebelumKirimCBL;
+
+                function tampilkanSaran(inputElement, listId, isGudang) {
+                    let val = inputElement.value;
+                    let listContainer = document.getElementById(listId);
+                    listContainer.innerHTML = "";
+                    listContainer.classList.add('hidden');
+                    if (isGudang && typeof updateLabelEkorRphDinamisCBL === 'function') updateLabelEkorRphDinamisCBL();
+                    if (!val || !val.trim()) return;
+
+                    let matches = cariSaranRelasiCerdasCBL(val, { limit: 12, minScore: 58, includeHistory: true });
+                    if (matches.length > 0) {
+                        listContainer.classList.remove('hidden');
+                        let qCleanHighlight = bersihkanTokenRelasiCBL(val).join('|') || val.trim();
+                        let regex = null;
+                        try { regex = new RegExp(`(${qCleanHighlight.split('|').map(escapeRegExp).filter(Boolean).join('|')})`, "gi"); } catch (eRxH) { }
+                        matches.forEach(match => {
+                            let div = document.createElement("div");
+                            div.className = "autocomplete-item";
+                            let namaHtml = regex ? match.nama.replace(regex, "<strong>$1</strong>") : match.nama;
+                            let srcTag = match.source === 'riwayat'
+                                ? `<span style="font-size:9px; font-weight:800; background:#e0f2fe; color:#0369a1; padding:1px 5px; border-radius:6px; margin-left:6px;">Pernah Beli</span>`
+                                : '';
+                            div.innerHTML = `${namaHtml}${srcTag}`;
+                            if (match.alamat) div.innerHTML += `<span class="alamat-hint">${match.alamat}</span>`;
+                            div.addEventListener("click", function () {
+                                inputElement.value = match.nama;
+                                listContainer.innerHTML = "";
+                                listContainer.classList.add('hidden');
+                                inputElement.dispatchEvent(new Event('change', { bubbles: true }));
+                                if (isGudang && match.alamat && getLokasiAktif() !== '/kandang' && getLokasiAktif() !== '/spn_kandang') {
+                                    document.getElementById('ekor').value = match.alamat;
+                                }
+                                if (isGudang) {
+                                    if (typeof updateLabelEkorRphDinamisCBL === 'function') updateLabelEkorRphDinamisCBL();
+                                    if (typeof cekPanelReturKonsumen === 'function') cekPanelReturKonsumen();
+                                    if (typeof updateLivePricingDisplay === 'function') updateLivePricingDisplay();
+                                }
+                            });
+                            listContainer.appendChild(div);
+                        });
+                    }
+                }
                 document.addEventListener("click", function (e) { if (e.target.id !== "relasi") document.getElementById("saran-relasi-gudang")?.classList.add("hidden"); if (e.target.id !== "cf_relasi") document.getElementById("saran-relasi-cf")?.classList.add("hidden"); if (e.target.id !== "analytics_relasi") document.getElementById("saran-relasi-analytics")?.classList.add("hidden"); if (e.target.id !== "jurnal-relasi") document.getElementById("saran-relasi-jurnal")?.classList.add("hidden"); if (e.target.id !== "kp-filter-konsumen") document.getElementById("saran-relasi-kp")?.classList.add("hidden"); if (e.target.id !== "filter-pakan") document.getElementById("saran-pakan-stok")?.classList.add("hidden"); });
 
                 function cekStatusSJ() {

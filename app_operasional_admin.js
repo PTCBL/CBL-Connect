@@ -867,11 +867,32 @@
 
                     popup.innerHTML = `<span class="material-symbols-outlined" style="font-size:18px;">cloud_download</span> ${infoTeks}`;
 
-                    // Mainkan suara notifikasi (Ding!)
+                    // Mainkan suara notifikasi (Ding!) — cooldown 5 detik agar 1 keranjang (multi-item) cukup 1x bunyi!
                     try {
-                        let notifSound = new Audio('notifdatamasuk.mp3');
-                        notifSound.play().catch(e => console.log("Browser memblokir suara otomatis"));
+                        if (typeof window.mainkanSuaraNotifCBL === 'function') {
+                            window.mainkanSuaraNotifCBL(5000);
+                        } else {
+                            let nowMs = Date.now();
+                            if (nowMs - (window._lastNotifAudioAt || 0) >= 5000) {
+                                window._lastNotifAudioAt = nowMs;
+                                let notifSound = new Audio('notifdatamasuk.mp3');
+                                notifSound.play().catch(e => console.log("Browser memblokir suara otomatis"));
+                            }
+                        }
                     } catch (err) { }
+
+                    // Gabungkan toast batch keranjang dari petugas yang sama dalam 4 detik terakhir agar tidak numpuk!
+                    let toastKey = String(payloadData.petugas || payloadData.relasi || payloadData.tipe || 'data').toLowerCase();
+                    let nowToastMs = Date.now();
+                    if (window._lastRealtimeToastObj &&
+                        window._lastRealtimeToastObj.key === toastKey &&
+                        (nowToastMs - window._lastRealtimeToastObj.ts) < 4500 &&
+                        document.body.contains(window._lastRealtimeToastObj.el)) {
+                        window._lastRealtimeToastObj.count += 1;
+                        window._lastRealtimeToastObj.ts = nowToastMs;
+                        window._lastRealtimeToastObj.el.innerHTML = `<span class="material-symbols-outlined" style="font-size:18px;">cloud_download</span> ${infoTeks} (${window._lastRealtimeToastObj.count} laporan)`;
+                        return;
+                    }
 
                     // Agar pop-up tidak numpuk jadi satu jika ada banyak item bersamaan (Bulk Insert)
                     let existingToasts = document.querySelectorAll('[id^="toast-"]').length;
@@ -879,6 +900,7 @@
                     popup.style.cssText = "position:fixed; top:-60px; left:50%; transform:translateX(-50%); background:#4A90E2; color:white; padding:10px 25px; border-radius:25px; font-weight:bold; font-size:12px; display:flex; align-items:center; gap:8px; box-shadow:0 5px 15px rgba(0,0,0,0.3); z-index:999999; transition: top 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);";
 
                     document.body.appendChild(popup);
+                    window._lastRealtimeToastObj = { key: toastKey, ts: nowToastMs, count: 1, el: popup };
 
                     // Animasi turun berjejer rapi
                     let topPosition = 20 + (existingToasts * 45);

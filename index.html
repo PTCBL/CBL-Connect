@@ -660,8 +660,8 @@
                     <label id="label-relasi">Nama Relasi / Tujuan</label>
                     <div id="wrapper-relasi" class="autocomplete-wrapper">
                         <input type="text" id="relasi" placeholder="Cari nama..." autocomplete="off"
-                            oninput="tampilkanSaran(this, 'saran-relasi-gudang', true); if (typeof cekPanelReturKonsumen === 'function') cekPanelReturKonsumen(); if (typeof updateLivePricingDisplay === 'function') updateLivePricingDisplay();"
-                            onchange="if (typeof cekPanelReturKonsumen === 'function') cekPanelReturKonsumen(); if (typeof updateLivePricingDisplay === 'function') updateLivePricingDisplay();">
+                            oninput="tampilkanSaran(this, 'saran-relasi-gudang', true); if (typeof updateLabelEkorRphDinamisCBL === 'function') updateLabelEkorRphDinamisCBL(); if (typeof cekPanelReturKonsumen === 'function') cekPanelReturKonsumen(); if (typeof updateLivePricingDisplay === 'function') updateLivePricingDisplay();"
+                            onchange="if (typeof updateLabelEkorRphDinamisCBL === 'function') updateLabelEkorRphDinamisCBL(); if (typeof cekPanelReturKonsumen === 'function') cekPanelReturKonsumen(); if (typeof updateLivePricingDisplay === 'function') updateLivePricingDisplay();">
                         <div id="saran-relasi-gudang" class="autocomplete-items hidden"></div>
                     </div>
                     <select id="relasi_kandang" class="hidden">

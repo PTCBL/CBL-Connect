@@ -769,10 +769,18 @@
                         }
                     }
 
-                    try {
-                        let notifSound = new Audio('notifdatamasuk.mp3');
-                        notifSound.play().catch(e => console.log("Audio diblokir"));
-                    } catch (err) { }
+                    if (typeof window.mainkanSuaraNotifCBL !== 'function') {
+                        window.mainkanSuaraNotifCBL = function (cooldownMs = 5000) {
+                            try {
+                                let nowMs = Date.now();
+                                if (nowMs - (window._lastNotifAudioAt || 0) < cooldownMs) return;
+                                window._lastNotifAudioAt = nowMs;
+                                let notifSound = new Audio('notifdatamasuk.mp3');
+                                notifSound.play().catch(e => console.log("Audio diblokir"));
+                            } catch (err) { }
+                        };
+                    }
+                    window.mainkanSuaraNotifCBL(5000);
 
                     if (navigator.onLine) {
                         prosesAntreanBackground();

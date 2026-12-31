@@ -1471,7 +1471,7 @@
                     );
 
                     // 2. Laporan Pemakaian Kandang (Fasilitas Kandang atau Kelompok Sapi)
-                    let kelompokSapi = ['kapalang', 'dewasa', 'jantan', 'pedet', 'kerbau', 'bunting', 'bx', 'domba', 'kambing'];
+                    let kelompokSapi = ['kapalang', 'dewasa', 'jantan', 'laktasi', 'bunting', 'pedet', 'dara', 'kering', 'lokal', 'domba', 'kambing', 'kerbau', 'bx'];
                     let isKelompokSapi = !isKategoriKonsumen && kelompokSapi.includes(rLower);
                     let isPemakaianKandang = !isKategoriKonsumen && ongkirNominal === 0 && (
                         isKandang || 
@@ -1490,6 +1490,30 @@
                         rLower === 'cibulakan' ||
                         rLower.includes('mutasi')
                     );
+
+                    // 4. CEK & KONFIRMASI RELASI CERDAS (Anti-Typo / Anti-Akun Kembar sebelum simpan/ongkir)
+                    if (!skipOngkirModal && statusPilihan === 'Keluar' && !isKandang && !isPemakaianKandang && !isGilinganRelasi && !isMutasiInternal && valRelasi && typeof window.konfirmasiRelasiCerdasSebelumKirimCBL === 'function') {
+                        let konfRel = await window.konfirmasiRelasiCerdasSebelumKirimCBL(valRelasi);
+                        if (!konfRel || !konfRel.ok) return;
+                        if (konfRel.relasi && konfRel.relasi !== valRelasi) {
+                            valRelasi = konfRel.relasi;
+                            rLower = valRelasi.toLowerCase();
+                            let inpRelEl = document.getElementById('relasi');
+                            if (inpRelEl) inpRelEl.value = valRelasi;
+                            if (konfRel.alamat && !document.getElementById('ekor').value.trim()) {
+                                document.getElementById('ekor').value = konfRel.alamat;
+                                inputVal = konfRel.alamat;
+                            }
+                            if (konfRel.noteAppend) {
+                                let catEl = document.getElementById('catatan');
+                                if (catEl && !catEl.value.includes(konfRel.noteAppend)) {
+                                    catEl.value = catEl.value.trim() ? `${catEl.value.trim()} · ${konfRel.noteAppend}` : konfRel.noteAppend;
+                                }
+                            }
+                            relDataObj = globalRelasi.find(r => (r.nama || "").toLowerCase() === rLower);
+                            if (typeof updateLivePricingDisplay === 'function') updateLivePricingDisplay();
+                        }
+                    }
 
                     // Pop-up Dikirim / Diambil dikecualikan hanya untuk gilingan dan pemakaian pakan sapi sendiri
                     let skipPopupKirimAmbil = isGilinganRelasi || isPemakaianKandang;
@@ -1531,8 +1555,12 @@
 
                     let isMutasiKandang = rLower.includes('kandang') || isMutasiInternal;
 
-                    if (isKandang && (!isAngka || parseFloat(inputVal) <= 0)) {
-                        alert("⚠️ Jumlah Ekor wajib diisi untuk fasilitas Kandang!");
+                    let isWajibEkor = isKandang || (statusPilihan === 'Keluar' && isKelompokSapi);
+                    if (isWajibEkor && (!isAngka || parseFloat(inputVal) <= 0)) {
+                        alert(isKandang
+                            ? "⚠️ Jumlah Ekor wajib diisi untuk fasilitas Kandang!"
+                            : `⚠️ Jumlah Ekor wajib diisi untuk pemakaian kelompok ternak (${valRelasi})!`);
+                        document.getElementById('ekor')?.focus();
                         return;
                     }
 
