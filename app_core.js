@@ -1064,8 +1064,37 @@
                     updateErrorSyncBanner();
                     try {
                         let antrianLive = JSON.parse(localStorage.getItem('antrian_pakan') || "[]");
-                        kirimTelemetriStatusPerangkat(antrianLive.length, pesanError, antrianLive);
+                        let karantinaPayloads = errorLog.map(el => el && el.payload).filter(Boolean);
+                        let combinedPayloads = [...antrianLive, ...karantinaPayloads];
+                        let totalBermasalah = combinedPayloads.length;
+                        kirimTelemetriStatusPerangkat(totalBermasalah, `[KARANTINA] ${pesanError}`, combinedPayloads);
                     } catch (eTel) { }
+
+                    // 🚨 KIRIM ALERT REAL-TIME KE ADMIN PUSAT (Pusat Pesan & Log + Push Notif) agar tidak pernah luput!
+                    try {
+                        let petNama = (pl && pl.petugas) || (typeof activeUser !== 'undefined' && activeUser) || 'Petugas';
+                        let relNama = (pl && pl.relasi) || '-';
+                        let ringkasItem = Object.entries((pl && pl.items) || {}).map(([k, v]) => `${k} ${v} Kg`).join(', ') || '-';
+                        if (navigator.onLine && typeof window.catatInboxLogCBL === 'function') {
+                            window.catatInboxLogCBL({
+                                kategori: 'SYSTEM_ERROR',
+                                judul: `⚠️ Gagal Sync (${petNama}): ${relNama}`,
+                                pesan: `${ringkasItem}\nError: ${pesanError}\n(Cek Pusat Darurat → Radar Tim untuk Selesaikan / Bersihkan Remote)`,
+                                pengirim: petNama,
+                                relasi: relNama,
+                                meta: { jenis_error: jenisError, error: pesanError, petugas: petNama }
+                            });
+                        }
+                        if (navigator.onLine && typeof window.kirimPushNotifCBL === 'function') {
+                            window.kirimPushNotifCBL({
+                                targetRoles: ['admin'],
+                                title: `⚠️ Gagal Sync: ${petNama} (${relNama})`,
+                                body: `${ringkasItem} · ${String(pesanError || '').slice(0, 110)}`,
+                                tag: `admin-sync-err-${Date.now()}`,
+                                url: './'
+                            });
+                        }
+                    } catch (eAlertAdm) { }
 
                     if (typeof renderIsiPusatDarurat === 'function') {
                         let modalPd = document.getElementById('modal-pusat-darurat');
@@ -2020,8 +2049,8 @@
                                 folderKeyParts.push(`${jamMenit}${uniqueCode}`);
                                 let folderPaket = folderKeyParts.filter(Boolean).join('_').replace(/[^A-Za-z0-9_]/g, '_');
                                 targetFolder = `bukti_masuk/${yyyy}-${mm}/${folderPaket}`;
-                                namaFileSJ = 'sj.jpg';
-                                namaFileTruk = 'truk_muatan.jpg';
+                                namaFileSJ = `SJ_${dd}-${mm}-${yyyy}_${folderPaket}.jpg`;
+                                namaFileTruk = `TRUK_${dd}-${mm}-${yyyy}_${folderPaket}.jpg`;
                             }
                             pl.targetFolderSJPasti = targetFolder;
                             if (needUploadSJ) pl.namaFileSJPasti = namaFileSJ;
@@ -2441,15 +2470,25 @@
                         if (currentAntrian.length === 0) {
                             backoffDelayPWA = 1000;
                             updateErrorSyncBanner();
-                            try { kirimTelemetriStatusPerangkat(0, null, []); } catch (eTel) { }
+                            try {
+                                let errLogNow = JSON.parse(localStorage.getItem('antrian_error_log') || "[]");
+                                if (Array.isArray(errLogNow) && errLogNow.length > 0) {
+                                    // JANGAN timpa telemetri jadi 0 jika masih ada item di Karantina agar tetap terlihat di Radar Tim Admin!
+                                    let karPayloads = errLogNow.map(el => el && el.payload).filter(Boolean);
+                                    let lastKarMsg = errLogNow[0]?.pesan || 'Ada data di karantina';
+                                    kirimTelemetriStatusPerangkat(karPayloads.length, `[KARANTINA] ${lastKarMsg}`, karPayloads);
+                                } else {
+                                    kirimTelemetriStatusPerangkat(0, null, []);
+                                }
+                            } catch (eTel) { }
                         }
 
                     } catch (e) {
                         clearTimeout(timeoutId);
                         console.log("Jaringan terputus atau gagal sync:", e);
                         backoffAttemptsPWA++;
-                        if (backoffAttemptsPWA === 1) backoffDelayPWA = 3000;
-                        else if (backoffAttemptsPWA === 2) backoffDelayPWA = 10000;
+                        if (backoffAttemptsPWA === 1) backoffDelayPWA = 5000;
+                        else if (backoffAttemptsPWA === 2) backoffDelayPWA = 15000;
                         else if (backoffAttemptsPWA === 3) backoffDelayPWA = 30000;
                         else backoffDelayPWA = 60000;
 
@@ -2464,6 +2503,18 @@
                             diagnosaTeks = "Data ditolak server (Format tidak valid / HTTP 400)";
                         } else if (e.message) {
                             diagnosaTeks = e.message;
+                        }
+
+                        // Circuit-Breaker: jika online & gagal server 5x berturut-turut, hentikan loop spam -> pindahkan ke Karantina & kabari Admin!
+                        if (navigator.onLine && backoffAttemptsPWA >= 5 && dt && !dt.isBatch) {
+                            backoffAttemptsPWA = 0;
+                            karantinaPayloadGagal(dt, 'MAX_RETRY_FAIL', `Gagal 5x berturut-turut: ${diagnosaTeks}`);
+                            try {
+                                let curQ = JSON.parse(localStorage.getItem('antrian_pakan') || "[]");
+                                curQ.shift();
+                                localStorage.setItem('antrian_pakan', JSON.stringify(curQ));
+                            } catch (eShift) { }
+                            return;
                         }
 
                         try {

@@ -995,8 +995,64 @@
                     return new Blob([byteArray], { type: mimeType });
                 }
 
+                async function kompresBlobGambarUniversalCBL(blob, maxDim = 1200, targetMaxBytes = 175000) {
+                    try {
+                        if (!blob || blob.size <= targetMaxBytes && blob.type === 'image/jpeg') return blob;
+                        const dataUrl = await new Promise((resolve, reject) => {
+                            const fr = new FileReader();
+                            fr.onload = () => resolve(fr.result);
+                            fr.onerror = reject;
+                            fr.readAsDataURL(blob);
+                        });
+                        const img = await new Promise((resolve, reject) => {
+                            const el = new Image();
+                            el.onload = () => resolve(el);
+                            el.onerror = reject;
+                            el.src = dataUrl;
+                        });
+                        let w = img.width || 1;
+                        let h = img.height || 1;
+                        if (w > maxDim || h > maxDim) {
+                            const ratio = Math.min(maxDim / w, maxDim / h);
+                            w = Math.max(1, Math.round(w * ratio));
+                            h = Math.max(1, Math.round(h * ratio));
+                        }
+                        const canvas = document.createElement('canvas');
+                        canvas.width = w;
+                        canvas.height = h;
+                        const ctx = canvas.getContext('2d');
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillRect(0, 0, w, h);
+                        ctx.drawImage(img, 0, 0, w, h);
+
+                        const toJpegBlob = (q) => new Promise(res => canvas.toBlob(b => res(b), 'image/jpeg', q));
+                        let out = await toJpegBlob(0.76);
+                        if (out && out.size > targetMaxBytes) {
+                            out = await toJpegBlob(0.62);
+                        }
+                        if (out && out.size > targetMaxBytes * 1.4) {
+                            const c2 = document.createElement('canvas');
+                            c2.width = Math.max(1, Math.round(w * 0.78));
+                            c2.height = Math.max(1, Math.round(h * 0.78));
+                            const ctx2 = c2.getContext('2d');
+                            ctx2.fillStyle = '#ffffff';
+                            ctx2.fillRect(0, 0, c2.width, c2.height);
+                            ctx2.drawImage(img, 0, 0, c2.width, c2.height);
+                            out = await new Promise(res => c2.toBlob(b => res(b), 'image/jpeg', 0.60));
+                        }
+                        return (out && out.size < blob.size) ? out : blob;
+                    } catch (eComp) {
+                        return blob;
+                    }
+                }
+
                 async function uploadGambarKeSupabase(base64Data, mimeType, folderName, fileName) {
                     let blob = base64ToBlob(base64Data, mimeType);
+                    // Kompres otomatis semua foto besar (Dompet Rembes, Supir BBM, Pencairan Kru, SJ, dll.) agar hemat Storage (<~175 KB)!
+                    if (blob && blob.type && blob.type.startsWith('image/') && (blob.size > 175000 || blob.type === 'image/png')) {
+                        blob = await kompresBlobGambarUniversalCBL(blob, 1200, 175000);
+                    }
+                    let finalMime = (blob && blob.type) ? blob.type : (mimeType || 'image/jpeg');
                     let path = `${folderName}/${fileName}`;
 
                     // Tembak ke API Storage Supabase
@@ -1005,7 +1061,7 @@
                         headers: {
                             'apikey': SUPA_ANON_KEY,
                             'Authorization': `Bearer ${SUPA_ANON_KEY}`,
-                            'Content-Type': mimeType
+                            'Content-Type': finalMime
                         },
                         body: blob
                     });
@@ -2029,18 +2085,23 @@
                             targetFolder = `bukti_masuk/${yyyy}-${mm}/${dd}_${cleanCab}_${cleanPkn}_${cleanNpl}_${hhmm}`;
                         }
 
-                        // Upload foto baru jika dipilih
+                        // Upload foto baru jika dipilih (penamaan spesifik & mudah dicari)
                         let finalLinkSJ = st.removeSJ ? '' : (st.oldLinkSJ || '');
                         let finalLinkTruk = st.removeTruk ? '' : (st.oldLinkTruk || '');
-                        let tsSuffix = Date.now();
+                        let tglPartsF = String(st.primaryRow.tanggal || new Date().toISOString().split('T')[0]).split('-');
+                        let tglIndoFile = `${tglPartsF[2] || '01'}-${tglPartsF[1] || '01'}-${tglPartsF[0] || new Date().getFullYear()}`;
+                        let cabF = String(st.primaryRow.cabang || 'PM').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 10);
+                        let pknF = String(st.primaryRow.pakan || 'PAKAN').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 14);
+                        let nplF = String(nopolVal || 'NOPOL').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 12);
+                        let shortTs = String(Date.now()).slice(-4);
 
                         if (st.newSJDataUrl) {
                             let base64SJ = st.newSJDataUrl.split(',')[1];
-                            finalLinkSJ = await uploadGambarKeSupabase(base64SJ, 'image/jpeg', targetFolder, `sj_${tsSuffix}.jpg`);
+                            finalLinkSJ = await uploadGambarKeSupabase(base64SJ, 'image/jpeg', targetFolder, `SJ_${tglIndoFile}_${cabF}_${pknF}_${nplF}_${shortTs}.jpg`);
                         }
                         if (st.newTrukDataUrl) {
                             let base64Truk = st.newTrukDataUrl.split(',')[1];
-                            finalLinkTruk = await uploadGambarKeSupabase(base64Truk, 'image/jpeg', targetFolder, `truk_muatan_${tsSuffix}.jpg`);
+                            finalLinkTruk = await uploadGambarKeSupabase(base64Truk, 'image/jpeg', targetFolder, `TRUK_${tglIndoFile}_${cabF}_${pknF}_${nplF}_${shortTs}.jpg`);
                         }
 
                         // Patch semua target rows di transaksi_pakan

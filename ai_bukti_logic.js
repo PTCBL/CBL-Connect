@@ -137,7 +137,7 @@
             try {
                 const img = new Image();
                 img.onload = function () {
-                    const MAX_W = 720;
+                    const MAX_W = 680;
                     let w = img.width;
                     let h = img.height;
                     if (w > MAX_W) { h = Math.round(h * (MAX_W / w)); w = MAX_W; }
@@ -145,7 +145,7 @@
                     c.width = Math.max(1, w);
                     c.height = Math.max(1, h);
                     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-                    resolve(c.toDataURL('image/jpeg', 0.68));
+                    resolve(c.toDataURL('image/jpeg', 0.65));
                 };
                 img.onerror = () => resolve(dataUrl);
                 img.src = dataUrl;

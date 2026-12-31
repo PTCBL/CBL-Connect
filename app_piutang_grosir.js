@@ -1,4 +1,131 @@
                 // ==========================================
+                // HELPER GLOBAL: PAKET BUKTI BAYAR & DRAFT INVOICE (TOP-LEVEL!)
+                // ==========================================
+                function buildBuktiDanInvoiceLinksCBL(buktiUrlRaw, keteranganRaw, styleMode = 'pill') {
+                    let bUrl = String(buktiUrlRaw || '').trim();
+                    let ket = String(keteranganRaw || '');
+                    let hasValidUrl = bUrl.length > 5 && bUrl !== '-';
+                    let mInv = ket.match(/\[INV:([A-Za-z0-9\-_\/]+)\]/i);
+                    let invTag = mInv ? mInv[1] : '';
+                    let isPdfBukti = hasValidUrl && bUrl.toLowerCase().includes('.pdf');
+
+                    let invPdfUrl = '';
+                    if (isPdfBukti) {
+                        invPdfUrl = bUrl;
+                    } else if (hasValidUrl && invTag && bUrl.includes('/pembayaran_pakan/')) {
+                        let baseFolder = bUrl.substring(0, bUrl.lastIndexOf('/'));
+                        let safeInvFile = invTag.replace(/[^a-zA-Z0-9-_]/g, '_');
+                        invPdfUrl = `${baseFolder}/invoice_${safeInvFile}.pdf`;
+                    }
+
+                    let html = '';
+                    if (styleMode === 'inline') {
+                        if (hasValidUrl && !isPdfBukti) {
+                            html += `<a href="${bUrl}" target="_blank" style="margin-left:5px; color:#4A90E2; text-decoration:none;"><span class="material-symbols-outlined" style="font-size:14px; vertical-align:middle;">receipt_long</span> Bukti</a>`;
+                        }
+                        if (invPdfUrl) {
+                            html += `<a href="${invPdfUrl}" target="_blank" style="margin-left:6px; color:#15803d; text-decoration:none; font-weight:700;"><span class="material-symbols-outlined" style="font-size:14px; vertical-align:middle;">description</span> Invoice</a>`;
+                        }
+                    } else {
+                        if (hasValidUrl && !isPdfBukti) {
+                            html += `<a href="${bUrl}" target="_blank" onclick="event.stopPropagation();" style="margin-left:6px; background:#e3f2fd; padding:2px 6px; border-radius:8px; color:#1565c0; text-decoration:none; display:inline-flex; align-items:center; gap:3px; font-size:9px; font-weight:600; line-height:1;"><span class="material-symbols-outlined" style="font-size:11px;">receipt_long</span> Bukti Bayar</a>`;
+                        }
+                        if (invPdfUrl) {
+                            html += `<a href="${invPdfUrl}" target="_blank" onclick="event.stopPropagation();" style="margin-left:5px; background:#dcfce7; padding:2px 6px; border-radius:8px; color:#15803d; text-decoration:none; display:inline-flex; align-items:center; gap:3px; font-size:9px; font-weight:700; line-height:1;"><span class="material-symbols-outlined" style="font-size:11px;">description</span> Invoice</a>`;
+                        }
+                    }
+                    return html;
+                }
+                window.buildBuktiDanInvoiceLinksCBL = buildBuktiDanInvoiceLinksCBL;
+
+                async function simpanDraftInvoiceLokalCBL(namaRelasi, draftObj) {
+                    try {
+                        let key = String(namaRelasi || '').split('-')[0].trim().toLowerCase();
+                        if (!key || !draftObj) return false;
+                        let savedObj = { ...draftObj, savedAt: new Date().toISOString() };
+                        let all = JSON.parse(localStorage.getItem('cbl_invoice_drafts_v1') || '{}');
+                        all[key] = savedObj;
+                        let entries = Object.entries(all).sort((a, b) => String(b[1].savedAt || '').localeCompare(String(a[1].savedAt || ''))).slice(0, 40);
+                        localStorage.setItem('cbl_invoice_drafts_v1', JSON.stringify(Object.fromEntries(entries)));
+
+                        if (navigator.onLine && typeof SUPA_URL !== 'undefined' && typeof SUPA_ANON_KEY !== 'undefined') {
+                            let h = { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}`, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' };
+                            await fetch(`${SUPA_URL}/rest/v1/app_inbox_logs?kategori=eq.DRAFT_INV&relasi=ilike.${encodeURIComponent(key)}`, { method: 'DELETE', headers: h }).catch(() => {});
+                            let resPost = await fetch(`${SUPA_URL}/rest/v1/app_inbox_logs`, {
+                                method: 'POST',
+                                headers: h,
+                                body: JSON.stringify({
+                                    kategori: 'DRAFT_INV',
+                                    judul: String(savedObj.noInv || 'DRAFT'),
+                                    pesan: `Draft Invoice ${savedObj.noInv || ''}`,
+                                    pengirim: (typeof activeUser !== 'undefined' && activeUser) ? activeUser : 'Admin',
+                                    relasi: key,
+                                    meta: savedObj,
+                                    dibaca: true
+                                })
+                            });
+                            return resPost.ok;
+                        }
+                        return true;
+                    } catch (e) {
+                        console.warn('Gagal simpan draft invoice:', e);
+                        return false;
+                    }
+                }
+                window.simpanDraftInvoiceLokalCBL = simpanDraftInvoiceLokalCBL;
+
+                function ambilDraftInvoiceLokalCBL(namaRelasi) {
+                    try {
+                        let key = String(namaRelasi || '').split('-')[0].trim().toLowerCase();
+                        if (!key) return null;
+                        let all = JSON.parse(localStorage.getItem('cbl_invoice_drafts_v1') || '{}');
+                        return all[key] || null;
+                    } catch (e) { return null; }
+                }
+                window.ambilDraftInvoiceLokalCBL = ambilDraftInvoiceLokalCBL;
+
+                async function ambilDraftInvoiceCloudAtauLokalCBL(namaRelasi) {
+                    let key = String(namaRelasi || '').split('-')[0].trim().toLowerCase();
+                    if (!key) return null;
+                    let localDraft = ambilDraftInvoiceLokalCBL(key);
+                    if (navigator.onLine && typeof SUPA_URL !== 'undefined' && typeof SUPA_ANON_KEY !== 'undefined') {
+                        try {
+                            let res = await fetch(`${SUPA_URL}/rest/v1/app_inbox_logs?kategori=eq.DRAFT_INV&relasi=ilike.${encodeURIComponent(key)}&select=id,meta,created_at&order=created_at.desc&limit=1`, {
+                                headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+                            });
+                            if (res.ok) {
+                                let rows = await res.json();
+                                if (Array.isArray(rows) && rows.length > 0 && rows[0]?.meta?.noInv) {
+                                    let cloudDraft = rows[0].meta;
+                                    if (!localDraft || String(cloudDraft.savedAt || rows[0].created_at || '') >= String(localDraft.savedAt || '')) {
+                                        return cloudDraft;
+                                    }
+                                }
+                            }
+                        } catch (e) {}
+                    }
+                    return localDraft;
+                }
+                window.ambilDraftInvoiceCloudAtauLokalCBL = ambilDraftInvoiceCloudAtauLokalCBL;
+
+                function hapusDraftInvoiceLokalCBL(namaRelasi) {
+                    try {
+                        let key = String(namaRelasi || '').split('-')[0].trim().toLowerCase();
+                        if (!key) return;
+                        let all = JSON.parse(localStorage.getItem('cbl_invoice_drafts_v1') || '{}');
+                        delete all[key];
+                        localStorage.setItem('cbl_invoice_drafts_v1', JSON.stringify(all));
+                        if (navigator.onLine && typeof SUPA_URL !== 'undefined' && typeof SUPA_ANON_KEY !== 'undefined') {
+                            fetch(`${SUPA_URL}/rest/v1/app_inbox_logs?kategori=eq.DRAFT_INV&relasi=ilike.${encodeURIComponent(key)}`, {
+                                method: 'DELETE',
+                                headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+                            }).catch(() => {});
+                        }
+                    } catch (e) {}
+                }
+                window.hapusDraftInvoiceLokalCBL = hapusDraftInvoiceLokalCBL;
+
+                // ==========================================
                 // FITUR TOP KONSUMEN & PROPORSI PAKAN
                 // ==========================================
                 const PAKAN_COLOR_PALETTE = {
@@ -2019,129 +2146,7 @@
                                     if (byr.detailPotongan.length === 0 && byr.sisaBayar <= 0) ketText += `<i style="color:#888;">Belum digunakan.</i>`;
                                 }
 
-                // Helper global: ekstrak tombol Bukti Bayar + Invoice PDF dari 1 folder paket (100% kompatibel dengan data lama)
-                function buildBuktiDanInvoiceLinksCBL(buktiUrlRaw, keteranganRaw, styleMode = 'pill') {
-                    let bUrl = String(buktiUrlRaw || '').trim();
-                    let ket = String(keteranganRaw || '');
-                    let hasValidUrl = bUrl.length > 5 && bUrl !== '-';
-                    let mInv = ket.match(/\[INV:([A-Za-z0-9\-_\/]+)\]/i);
-                    let invTag = mInv ? mInv[1] : '';
-                    let isPdfBukti = hasValidUrl && bUrl.toLowerCase().includes('.pdf');
-
-                    let invPdfUrl = '';
-                    if (isPdfBukti) {
-                        invPdfUrl = bUrl;
-                    } else if (hasValidUrl && invTag && bUrl.includes('/pembayaran_pakan/')) {
-                        let baseFolder = bUrl.substring(0, bUrl.lastIndexOf('/'));
-                        let safeInvFile = invTag.replace(/[^a-zA-Z0-9-_]/g, '_');
-                        invPdfUrl = `${baseFolder}/invoice_${safeInvFile}.pdf`;
-                    }
-
-                    let html = '';
-                    if (styleMode === 'inline') {
-                        if (hasValidUrl && !isPdfBukti) {
-                            html += `<a href="${bUrl}" target="_blank" style="margin-left:5px; color:#4A90E2; text-decoration:none;"><span class="material-symbols-outlined" style="font-size:14px; vertical-align:middle;">receipt_long</span> Bukti</a>`;
-                        }
-                        if (invPdfUrl) {
-                            html += `<a href="${invPdfUrl}" target="_blank" style="margin-left:6px; color:#15803d; text-decoration:none; font-weight:700;"><span class="material-symbols-outlined" style="font-size:14px; vertical-align:middle;">description</span> Invoice</a>`;
-                        }
-                    } else {
-                        if (hasValidUrl && !isPdfBukti) {
-                            html += `<a href="${bUrl}" target="_blank" onclick="event.stopPropagation();" style="margin-left:6px; background:#e3f2fd; padding:2px 6px; border-radius:8px; color:#1565c0; text-decoration:none; display:inline-flex; align-items:center; gap:3px; font-size:9px; font-weight:600; line-height:1;"><span class="material-symbols-outlined" style="font-size:11px;">receipt_long</span> Bukti Bayar</a>`;
-                        }
-                        if (invPdfUrl) {
-                            html += `<a href="${invPdfUrl}" target="_blank" onclick="event.stopPropagation();" style="margin-left:5px; background:#dcfce7; padding:2px 6px; border-radius:8px; color:#15803d; text-decoration:none; display:inline-flex; align-items:center; gap:3px; font-size:9px; font-weight:700; line-height:1;"><span class="material-symbols-outlined" style="font-size:11px;">description</span> Invoice</a>`;
-                        }
-                    }
-                    return html;
-                }
-                window.buildBuktiDanInvoiceLinksCBL = buildBuktiDanInvoiceLinksCBL;
-
-                function simpanDraftInvoiceLokalCBL(namaRelasi, draftObj) {
-                    try {
-                        let key = String(namaRelasi || '').split('-')[0].trim().toLowerCase();
-                        if (!key || !draftObj) return;
-                        let savedObj = { ...draftObj, savedAt: new Date().toISOString() };
-                        let all = JSON.parse(localStorage.getItem('cbl_invoice_drafts_v1') || '{}');
-                        all[key] = savedObj;
-                        let entries = Object.entries(all).sort((a, b) => String(b[1].savedAt || '').localeCompare(String(a[1].savedAt || ''))).slice(0, 40);
-                        localStorage.setItem('cbl_invoice_drafts_v1', JSON.stringify(Object.fromEntries(entries)));
-
-                        // Sinkronkan draft ke Cloud (app_inbox_logs kategori='DRAFT_INV') agar cetak di Laptop langsung kebaca di HP!
-                        if (navigator.onLine && typeof SUPA_URL !== 'undefined' && typeof SUPA_ANON_KEY !== 'undefined') {
-                            let h = { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}`, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' };
-                            fetch(`${SUPA_URL}/rest/v1/app_inbox_logs?kategori=eq.DRAFT_INV&relasi=eq.${encodeURIComponent(key)}`, { method: 'DELETE', headers: h })
-                                .then(() => fetch(`${SUPA_URL}/rest/v1/app_inbox_logs`, {
-                                    method: 'POST',
-                                    headers: h,
-                                    body: JSON.stringify({
-                                        kategori: 'DRAFT_INV',
-                                        judul: String(savedObj.noInv || 'DRAFT'),
-                                        pesan: `Draft Invoice ${savedObj.noInv || ''}`,
-                                        pengirim: (typeof activeUser !== 'undefined' && activeUser) ? activeUser : 'Admin',
-                                        relasi: key,
-                                        meta: savedObj,
-                                        dibaca: true
-                                    })
-                                })).catch(() => {});
-                        }
-                    } catch (e) {}
-                }
-                window.simpanDraftInvoiceLokalCBL = simpanDraftInvoiceLokalCBL;
-
-                function ambilDraftInvoiceLokalCBL(namaRelasi) {
-                    try {
-                        let key = String(namaRelasi || '').split('-')[0].trim().toLowerCase();
-                        if (!key) return null;
-                        let all = JSON.parse(localStorage.getItem('cbl_invoice_drafts_v1') || '{}');
-                        return all[key] || null;
-                    } catch (e) { return null; }
-                }
-                window.ambilDraftInvoiceLokalCBL = ambilDraftInvoiceLokalCBL;
-
-                async function ambilDraftInvoiceCloudAtauLokalCBL(namaRelasi) {
-                    let key = String(namaRelasi || '').split('-')[0].trim().toLowerCase();
-                    if (!key) return null;
-                    let localDraft = ambilDraftInvoiceLokalCBL(key);
-                    if (navigator.onLine && typeof SUPA_URL !== 'undefined' && typeof SUPA_ANON_KEY !== 'undefined') {
-                        try {
-                            let res = await fetch(`${SUPA_URL}/rest/v1/app_inbox_logs?kategori=eq.DRAFT_INV&relasi=eq.${encodeURIComponent(key)}&select=id,meta,created_at&order=created_at.desc&limit=1`, {
-                                headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
-                            });
-                            if (res.ok) {
-                                let rows = await res.json();
-                                if (Array.isArray(rows) && rows.length > 0 && rows[0]?.meta?.noInv) {
-                                    let cloudDraft = rows[0].meta;
-                                    // Gunakan yang paling baru antara cloud dan lokal
-                                    if (!localDraft || String(cloudDraft.savedAt || rows[0].created_at || '') >= String(localDraft.savedAt || '')) {
-                                        return cloudDraft;
-                                    }
-                                }
-                            }
-                        } catch (e) {}
-                    }
-                    return localDraft;
-                }
-                window.ambilDraftInvoiceCloudAtauLokalCBL = ambilDraftInvoiceCloudAtauLokalCBL;
-
-                function hapusDraftInvoiceLokalCBL(namaRelasi) {
-                    try {
-                        let key = String(namaRelasi || '').split('-')[0].trim().toLowerCase();
-                        if (!key) return;
-                        let all = JSON.parse(localStorage.getItem('cbl_invoice_drafts_v1') || '{}');
-                        delete all[key];
-                        localStorage.setItem('cbl_invoice_drafts_v1', JSON.stringify(all));
-                        if (navigator.onLine && typeof SUPA_URL !== 'undefined' && typeof SUPA_ANON_KEY !== 'undefined') {
-                            fetch(`${SUPA_URL}/rest/v1/app_inbox_logs?kategori=eq.DRAFT_INV&relasi=eq.${encodeURIComponent(key)}`, {
-                                method: 'DELETE',
-                                headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
-                            }).catch(() => {});
-                        }
-                    } catch (e) {}
-                }
-                window.hapusDraftInvoiceLokalCBL = hapusDraftInvoiceLokalCBL;
-
-                let linkBukti = buildBuktiDanInvoiceLinksCBL(byr.bukti_url, byr.keterangan || byr.raw?.keterangan || '', 'inline');
+                                let linkBukti = buildBuktiDanInvoiceLinksCBL(byr.bukti_url, byr.keterangan || byr.raw?.keterangan || '', 'inline');
                                 riwayatBayar.push({ tgl: bTglStr, nominal: byr.nominal, ket: ketText, link: linkBukti });
                             });
 
@@ -3813,20 +3818,26 @@
                                 }
                             }
                             statusLabel.innerText = "Menyimpan paket Invoice & Cashflow...";
-                            let tglNowIso = new Date().toISOString().split('T')[0];
+                            let nowObjInv = new Date();
+                            let tglNowIso = nowObjInv.toISOString().split('T')[0];
                             let ymNow = tglNowIso.slice(0, 7);
+                            let tglNowParts = tglNowIso.split('-');
+                            let tglNowCompact = `${tglNowParts[2] || '01'}${tglNowParts[1] || '01'}${tglNowParts[0] || nowObjInv.getFullYear()}`;
+                            let tglNowIndo = `${tglNowParts[2] || '01'}-${tglNowParts[1] || '01'}-${tglNowParts[0] || nowObjInv.getFullYear()}`;
+                            let jamMenitNow = `${String(nowObjInv.getHours()).padStart(2, '0')}-${String(nowObjInv.getMinutes()).padStart(2, '0')}`;
                             let safeNamaFolder = namaP.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 28) || 'Konsumen';
-                            let safeNoFile = String(noInv || fileNameInv).replace(/[^a-zA-Z0-9-_]/g, '_');
-                            let pdfPath = `pembayaran_pakan/${ymNow}/${tglNowIso}_${safeNamaFolder}_${Date.now()}/invoice_${safeNoFile}.pdf`;
+                            let rawNoFile = String(noInv || fileNameInv).replace(/[^a-zA-Z0-9-_]/g, '_');
+                            let safeNoFile = `${tglNowIndo}_${safeNamaFolder}_${rawNoFile}`;
+                            let pdfPath = `pembayaran_pakan/${ymNow}/${safeNamaFolder}_${tglNowCompact}_${jamMenitNow}/invoice_${safeNoFile}.pdf`;
 
                             let resStorage = await fetch(`${SUPA_URL}/storage/v1/object/berkas_cbl/${pdfPath}`, {
                                 method: 'POST',
-                                headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}`, 'Content-Type': 'application/pdf', 'x-upsert': 'true' },
+                                headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}`, 'Content-Type': 'application/pdf' },
                                 body: pdfBlob
                             });
 
                             let linkPdfSupa = "-";
-                            if (resStorage.ok) {
+                            if (resStorage.ok || resStorage.status === 409) {
                                 linkPdfSupa = `${SUPA_URL}/storage/v1/object/public/berkas_cbl/${pdfPath}`;
                             }
 
@@ -3873,17 +3884,27 @@
                                 broadcastRealtimeUpdate(cfPayload);
                             }
                         } else {
-                            // Tagihan biasa (belum dibayar): simpan draft ringkas lokal saja (0 KB di Storage, otomatis tertimpa jika revisi)
-                            if (typeof simpanDraftInvoiceLokalCBL === 'function') simpanDraftInvoiceLokalCBL(namaP, snapWithKet);
+                            // Tagihan biasa (belum dibayar): simpan draft ke lokal & Cloud (AWAIT dulu sebelum Share Sheet iOS membuka WA!)
+                            statusLabel.innerText = "Menyimpan draft invoice (sinkron HP & Laptop)...";
+                            if (typeof simpanDraftInvoiceLokalCBL === 'function') await simpanDraftInvoiceLokalCBL(namaP, snapWithKet);
                         }
 
                         if (navigator.share) {
-
                             await navigator.share({ title: 'Invoice Pakan CBL', text: pesanWA, files: [filePdf] });
-                            statusLabel.innerText = "Berhasil dibagikan! (Pesan teks otomatis disalin, silakan Paste di WA)";
+                            statusLabel.innerText = "Berhasil dibagikan! (Draft tersimpan & pesan WA disalin)";
                             setTimeout(() => { document.getElementById('modal-invoice').classList.add('hidden'); }, 3500);
                         } else {
-                            alert("Browser tidak mendukung share file langsung.");
+                            // Fallback Desktop (Chrome/Mac): langsung unduh PDF otomatis + draft sudah tersimpan!
+                            let dlUrl = URL.createObjectURL(pdfBlob);
+                            let aDl = document.createElement('a');
+                            aDl.href = dlUrl;
+                            aDl.download = `${fileNameInv}.pdf`;
+                            document.body.appendChild(aDl);
+                            aDl.click();
+                            aDl.remove();
+                            setTimeout(() => URL.revokeObjectURL(dlUrl), 3000);
+                            statusLabel.innerText = "✅ PDF diunduh & Draft Invoice tersimpan (siap dilampirkan di Cashflow)!";
+                            setTimeout(() => { document.getElementById('modal-invoice').classList.add('hidden'); }, 3000);
                         }
                     } catch (e) {
                         statusLabel.innerText = "⚠️ Gagal mencetak dokumen."; console.log(e);
