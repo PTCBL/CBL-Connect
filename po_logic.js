@@ -738,4 +738,269 @@ async function cekUpdateStatusPOLinked(payloads, abortSignal = null) {
         }
     }
     window.currentLinkedPOId = null;
+    if (typeof window.renderAutoSuggestPOBarangMasukCBL === 'function') window.renderAutoSuggestPOBarangMasukCBL();
 }
+
+// ============================================================================
+// AUTO-SUGGEST PO MENUNGGU DI FORM BARANG MASUK + POP-UP KONFIRMASI SEBELUM KIRIM
+// ============================================================================
+window._cachePOMenungguCBL = [];
+window._cachePOMenungguLoadedAt = 0;
+
+async function muatCachePOMenungguCBL(force = false) {
+    if (!navigator.onLine || typeof SUPA_URL === 'undefined') return window._cachePOMenungguCBL;
+    if (!force && window._cachePOMenungguLoadedAt && (Date.now() - window._cachePOMenungguLoadedAt) < 60000) {
+        return window._cachePOMenungguCBL;
+    }
+    window._cachePOMenungguLoadedAt = Date.now();
+    try {
+        let res = await fetch(`${SUPA_URL}/rest/v1/data_po?status=eq.MENUNGGU&order=tanggal_pesan.asc`, {
+            headers: { 'apikey': SUPA_ANON_KEY, 'Authorization': `Bearer ${SUPA_ANON_KEY}` }
+        });
+        if (res.ok) {
+            let data = await res.json();
+            if (Array.isArray(data)) window._cachePOMenungguCBL = data;
+        }
+    } catch (e) { }
+    return window._cachePOMenungguCBL;
+}
+window.muatCachePOMenungguCBL = muatCachePOMenungguCBL;
+
+function ambilItemFormMasukAktifCBL() {
+    let out = [];
+    if (typeof currentItems !== 'undefined' && Array.isArray(currentItems)) {
+        currentItems.forEach((it, idx) => {
+            let el = document.getElementById('qty-' + idx);
+            let qty = el ? (parseFloat(el.getAttribute('data-total')) || parseFloat(el.value) || 0) : 0;
+            if (qty > 0 && it && it.nama) {
+                out.push({ nama: String(it.nama).trim(), qty: Math.round(qty) });
+            }
+        });
+    }
+    return out;
+}
+
+function cariKecocokanPOFormMasukCBL() {
+    let formItems = ambilItemFormMasukAktifCBL();
+    if (formItems.length === 0) return [];
+    let poList = Array.isArray(window._cachePOMenungguCBL) ? window._cachePOMenungguCBL : [];
+    if (poList.length === 0) return [];
+
+    let scored = [];
+    poList.forEach(po => {
+        let poItems = Array.isArray(po.items) ? po.items : [];
+        if (poItems.length === 0) return;
+
+        let matchedFeeds = [];
+        let bestScore = 0;
+
+        formItems.forEach(fi => {
+            let fLow = fi.nama.toLowerCase();
+            poItems.forEach(pi => {
+                let pAsli = String(pi.nama_asli || '').trim().toLowerCase();
+                let pAlias = String(pi.alias || '').trim().toLowerCase();
+                let isFeedMatch = (pAsli && pAsli === fLow) || (pAlias && pAlias === fLow)
+                    || (pAsli && fLow.length >= 4 && (pAsli.includes(fLow) || fLow.includes(pAsli)));
+                if (!isFeedMatch) return;
+
+                let poQty = Math.round(Number(pi.qty) || 0);
+                let diffRatio = poQty > 0 ? Math.abs(fi.qty - poQty) / poQty : 1;
+                let sc = 72;
+                let matchLabel = 'Pakan Cocok';
+                if (poQty > 0 && fi.qty === poQty) {
+                    sc = 100;
+                    matchLabel = 'Pakan & Tonase Persis';
+                } else if (poQty > 0 && diffRatio <= 0.25) {
+                    sc = 90;
+                    matchLabel = 'Pakan & Tonase Mirip';
+                } else if (poQty > 0 && fi.qty < poQty) {
+                    sc = 82;
+                    matchLabel = 'Pengiriman Parsial PO';
+                }
+                if (sc > bestScore) bestScore = sc;
+                matchedFeeds.push({ nama: fi.nama, formQty: fi.qty, poQty, satuan: pi.satuan || 'Kg', matchLabel });
+            });
+        });
+
+        if (matchedFeeds.length > 0) {
+            scored.push({ po, score: bestScore, matchedFeeds });
+        }
+    });
+
+    scored.sort((a, b) => b.score - a.score || String(a.po.tanggal_pesan || '').localeCompare(String(b.po.tanggal_pesan || '')));
+    return scored.slice(0, 3);
+}
+window.cariKecocokanPOFormMasukCBL = cariKecocokanPOFormMasukCBL;
+
+async function renderAutoSuggestPOBarangMasukCBL() {
+    let box = document.getElementById('box-auto-suggest-po');
+    if (!box) return;
+    let statusVal = document.getElementById('status')?.value || '';
+    if (statusVal !== 'Masuk') {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+    }
+
+    if (window.currentLinkedPOId) {
+        let linkedPo = (window._cachePOMenungguCBL || []).find(p => Number(p.id) === Number(window.currentLinkedPOId));
+        box.classList.remove('hidden');
+        box.style.background = '#f0fdf4';
+        box.style.borderColor = '#86efac';
+        box.innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                <div style="font-size:11.5px; font-weight:800; color:#15803d; display:flex; align-items:center; gap:5px;">
+                    <span class="material-symbols-outlined" style="font-size:16px;">verified</span>
+                    <span>Terhubung ke PO <b>${linkedPo ? linkedPo.no_po : '#' + window.currentLinkedPOId}</b>${linkedPo?.supplier ? ` (${linkedPo.supplier})` : ''}</span>
+                </div>
+                <button type="button" onclick="batalTautanPOSuggestCBL()" style="background:#ffffff; color:#dc2626; border:1px solid #fecaca; padding:3px 9px; border-radius:6px; font-size:10.5px; font-weight:800; cursor:pointer;">Lepas PO</button>
+            </div>
+        `;
+        return;
+    }
+
+    await muatCachePOMenungguCBL(false);
+    let matches = cariKecocokanPOFormMasukCBL();
+    if (matches.length === 0) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+    }
+
+    let nf = new Intl.NumberFormat('id-ID');
+    box.classList.remove('hidden');
+    box.style.background = '#fffbeb';
+    box.style.borderColor = '#fcd34d';
+    let cardsHtml = matches.map(m => {
+        let po = m.po;
+        let topMatch = m.matchedFeeds[0];
+        let itemsDesc = (po.items || []).map(i => `${i.alias || i.nama_asli} <b>${nf.format(Number(i.qty) || 0)} ${i.satuan || 'Kg'}</b>`).join(' · ');
+        return `
+            <div style="background:#ffffff; border:1px solid #fde68a; border-radius:8px; padding:8px 10px; margin-top:6px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                <div style="min-width:0; flex:1;">
+                    <div style="font-size:11.5px; font-weight:900; color:#92400e; display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                        <span>${po.no_po}</span>
+                        <span style="background:#fef3c7; color:#b45309; font-size:9px; font-weight:800; padding:1px 6px; border-radius:99px;">${topMatch.matchLabel}</span>
+                    </div>
+                    <div style="font-size:10.5px; color:#475569; margin-top:2px;">${po.supplier || '-'} · Tgl PO: ${po.tanggal_pesan || '-'}</div>
+                    <div style="font-size:10.5px; color:#0f172a; margin-top:2px;">${itemsDesc}</div>
+                </div>
+                <button type="button" onclick="tautkanPODariSuggestCBL(${po.id})"
+                    style="background:#16a34a; color:#ffffff; border:none; padding:7px 11px; border-radius:8px; font-size:11px; font-weight:800; cursor:pointer; flex-shrink:0;">
+                    ✅ Tautkan PO
+                </button>
+            </div>
+        `;
+    }).join('');
+
+    box.innerHTML = `
+        <div style="font-size:11.5px; font-weight:900; color:#92400e; display:flex; align-items:center; gap:5px;">
+            <span class="material-symbols-outlined" style="font-size:16px; color:#d97706;">inventory_2</span>
+            <span>Rekomendasi PO Menunggu yang Cocok:</span>
+        </div>
+        <div style="font-size:10px; color:#78350f; margin-top:2px;">Tautkan 1 klik agar status PO otomatis terkonfirmasi datang (tanpa mengubah tonase/foto yang sudah Anda isi).</div>
+        ${cardsHtml}
+    `;
+}
+window.renderAutoSuggestPOBarangMasukCBL = renderAutoSuggestPOBarangMasukCBL;
+
+function tautkanPODariSuggestCBL(poId) {
+    let po = (window._cachePOMenungguCBL || []).find(p => Number(p.id) === Number(poId));
+    if (!po) return;
+    window.currentLinkedPOId = po.id;
+
+    let ongkirEl = document.getElementById('ongkir');
+    let kodeSup = (po.items && po.items.length > 0 && po.items[0].kode_sup) ? po.items[0].kode_sup : (po.supplier || '');
+    if (ongkirEl && !ongkirEl.value.trim() && kodeSup) {
+        ongkirEl.value = kodeSup;
+    }
+    let catEl = document.getElementById('catatan');
+    if (catEl && !catEl.value.includes(po.no_po)) {
+        catEl.value = catEl.value.trim() ? `${catEl.value.trim()} · Penerimaan ${po.no_po}` : `Penerimaan dari ${po.no_po}`;
+    }
+
+    let containerTarik = document.getElementById('container-tarik-po');
+    if (containerTarik) {
+        let activeIndicator = document.getElementById('active-po-indicator');
+        if (!activeIndicator) {
+            activeIndicator = document.createElement('div');
+            activeIndicator.id = 'active-po-indicator';
+            activeIndicator.style = 'background:#e8f0d8; color:#1a5c40; padding:6px 10px; border-radius:8px; font-size:11px; font-weight:bold; display:flex; justify-content:space-between; align-items:center; flex:1;';
+            containerTarik.appendChild(activeIndicator);
+        }
+        activeIndicator.innerHTML = `<span><span class="material-symbols-outlined" style="font-size:14px; vertical-align:middle; margin-right:5px;">link</span> Terhubung dengan ${po.no_po}</span> <span style="cursor:pointer; color:red; padding:4px 8px; border:1px solid red; border-radius:4px;" onclick="batalTautanPOSuggestCBL()">Batal</span>`;
+    }
+    renderAutoSuggestPOBarangMasukCBL();
+}
+window.tautkanPODariSuggestCBL = tautkanPODariSuggestCBL;
+
+function batalTautanPOSuggestCBL() {
+    window.currentLinkedPOId = null;
+    document.getElementById('active-po-indicator')?.remove();
+    renderAutoSuggestPOBarangMasukCBL();
+}
+window.batalTautanPOSuggestCBL = batalTautanPOSuggestCBL;
+
+async function konfirmasiAutoSuggestPOSebelumKirimCBL() {
+    if (window.currentLinkedPOId) return true;
+    await muatCachePOMenungguCBL(false);
+    let matches = cariKecocokanPOFormMasukCBL();
+    if (matches.length === 0) return true;
+
+    return new Promise((resolve) => {
+        document.getElementById('modal-konfirmasi-po-suggest')?.remove();
+        let nf = new Intl.NumberFormat('id-ID');
+        let modal = document.createElement('div');
+        modal.id = 'modal-konfirmasi-po-suggest';
+        modal.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.68); z-index:999993; display:flex; align-items:center; justify-content:center; padding:14px; backdrop-filter:blur(2px);';
+
+        let listHtml = matches.map((m, idx) => {
+            let po = m.po;
+            let topM = m.matchedFeeds[0];
+            let itemsDesc = (po.items || []).map(i => `${i.alias || i.nama_asli}: ${nf.format(Number(i.qty) || 0)} ${i.satuan || 'Kg'}`).join(', ');
+            return `
+                <button type="button" data-po-pick="${idx}" style="width:100%; text-align:left; background:#f0fdf4; border:1.5px solid #86efac; border-radius:10px; padding:10px 12px; margin-bottom:8px; cursor:pointer;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                        <span style="font-size:13px; font-weight:900; color:#15803d;">✅ Tautkan ke ${po.no_po}</span>
+                        <span style="background:#dcfce7; color:#166534; font-size:9.5px; font-weight:800; padding:2px 7px; border-radius:99px;">${topM.matchLabel}</span>
+                    </div>
+                    <div style="font-size:11px; color:#475569; margin-top:3px;">${po.supplier || '-'} · Tgl PO: ${po.tanggal_pesan || '-'}</div>
+                    <div style="font-size:11px; color:#0f172a; font-weight:700; margin-top:2px;">${itemsDesc}</div>
+                </button>
+            `;
+        }).join('');
+
+        modal.innerHTML = `
+            <div style="background:#ffffff; border-radius:16px; width:100%; max-width:420px; max-height:90vh; overflow-y:auto; box-shadow:0 20px 45px rgba(0,0,0,0.3); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+                <div style="background:linear-gradient(135deg,#b45309,#d97706); color:#fff; padding:13px 16px; border-radius:16px 16px 0 0;">
+                    <div style="font-size:14px; font-weight:900;">📦 Ada PO Menunggu yang Cocok!</div>
+                    <div style="font-size:11px; opacity:0.95; margin-top:2px;">Tautkan sekarang agar status PO di sistem otomatis terkonfirmasi datang.</div>
+                </div>
+                <div style="padding:14px 16px;">
+                    ${listHtml}
+                    <div style="border-top:1px dashed #e2e8f0; margin-top:10px; padding-top:10px; display:flex; flex-direction:column; gap:7px;">
+                        <button type="button" id="btn-po-sugg-skip" style="width:100%; padding:10px; border-radius:10px; border:1px solid #cbd5e1; background:#f8fafc; color:#334155; font-size:11.5px; font-weight:800; cursor:pointer;">
+                            Lewati (Bukan Barang dari PO Ini)
+                        </button>
+                        <button type="button" id="btn-po-sugg-cancel" style="width:100%; padding:8px; border-radius:10px; border:none; background:transparent; color:#64748b; font-size:11.5px; font-weight:700; cursor:pointer;">
+                            Batal &amp; Periksa Form
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+
+        modal.querySelectorAll('[data-po-pick]').forEach(btn => {
+            btn.onclick = () => {
+                let picked = matches[Number(btn.getAttribute('data-po-pick'))];
+                modal.remove();
+                if (picked && picked.po) tautkanPODariSuggestCBL(picked.po.id);
+                resolve(true);
+            };
+        });
+        document.getElementById('btn-po-sugg-skip').onclick = () => { modal.remove(); resolve(true); };
+        document.getElementById('btn-po-sugg-cancel').onclick = () => { modal.remove(); resolve(false); };
+    });
+}
+window.konfirmasiAutoSuggestPOSebelumKirimCBL = konfirmasiAutoSuggestPOSebelumKirimCBL;

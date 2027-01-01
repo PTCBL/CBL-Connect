@@ -5347,6 +5347,8 @@
                         document.getElementById('container-sj').classList.remove('hidden');
                         document.getElementById('group-bongkar').classList.remove('hidden');
                         let grpKruBongkar = document.getElementById('group-kru-bongkar-masuk');
+                        if (typeof window.muatCachePOMenungguCBL === 'function') window.muatCachePOMenungguCBL(false);
+                        if (typeof window.renderAutoSuggestPOBarangMasukCBL === 'function') setTimeout(() => window.renderAutoSuggestPOBarangMasukCBL(), 120);
                         let grpNopol = document.getElementById('group-nopol-masuk');
                         let slotTruk = document.getElementById('slot-foto-truk-masuk');
                         if (grpKruBongkar) {
@@ -5913,6 +5915,9 @@
                             fileMime_SJ = 'image/jpeg';
                             let pz = document.getElementById('paste-zone-sj');
                             if (pz) pz.innerHTML = `<span class="material-symbols-outlined" style="font-size:17px; color:#15803d;">check_circle</span> <b>Foto SJ siap diunggah</b>`;
+                            if (typeof window.ekstrakNopolDariFotoLokalCBL === 'function') {
+                                window.ekstrakNopolDariFotoLokalCBL(comp.dataUrl, 'Foto SJ');
+                            }
                         };
                         img.src = e.target.result;
                     };
@@ -5974,11 +5979,124 @@
                             fileMime_Truk = 'image/jpeg';
                             let pz = document.getElementById('paste-zone-truk');
                             if (pz) pz.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px; color:#15803d;">check_circle</span> <b>Foto Truk / Muatan siap diunggah</b>`;
+                            if (typeof window.ekstrakNopolDariFotoLokalCBL === 'function') {
+                                window.ekstrakNopolDariFotoLokalCBL(comp.dataUrl, 'Foto Truk');
+                            }
                         };
                         img.src = e.target.result;
                     };
                     reader.readAsDataURL(file);
                 }
+
+                // =========================================================================
+                // OCR LOKAL PLAT NOMOR (TESSERACT.JS — 0 API, JALAN LANGSUNG DI PERANGKAT)
+                // =========================================================================
+                const KODE_WILAYAH_NOPOL_ID = new Set([
+                    'A','B','D','E','F','G','H','K','L','M','N','P','R','S','T','W','Z',
+                    'AA','AB','AD','AE','AG','BA','BB','BD','BE','BG','BH','BK','BL','BM','BN','BP',
+                    'DA','DB','DC','DD','DE','DG','DH','DK','DL','DM','DN','DP','DR','DS','DT','DW',
+                    'EA','EB','ED','KB','KH','KT','KU','PA','PB'
+                ]);
+
+                function ekstrakNopolDariTeksOcrCBL(rawText) {
+                    if (!rawText) return '';
+                    let clean = String(rawText).toUpperCase().replace(/[^A-Z0-9\s\-:.]/g, ' ');
+                    let fixDigits = (s) => s.replace(/[OQ]/g, '0').replace(/[IL]/g, '1').replace(/S/g, '5').replace(/B/g, '8');
+                    let fixLetters = (s) => s.replace(/0/g, 'O').replace(/1/g, 'I').replace(/8/g, 'B').replace(/5/g, 'S');
+
+                    let candidates = [];
+                    let lines = clean.split(/[\r\n]+/);
+                    lines.forEach(line => {
+                        let hasKeyword = /\b(NOPOL|NO\s*POL|POLISI|PLAT|TRUK|ARMADA|KENDARAAN|MOBIL)\b/.test(line);
+                        let rx = /\b([A-Z018]{1,2})\s*[-]?\s*([0-9OQILSB]{1,4})\s*[-]?\s*([A-Z0185]{1,3})\b/g;
+                        let m;
+                        while ((m = rx.exec(line)) !== null) {
+                            let p1 = fixLetters(m[1]).replace(/[^A-Z]/g, '');
+                            let p2 = fixDigits(m[2]).replace(/[^0-9]/g, '');
+                            let p3 = fixLetters(m[3]).replace(/[^A-Z]/g, '');
+                            if (!KODE_WILAYAH_NOPOL_ID.has(p1)) continue;
+                            if (p2.length < 3 || p2.length > 4) continue; // Nopol truk umumnya 4 digit (minimal 3)
+                            if (p3.length < 1 || p3.length > 3) continue;
+                            // Hindari false positive seperti tanggal/kode barang (misal "B 2026 KG", "T 1000 KG")
+                            if (['KG', 'GR', 'ML', 'LT', 'RP', 'NO', 'DO', 'PO', 'SJ', 'PT', 'CV', 'UD'].includes(p3)) continue;
+                            if (Number(p2) >= 2020 && Number(p2) <= 2035 && p3.length <= 2 && !hasKeyword) continue;
+
+                            let formatted = `${p1} ${p2} ${p3}`;
+                            let score = (hasKeyword ? 50 : 0) + (p2.length === 4 ? 25 : 10) + (p3.length >= 2 ? 15 : 5);
+                            if (formatted === 'D 8749 UA' || formatted === 'D 8707 UE' || formatted === 'D 8142 UK') score += 40;
+                            candidates.push({ formatted, score });
+                        }
+                    });
+
+                    if (candidates.length === 0) return '';
+                    candidates.sort((a, b) => b.score - a.score);
+                    return candidates[0].formatted;
+                }
+
+                async function ekstrakNopolDariFotoLokalCBL(dataUrl, sumberLabel = 'Foto') {
+                    try {
+                        if (typeof Tesseract === 'undefined' || !dataUrl) return;
+                        let stVal = document.getElementById('status')?.value || '';
+                        let inpNopol = document.getElementById('input_nopol_masuk');
+                        if (stVal !== 'Masuk' || !inpNopol) return;
+                        // Jangan timpa jika petugas sudah mengisi manual
+                        if (inpNopol.value.trim().length >= 4) return;
+
+                        let stEl = document.getElementById('nopol-ocr-status');
+                        if (stEl) {
+                            stEl.style.display = 'block';
+                            stEl.style.color = '#1d4ed8';
+                            stEl.innerText = `🔍 Membaca plat nomor dari ${sumberLabel}...`;
+                        }
+
+                        // Preprocessing grayscale + boost kontras di canvas offscreen agar OCR lokal lebih tajam
+                        let preppedUrl = await new Promise((resolve) => {
+                            let im = new Image();
+                            im.onload = () => {
+                                try {
+                                    let maxW = 1000;
+                                    let w = im.width, h = im.height;
+                                    if (w > maxW) { h = Math.round(h * (maxW / w)); w = maxW; }
+                                    let c = document.createElement('canvas');
+                                    c.width = Math.max(1, w);
+                                    c.height = Math.max(1, h);
+                                    let ctx = c.getContext('2d');
+                                    ctx.filter = 'grayscale(100%) contrast(155%)';
+                                    ctx.drawImage(im, 0, 0, c.width, c.height);
+                                    resolve(c.toDataURL('image/jpeg', 0.85));
+                                } catch (eC) { resolve(dataUrl); }
+                            };
+                            im.onerror = () => resolve(dataUrl);
+                            im.src = dataUrl;
+                        });
+
+                        let res = await Tesseract.recognize(preppedUrl, 'eng');
+                        let txt = res?.data?.text || '';
+                        let nopolFound = ekstrakNopolDariTeksOcrCBL(txt);
+
+                        // Cek lagi kalau selama proses user sudah ketik manual
+                        if (inpNopol.value.trim().length >= 4) {
+                            if (stEl) stEl.style.display = 'none';
+                            return;
+                        }
+
+                        if (nopolFound) {
+                            inpNopol.value = nopolFound;
+                            if (typeof updateEstimasiOprEkspedisi === 'function') updateEstimasiOprEkspedisi();
+                            if (stEl) {
+                                stEl.style.display = 'block';
+                                stEl.style.color = '#15803d';
+                                stEl.innerText = `✨ Terbaca otomatis dari ${sumberLabel}: ${nopolFound} (silakan cek/ubah jika kurang pas)`;
+                            }
+                        } else {
+                            if (stEl) stEl.style.display = 'none';
+                        }
+                    } catch (eOcrNopol) {
+                        let stEl = document.getElementById('nopol-ocr-status');
+                        if (stEl) stEl.style.display = 'none';
+                    }
+                }
+                window.ekstrakNopolDariFotoLokalCBL = ekstrakNopolDariFotoLokalCBL;
                 function hapusFotoTrukMasuk() {
                     window._scanCacheTruk = null;
                     let cont = document.getElementById('truk_preview_container');

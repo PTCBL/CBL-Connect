@@ -3553,6 +3553,10 @@
                         }
                     }
                     updateEstimasiBongkar();
+                    if (document.getElementById('status')?.value === 'Masuk' && typeof window.renderAutoSuggestPOBarangMasukCBL === 'function') {
+                        clearTimeout(window._poSuggestTimer);
+                        window._poSuggestTimer = setTimeout(() => window.renderAutoSuggestPOBarangMasukCBL(), 250);
+                    }
 
                     // --- ALARM MINUS STOK LIVE (BERLAKU SEMUA GUDANG) ---
                     let namaPakanAktual = currentItems[index].nama;

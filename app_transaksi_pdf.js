@@ -1574,6 +1574,12 @@
                         return;
                     }
 
+                    // 📦 AUTO-SUGGEST PO: Jika Barang Masuk belum ditautkan ke PO tapi ada PO MENUNGGU yang cocok pakan/tonasenya, konfirmasi 1-tap!
+                    if (statusPilihan === 'Masuk' && !window.currentLinkedPOId && !isMutasiKandang && !isReturMasukBebasSJ && typeof window.konfirmasiAutoSuggestPOSebelumKirimCBL === 'function') {
+                        let lanjutSimpanPO = await window.konfirmasiAutoSuggestPOSebelumKirimCBL();
+                        if (!lanjutSimpanPO) return;
+                    }
+
                     let inputNopolMasukVal = (statusPilihan === 'Masuk' && !isKandang)
                         ? String(document.getElementById('input_nopol_masuk')?.value || '').trim().toUpperCase()
                         : '';
